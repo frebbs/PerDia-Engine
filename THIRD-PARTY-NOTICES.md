@@ -43,6 +43,9 @@ two files into distance-field atlases (`tools/bake_font.c`, `render/sdffont.h`) 
 
 ## Tools used to make the assets (not distributed)
 
+The engine ships no art or music (`assets/LICENSE`); the table is the record of what made the art and music of the
+games built on it, which keep their assets in their own repositories.
+
 | Assets | Model | Licence | Status |
 |---|---|---|---|
 | Sprites and backgrounds | Z-Image-Turbo (Tongyi-MAI) | Apache 2.0 | **In use** |

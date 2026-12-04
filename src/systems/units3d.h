@@ -43,7 +43,7 @@
  * TARGETS: a pool of walkers and a pool of units can be addressed by ONE
  * number (systems/targets3d.h), so a weapon need not care which it hit.
  *
- * Example (from the shooter's game/machines.c):
+ * Example (as a game's machines would use it):
  *     units3_init(&w->units, NULL);
  *     w->units.kinds[0] = unit3_config_default(UNIT3_STAND);
  *     w->units.kinds[1] = unit3_config_default(UNIT3_HOVER);

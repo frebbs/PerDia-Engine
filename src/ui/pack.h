@@ -37,7 +37,7 @@
  * one int (the kind in the last base-16 "digit": kinds 1 .. 15) and
  * pack_code_kind / pack_code_param take it apart again.
  *
- * Example (from shooter's game/inventory.c, a game built on it):
+ * Example (as a game's inventory would use it):
  *     const PackRules rules = pack_rules(tune.pack_slots, 4, tune.item_stack);
  *     if (!pack_add(&p->pack, &rules, ITEM_MEDKIT, 0)) return;          // no room
  *     const PackPress press = { pack_way(in->move_x, left, right), pack_way(in->move_y, up, down), use, drop, close };

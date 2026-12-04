@@ -47,7 +47,7 @@ TARGETS: a pool of walkers and a pool of units can be addressed by ONE number (s
 
 ## Example
 
-*(from the shooter's game/machines.c)*
+*(as a game's machines would use it)*
 
 ```c
 units3_init(&w->units, NULL);

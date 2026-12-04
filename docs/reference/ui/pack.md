@@ -36,7 +36,7 @@ AN ITEM AS ONE NUMBER. A thing lying on the ground (systems/pickups3d.h) carries
 
 ## Example
 
-*(from shooter's game/inventory.c, a game built on it)*
+*(as a game's inventory would use it)*
 
 ```c
 const PackRules rules = pack_rules(tune.pack_slots, 4, tune.item_stack);

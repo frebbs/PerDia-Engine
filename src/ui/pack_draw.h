@@ -25,7 +25,7 @@
  * allocated. The words are the engine's vector font (render/font.h); the one
  * thing printed here is the stack count.
  *
- * Example (from shooter's game/hud_inventory.c):
+ * Example (as a game's inventory HUD would draw it):
  *     PackStyle style = pack_style_default();
  *     style.slot = tune.pack_slot_size * s;
  *     style.draw_item = draw_slot_icon;

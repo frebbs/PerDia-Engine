@@ -33,7 +33,7 @@ For a level of many brushes; halls/ has few and loops over all of them. tests/te
 
 ## Example
 
-*(from tests/test_brush3d.c, and the shooter's walking map)*
+*(from tests/test_brush3d.c, and as a game's walking map uses it)*
 
 ```c
 brushgrid3_build(&grid, brushes, count);   // once the brushes stand

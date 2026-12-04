@@ -53,7 +53,7 @@ word for it everywhere: "kit" is gone with the old name.
 
 ## Two engines (decided 2026-12-03)
 The repository is forked at 0.62 (the tag `split-base`). The 2D and projected half is **PerDia Arcade Engine**, a
-clone in `../perdia-arcade-engine`, left as it was at the cut until work on it begins. This repository goes on as
+clone in [its own repository](https://github.com/frebbs/PerDia-Arcade-Engine), left as it was at the cut until work on it begins. This repository goes on as
 **PerDia Engine**, and its aim is the quality and the speed of lit 3D worlds; its 2D part and arcade examples are
 removed in steps. [MIGRATION.md](MIGRATION.md) has what was decided, what is done and the steps left on each side.
 
@@ -131,7 +131,7 @@ settings, help) and their backdrops. One set of pieces, taken as a project needs
   entry, launch) are tables of the same parts, each with its default unchanged (decided 2026-12-02: now, not at
   step 8); one hook serves every screen.
 - **Speed is part of done.** Below 60 frames a second is a failure, judged on the Linux machine
-  ([docs/HARDWARE.md](docs/HARDWARE.md)) at 1080p and at 4K. The Intel Mac the work is done on for now is not held
+  ([docs/HARDWARE.md](docs/HARDWARE.md)) at 1080p and at 4K. The macOS machine the work is done on for now is not held
   to 60 frames a second at 4K (decided 2026-12-02). The interface's pass has a budget of 0.5 ms a frame at 4K, a few
   draw calls (one per atlas), no allocation in a frame. Decided: its lab shows its time and a test counts its
   vertices. Built: the UI lab shows its pieces and their vertices, and tests bound them; the pass's time is not
@@ -163,5 +163,5 @@ passes is merged to `main` at once. Sanitizer builds, clang-tidy, soak runs, rep
 change ran all of them, and every document was brought up to date with every change; both cost more than the code.
 
 ## Hardware
-Work is done on an Intel Mac through Metal ([docs/BUILDING_ON_MACOS.md](docs/BUILDING_ON_MACOS.md)); releases are
+Work is done on a macOS machine through Metal ([docs/BUILDING_ON_MACOS.md](docs/BUILDING_ON_MACOS.md)); releases are
 checked on the Linux machine of [docs/HARDWARE.md](docs/HARDWARE.md).

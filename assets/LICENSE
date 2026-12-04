@@ -1,25 +1,14 @@
-Art and music
-Copyright (c) 2026 Aaron Diable
+Assets
 
-The images in assets/sprites/, assets/backgrounds/ and assets/video/ and the
-music in assets/music/ are licensed under the Creative Commons
-Attribution-NonCommercial 4.0 International licence (CC BY-NC 4.0).
+The engine ships no art and no music. What this folder holds:
 
-  Summary: https://creativecommons.org/licenses/by-nc/4.0/
-  Full legal code: https://creativecommons.org/licenses/by-nc/4.0/legalcode
+  fonts/     the Inter font, under the SIL Open Font License 1.1
+             (fonts/Inter-LICENSE.txt; ../THIRD-PARTY-NOTICES.md)
+  shaders/   code, under the MIT licence in ../LICENSE
+  styles/    the engine's style files, under the MIT licence in ../LICENSE
+  licenses/  pinned licence texts of the AI models that made the art and music
+             of earlier games (documentation; see licenses/README.md)
 
-You may share and adapt them for NON-COMMERCIAL purposes, as long as you give
-credit, for example:
-
-  Art/music by Aaron Diable, licensed under CC BY-NC 4.0
-
-Not covered by this file (they are code, under the MIT licence in ../LICENSE):
-assets/shaders/. The licence texts and provenance notes in assets/licenses/ and
-assets/SOURCES.md are documentation.
-
-About how these assets were made: they are generated with AI models (see
-assets/SOURCES.md for every prompt, seed, model and processing step, and
-assets/licenses/ for the models' licences), then selected, processed and
-edited by the author. In some countries purely machine-generated material is
-not protected by copyright; this licence applies to the extent that rights
-exist.
+A game built on the engine keeps its own art and music in its own assets/
+folder, under the licence its author chooses, in the game's own
+assets/LICENSE (a release can carry it: tools/release/release_files.cmake).

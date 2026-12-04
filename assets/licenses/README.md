@@ -1,8 +1,9 @@
 # Licences of the tools that made the assets
 
 The licence texts below are pinned copies (retrieved **2026-11-26** from the sources named at the top of each file)
-of the licences of the model files that made the assets. What each model made, with prompts and seeds,
-is in [../SOURCES.md](../SOURCES.md).
+of the licences of the model files that made the art and music of earlier games built on the engine. None of those
+assets is in this repository (the engine ships no art or music: [../LICENSE](../LICENSE)); the folders named below are
+the games' own, and what each model made, with prompts and seeds, is in each game's `assets/SOURCES.md`.
 
 | Assets | Model / tool | Licence | File |
 |---|---|---|---|

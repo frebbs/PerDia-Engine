@@ -18,7 +18,7 @@
  * at the pools and the Walker3World the game already has, and only reads
  * them (for the call). Pure: no state of its own.
  *
- * Example (from the shooter's game/machines.c):
+ * Example (as a game's weapon would use it):
  *     const Walker3World ww = world_walker_world(w);
  *     const Targets3 tg = { &w->walkers, &ww, &w->units, tune.walker_aim_height, WALKER_KIND_COUNT };
  *     float dist;

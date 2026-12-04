@@ -19,7 +19,7 @@ OWNERSHIP: a Targets3 is a small value made where it is used; it points at the p
 
 ## Example
 
-*(from the shooter's game/machines.c)*
+*(as a game's weapon would use it)*
 
 ```c
 const Walker3World ww = world_walker_world(w);

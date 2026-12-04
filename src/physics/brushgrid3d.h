@@ -34,7 +34,7 @@
  * array; the grid keeps brush NUMBERS, never pointers, so the same array
  * must be handed to every call after the build.
  *
- * Example (from tests/test_brush3d.c, and the shooter's walking map):
+ * Example (from tests/test_brush3d.c, and as a game's walking map uses it):
  *     brushgrid3_build(&grid, brushes, count);   // once the brushes stand
  *     // a trace: only the brushes near the move are tested
  *     Trace3 got;

@@ -26,7 +26,7 @@ The look is a PackStyle (pack_style_default: cyan outlines and gold on dark glas
 
 ## Example
 
-*(from shooter's game/hud_inventory.c)*
+*(as a game's inventory HUD would draw it)*
 
 ```c
 PackStyle style = pack_style_default();

@@ -5,11 +5,15 @@
 ## What was decided, and what is done
 - The repository is forked at engine 0.62, the commit tagged `split-base`.
 - The 2D and projected half is **PerDia Arcade Engine** (not "Neon Kit", as the plan below calls it: read that name
-  as PerDia Arcade Engine). It is a clone with the full history in the folder `../perdia-arcade-engine`, left exactly
+  as PerDia Arcade Engine). It is a clone with the full history, in its own repository
+  ([PerDia Arcade Engine](https://github.com/frebbs/PerDia-Arcade-Engine)), left exactly
   as it was at `split-base`: nothing removed, nothing renamed, the documents still those of 0.62. Its step 1 below
   (the lit part taken out, the name, version 1.0) is done when work on it begins. Because the new name keeps the
   word PerDia, the `PERDIA_` and `perdia_` prefixes can stay: step 1's reverse rename shrinks to the project's name,
-  the programs' names and the documents. The clone's only remote is this repository, named `perdia-engine`.
+  the programs' names and the documents.
+- The old **Neon Kit** repository and the Neon games built on it (Neon Bulwark, Neon Thicket, Neon Skimmer, Neon FPV)
+  are archived on GitHub, read-only ([Neon Kit](https://github.com/frebbs/Neon-Kit)). The first game built on PerDia
+  Engine is in its own repository and is not public.
 - This repository goes on as **PerDia Engine**, and its aim is narrowed: the quality and the speed of lit 3D worlds.
   The core may now be reshaped for them without asking what that does to an arcade game. Step 2 below is half done (2026-12-04): the 2D and projected examples (`sample`, `arena`, `rooms`, `orbit`), their labs, their guide pages and the 2D starter are removed and the starter is a lit template; the 2D part's and the projected part's code in `src/`, with its unit tests, is still in the tree.
 - Not done before the cut, against step 0: the release gate (`tools/check_games.sh`) was not run on `split-base`
@@ -111,7 +115,7 @@ Each step leaves both repositories building and their tests passing.
 - The new tested template is the small lit one from A; the starter starts in the lit pass.
 - Then, and only then, take out of the core what only arcade games used, one change at a time, each with its
   CHANGELOG migration line: the 2D-only render helpers, arcade words and screens, contract hooks no world uses.
-- The game built on it (PerDia World) builds unchanged at the cut: it uses core, the camera rigs and the lit part.
+- The game built on it (in its own repository, not public) builds unchanged at the cut: it uses core, the camera rigs and the lit part.
   Raise its `PERDIA_GAME_NEEDS_ENGINE` to the first version after the cut and run its tests as the check.
 
 **3. Afterwards.**
