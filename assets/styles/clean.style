@@ -1,0 +1,36 @@
+# assets/styles/clean.style: the interface's CLEAN look as a text file
+#
+# The look for worlds the engine builds in code (ui/ui.h: ui_style_clean),
+# written out line for line: reading this file gives exactly that style.
+# Copy it, change what a project wants, and hand the text to
+# ui_style_parse (a game may bake it into its program: perdia_bake_text).
+#
+# A line is "name = value"; '#' starts a comment. Sizes are in units of the
+# 1920 x 1080 picture. A colour is four numbers (red green blue alpha, 0 to
+# 1) or #rrggbb / #rrggbbaa.
+
+face          = real             # vector_display | vector_reading | vector_round | real | real_bold
+
+text_body     = 17               # the capitals' height of ordinary words
+text_small    = 13               # of notes and key prompts
+text_heading  = 21               # of titles
+
+text          = 0.9 0.92 0.95 1.0    # ordinary words
+dim           = 0.55 0.6 0.68 1.0    # a value's label, a note
+heading       = 1.0 1.0 1.0 1.0      # titles
+value         = 0.7 0.88 1.0 1.0     # a number read out, a chosen row
+accent        = 0.35 0.7 1.0 1.0     # what is switched on, a slider's knob
+warn          = 1.0 0.7 0.3 1.0      # a low bar, a warning
+panel         = 0.02 0.03 0.05 1.0   # a panel's background
+panel_edge    = 0.5 0.56 0.65 0.35   # a rule, a key's box
+focus         = 0.35 0.7 1.0 1.0     # the frame round the piece in focus
+bar_fill      = 0.35 0.7 1.0 0.9     # a bar's filled share
+bar_back      = 0.5 0.56 0.65 0.18   # the rest of it; a button's own background
+
+panel_opacity = 0.72             # 0..1: how much of the world a panel hides
+padding       = 16               # from a panel's edge to its rows
+row_gap       = 5                # between two rows
+edge_width    = 1.5              # the lines' thickness
+large_scale   = 1.25             # how much bigger the large HUD is
+panel_radius  = 12               # round corners, no line round the panel
+in_scene      = no               # drawn over the finished picture, crisp

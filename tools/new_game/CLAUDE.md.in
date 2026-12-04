@@ -1,0 +1,113 @@
+# CLAUDE.md: @NAME@
+
+Guidance for Claude (and anyone else) working in this repository.
+**Read [HANDOVER.md](HANDOVER.md) first** in every new session. It says where the work stands.
+
+## Project
+@NAME@ is a game built on **PerDia Engine**, an engine for building worlds and games in code (C17 + SDL3 / SDL_GPU on Vulkan,
+CMake). The engine is a lit 3D engine: first-person and third-person worlds drawn in its lit depth pass (sun, shadows,
+point lights), with the movement, collision, doors, pickups and walkers such worlds need. Games on it are always
+written in C. [DESIGN.md](DESIGN.md) says what the game is; until it is written, the code is the engine's **starter**,
+renamed: a first-person walk and jump through one lit room, with the engine's menus round it, so the repository builds,
+tests and runs from the start.
+
+This repository holds the GAME only: `game/` (its code and lists), `data/` (tuning, achievements), `tests/`, later
+`assets/` and `tools/`. The engine (window, renderer, sound, menus, save files, the test runner) is its own repository,
+expected at `@ENGINE_DIR@` (or named with `-DPERDIA_ENGINE_DIR=`). CLion opens this folder's `CMakeLists.txt` directly.
+
+## The engine: read before writing
+- `@ENGINE_DIR@/docs/MAKING_A_GAME.md`: **the guide.** The files a game has, and a recipe for every engine feature.
+- `@ENGINE_DIR@/docs/guide/`: the chapters, and the cookbooks: `cookbook-depth.md` (the lit depth pass: the starter's
+  own way of drawing) and `cookbook-shared.md` (what every game does: input, saves, menus, sound); `3d-quick-start.md`
+  is the short way into the lit world.
+- `@ENGINE_DIR@/docs/reference/`: every public header of the engine and the functions it declares. Every engine call in
+  the code is named so it can be found there.
+- `@ENGINE_DIR@/ARCHITECTURE.md`: the layers, and the contract (what the engine calls in a game; the optional lists
+  and hooks).
+- `@ENGINE_DIR@/CHANGELOG.md`: what each engine version changed for a game. This game says which it needs in
+  `game.cmake` (`PERDIA_GAME_NEEDS_ENGINE`, now @ENGINE_VERSION@).
+- The example game, in the engine's folder: `halls` (3D on foot, the lit depth pass: brush rooms and a courtyard, doors,
+  pickups, barrels, walkers; the starter is cut down from it). Borrow from it.
+
+## Starting the game
+The starter decides nothing. The first sessions settle what the game is, in conversation: what the player is and does,
+the world, what makes it hard, how a run ends. Each decision goes into [DESIGN.md](DESIGN.md) as it is made; then the
+game is built from the starter one piece at a time, the tests passing after each, borrowing from the `halls` example
+and `cookbook-depth.md`. Ask rather than guess when the design is open.
+
+## Working rules
+- **The game's code stays in this repository; the engine is not edited from here.** Anything another game could use
+  goes into the engine: it is logged in `ENGINE_CANDIDATES.md` first, then added in the engine's own repository, on
+  a branch there, under that repository's rules (a test, the docs, a CHANGELOG entry, its example games still
+  passing). Then this game raises `PERDIA_GAME_NEEDS_ENGINE`. Ask before starting engine work.
+- **The game always builds and its tests pass.** Rules live in the World (`game/world.c`), a pure function of seed
+  and input: no drawing, no sound, no clock in it, so the tests run it headless. Events go out; the engine turns them
+  into sounds, stats and achievements through the lists in `game/`.
+- **No number a designer would tune in the code:** it goes in `game/tuning_list.h` and `data/tuning.cfg`, read as
+  `tune.name`.
+- **No malloc in the game loop**; fixed pools with `active` flags.
+- **Everything drawn has a vector shape first;** a picture is an optional line in `game/art.def`.
+- **Comment for a learner:** every file starts with a block saying its job; explain ownership, lifetimes, `const`,
+  `sizeof`, arrays vs pointers.
+- Size limits (a test enforces them): a `.c` or `.h` file at most 800 lines, a test file 1200, a function 80.
+- A change is **done** when the short check passes, ONCE, when its code is finished (decided 2026-12-02): the build
+  has zero warnings and `ctest` passes. Not part of a change: sanitizer runs, clang-tidy, soak runs and long bot
+  runs; they are run when asked for, or before a release. Do not build and test over and over while a change is being
+  written. (The rule before this date asked for all of them with every change; it may come back if the short check
+  lets too much through.)
+- The save folder is named in `game/game_info.h` (`@SAVE_ORG@/@SAVE_APP@`). Never change it once anyone has saves
+  worth keeping.
+- Wayland gives no way to inject keyboard input: use the Debug build's `PERDIA_SCENE` and snapshot variables to look at
+  the game.
+
+## Subagents (Claude Code)
+`.claude/agents/` holds two subagents that keep long command output and wide searches out of the main session:
+- **gate-runner** (Haiku): builds, runs ctest, and reports only failures, verbatim. Use it when it saves time, not as
+  a step of every change; read the failing code yourself before fixing it.
+- **Explore** (Sonnet, replaces the built-in): read-only searches across this game and the engine's guide, reference
+  and example games.
+
+Design, game code, comments and reviewing diffs stay in the main session. The agents report and never edit.
+
+## Build and run
+`CMakePresets.json` has two profiles (CLion shows them): `debug` (`build/`) and `release` (`build-release/`, as
+shipped: play and measure there).
+```sh
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
+cmake --build build
+./build/engine/@ID@/@EXE@                 # Esc quits; Debug builds use ASan + UBSan
+ctest --test-dir build --output-on-failure   # the game's own tests (-DPERDIA_TESTS=full adds the engine's: before a release)
+cmake --build build --target tidy             # clang-tidy, must print no warnings
+cd build/engine/@ID@ && PERDIA_SCENE=bot PERDIA_SNAP=/tmp/shot PERDIA_SNAP_AT=4,12 ./@EXE@   # Debug: the bot plays, two pictures saved (/tmp/shot_4.png, /tmp/shot_12.png)
+PERDIA_NO_DIALOG=1 ./build/engine/@ID@/@EXE@ --check 60    # tests the computer: exit code 0, it runs
+@ENGINE_DIR@/tools/release/package.sh . --out /tmp/@ID@-release   # builds, tests and packs a Linux release
+```
+A snapshot run reads no input and writes no player files; a frame is a PNG picture, 1920 x 1080 (`PERDIA_SNAP_FORMAT=raw`
+gives the GPU's raw bytes instead). `PERDIA_VIEW=<name>` picks a camera the game offers for such pictures, in Debug builds
+(`snap_view_is`, `snap_view_arg`; `depth3_look_at` aims the lit pass's camera). Scenes: `play`, `bot`, `launch`,
+`achievements`, `howto`, `scores` (the engine's `core/snap.h`).
+
+## Assets and sound
+Not started. A file in `assets/` is listed in `game/art.def`, `game/sfx.def` or `game/music.def`; a missing file is
+never an error: the vector shape is drawn. Every generated asset records its prompt, seed and model licence beside it.
+
+## What goes in the repository
+Everything tracked is written to be read by the public: code, comments and documents are **impersonal**. No records
+of conversations between people or with an AI agent, no "who asked for what", no private circumstances. State
+decisions and their reasons as facts ("Decided @DATE@: ..."). Session memory that cannot be public goes in
+`NOTES.local.md` (gitignored, kept only on the development machine): read it at the start of a session, add to it at
+the end.
+
+## Git workflow
+- **Never work on `main` directly** (after the first commit). Each feature gets its own branch (`feature/...`).
+- **A branch that passes the short check and whose diff was read is merged at once** (decided 2026-12-02; no
+  go-ahead is waited for), and deleted. The maintainer plays the builds and looks for bugs during the work and at its
+  end; what is found is fixed on a new branch.
+- Don't push anywhere unless asked.
+
+## Documentation
+**With every change** (decided 2026-12-02): the comments in the code, `CHANGELOG.md` (one entry), and `HANDOVER.md`
+kept SHORT (the state, the branch, the next steps, the open questions: the history is in git and the CHANGELOG).
+**At a milestone, not before:** `README.md` (to the engine's `docs/README_STANDARD.md`), `ABOUT.md`, `DESIGN.md`
+(decisions are written when they are made), `TECH_DEBT.md` and `ENGINE_CANDIDATES.md` (a row when something is found
+or moved).

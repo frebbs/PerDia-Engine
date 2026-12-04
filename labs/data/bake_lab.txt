@@ -1,0 +1,33 @@
+THIS TEXT WAS BAKED INTO THE PROGRAM.
+labs/data/bake_lab.txt is read by the BUILD, not by
+the program: tools/bake_text.cmake writes its bytes
+as a C array, "const char lab_bake_text[]".
+The lab never opens the file while it runs.
+
+The awkward ones come through as they are:
+  "double quotes" and 'single quotes'
+  a backslash \ and two \\ and C's \n \t \0
+  a comment's end */ and its start /*
+  a format %s %d and a CMake ${VARIABLE}
+  a list a;b;c and brackets [[ ]]
+
+Change this file and build again: only this
+text is baked again, and the program that is
+built shows the new words. Its size and its
+checksum are counted once, at the lab's start.
+
+WHY BAKE A TEXT:
+  a script, a level, a page of dialogue
+  read by the World's pure rules: no file is
+  read while playing, and a test plays the very
+  text the game does.
+
+HOW:
+  in game.cmake:
+    set(PERDIA_GAME_BAKE_TEXT data/bake_lab.txt lab_bake_text)
+  in the code:
+    #include "baked/lab_bake_text.h"
+    lab_bake_text, lab_bake_text_size
+
+FIRE: SCROLL ON. THE BOT SCROLLS TOO.
+THE END. FIRE GOES BACK TO THE TOP.

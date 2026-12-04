@@ -1,0 +1,12 @@
+/* =============================================================================
+ * game/stats.def: PerDia Halls' own lifetime statistics (game manifest)
+ *
+ *     GAME_STAT(ID, "key_in_stats_cfg", "LABEL ON SCREEN", kind, EVENT, amount)
+ *
+ * An X-macro list, like game/events.def.
+ * ============================================================================= */
+
+GAME_STAT(WALKERS,  "walkers",  "WALKERS DOWN",   STAT_ADD, WALKER_DOWN,  1)
+GAME_STAT(BARRELS,  "barrels",  "BARRELS BLOWN",  STAT_ADD, BARREL_BLAST, 1)
+GAME_STAT(PICKUPS,  "pickups",  "PICKUPS TAKEN",  STAT_ADD, PICKUP_TAKEN, 1)
+GAME_STAT(KEYS,     "keys",     "KEYS FOUND",     STAT_ADD, KEY_TAKEN,    1)

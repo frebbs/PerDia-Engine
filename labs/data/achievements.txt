@@ -1,0 +1,21 @@
+# =============================================================================
+# The labs' achievements: one [id] section each, in the screen's order.
+# Never rename an id once there is progress (name and desc are free).
+#   event    what counts: an engine event (core/events.c: game_started...)
+#            or the labs' own (game/events.def: lab_changed, lab_ping...)
+#   count    how many (default 1)
+# The labs are a test bench, not a game: two achievements, so the engine's
+# achievements screen and its tests have something to show.
+# The words use the vector font's characters: printable ASCII (render/vecfont.h).
+# =============================================================================
+
+[first_steps]
+name  = FIRST STEPS
+desc  = OPEN THE LABS
+event = game_started
+
+[tourist]
+name  = TOURIST
+desc  = OPEN TEN LABS
+event = lab_changed
+count = 10

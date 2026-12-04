@@ -1,0 +1,35 @@
+# assets/styles/round.style: the interface's ROUND look as a text file
+#
+# The vector font's round face (render/vecfont.h: VECFONT_ROUND: true
+# curves, proportional, made for longer text) on dark panels, drawn in the
+# interface's layer: lines only, like the arcade look, but crisp and calm
+# enough to read a page of. It starts from the clean look and names what
+# differs. Copy it, change what a project wants, and hand the text to
+# ui_style_parse (a game may bake it into its program: perdia_bake_text).
+#
+# A line is "name = value"; '#' starts a comment. Sizes are in units of the
+# 1920 x 1080 picture. A colour is four numbers (red green blue alpha, 0 to
+# 1) or #rrggbb / #rrggbbaa.
+
+base          = clean            # every field not named below is the clean look's
+
+face          = vector_round     # vector_display | vector_reading | vector_round | real | real_bold
+
+text_body     = 18               # the capitals' height of ordinary words
+text_small    = 14               # of notes and key prompts
+text_heading  = 23               # of titles
+
+text          = #dfe9e4          # ordinary words
+dim           = #7f9a94          # a value's label, a note
+heading       = #f4fffb          # titles
+value         = #8ff0d2          # a number read out, a chosen row
+accent        = #38d9a9          # what is switched on, a slider's knob
+warn          = #ffb454          # a low bar, a warning
+panel         = #06100f          # a panel's background
+panel_edge    = #7fb8ad66        # a rule, a key's box (the last two digits are the alpha)
+focus         = #38d9a9          # the frame round the piece in focus
+bar_fill      = #38d9a9e0        # a bar's filled share
+bar_back      = #7fb8ad2c        # the rest of it; a button's own background
+
+panel_opacity = 0.8              # 0..1: how much of the world a panel hides
+panel_radius  = 8                # round corners, no line round the panel

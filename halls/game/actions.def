@@ -1,0 +1,28 @@
+/* =============================================================================
+ * game/actions.def: what the player can do in PerDia Halls
+ *
+ * Walking on WASD, the mouse looks (GAME_MOUSE_LOOK), the arrows look too
+ * (the LOOK axes, and the right stick); FIRE on the left button. The engine
+ * (input/input.h) does the keys, pads, rebinding and the controls screen.
+ * An X-macro list: no #pragma once on purpose.
+ * ============================================================================= */
+
+/*          id             save name       words           flags                  key 1                key 2                  pad 1                            pad 2           mouse */
+GAME_ACTION(FIRE,          "fire",         "FIRE",         INPUT_ACTION_CONFIRMS, SDL_SCANCODE_RCTRL,  SDL_SCANCODE_UNKNOWN,  INPUT_PAD_RT,                    INPUT_PAD_NONE, INPUT_MOUSE_LEFT)
+GAME_ACTION(FORWARD,       "forward",      "FORWARD",      INPUT_ACTION_MOVES,    SDL_SCANCODE_W,      SDL_SCANCODE_UNKNOWN,  INPUT_PAD_NONE,                  INPUT_PAD_NONE, INPUT_MOUSE_NONE)
+GAME_ACTION(BACKWARD,      "backward",     "BACKWARD",     INPUT_ACTION_MOVES,    SDL_SCANCODE_S,      SDL_SCANCODE_UNKNOWN,  INPUT_PAD_NONE,                  INPUT_PAD_NONE, INPUT_MOUSE_NONE)
+GAME_ACTION(STRAFE_LEFT,   "strafe_left",  "STRAFE LEFT",  INPUT_ACTION_MOVES,    SDL_SCANCODE_A,      SDL_SCANCODE_UNKNOWN,  INPUT_PAD_NONE,                  INPUT_PAD_NONE, INPUT_MOUSE_NONE)
+GAME_ACTION(STRAFE_RIGHT,  "strafe_right", "STRAFE RIGHT", INPUT_ACTION_MOVES,    SDL_SCANCODE_D,      SDL_SCANCODE_UNKNOWN,  INPUT_PAD_NONE,                  INPUT_PAD_NONE, INPUT_MOUSE_NONE)
+GAME_ACTION(JUMP,          "jump",         "JUMP",         0,                     SDL_SCANCODE_SPACE,  SDL_SCANCODE_UNKNOWN,  SDL_GAMEPAD_BUTTON_SOUTH,        INPUT_PAD_NONE, INPUT_MOUSE_RIGHT)
+GAME_ACTION(CROUCH,        "crouch",       "CROUCH",       0,                     SDL_SCANCODE_LCTRL,  SDL_SCANCODE_C,        SDL_GAMEPAD_BUTTON_LEFT_STICK,   INPUT_PAD_NONE, INPUT_MOUSE_NONE)
+GAME_ACTION(TURN_LEFT,     "turn_left",    "TURN LEFT",    INPUT_ACTION_MOVES,    SDL_SCANCODE_LEFT,   SDL_SCANCODE_UNKNOWN,  INPUT_PAD_NONE,                  INPUT_PAD_NONE, INPUT_MOUSE_NONE)
+GAME_ACTION(TURN_RIGHT,    "turn_right",   "TURN RIGHT",   INPUT_ACTION_MOVES,    SDL_SCANCODE_RIGHT,  SDL_SCANCODE_UNKNOWN,  INPUT_PAD_NONE,                  INPUT_PAD_NONE, INPUT_MOUSE_NONE)
+GAME_ACTION(LOOK_UP,       "look_up",      "LOOK UP",      INPUT_ACTION_MOVES,    SDL_SCANCODE_UP,     SDL_SCANCODE_UNKNOWN,  INPUT_PAD_NONE,                  INPUT_PAD_NONE, INPUT_MOUSE_NONE)
+GAME_ACTION(LOOK_DOWN,     "look_down",    "LOOK DOWN",    INPUT_ACTION_MOVES,    SDL_SCANCODE_DOWN,   SDL_SCANCODE_UNKNOWN,  INPUT_PAD_NONE,                  INPUT_PAD_NONE, INPUT_MOUSE_NONE)
+
+/* The axes. The first two are also Input.move_x / move_y: strafing, and forward (-1) or backward (+1). */
+/*        id      negative       positive       stick */
+GAME_AXIS(MOVE_X, STRAFE_LEFT,   STRAFE_RIGHT,  INPUT_STICK_LEFT_X)
+GAME_AXIS(MOVE_Y, FORWARD,       BACKWARD,      INPUT_STICK_LEFT_Y)
+GAME_AXIS(LOOK_X, TURN_LEFT,     TURN_RIGHT,    INPUT_STICK_RIGHT_X)
+GAME_AXIS(LOOK_Y, LOOK_UP,       LOOK_DOWN,     INPUT_STICK_RIGHT_Y)

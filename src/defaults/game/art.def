@@ -1,0 +1,11 @@
+/* =============================================================================
+ * defaults/game/art.def: a game with no images (everything drawn as vectors)
+ *
+ * Found only when the game has no game/art.def (the build's wrapper for it,
+ * written by perdia_add_game, then names this file). A game gives something a
+ * picture like this; the file is optional even then (render/art.h):
+ *
+ *     GAME_ART(PLAYER, "assets/sprites/player.png")   -> the id ART_PLAYER
+ *
+ * An X-macro list: no #pragma once on purpose. Empty on purpose.
+ * ============================================================================= */

@@ -1,0 +1,39 @@
+# =============================================================================
+# PerDia Halls' achievements
+#
+# One [id] section per achievement (see the sample game's file for every
+# field). The id is what the progress file keeps: never rename one.
+# The vector font draws printable ASCII (render/vecfont.h).
+# =============================================================================
+
+[first_walk]
+name  = FIRST STEPS
+desc  = START YOUR FIRST WALK
+event = game_started
+
+[red_key]
+name  = RED KEY
+desc  = FIND THE RED KEY
+event = key_taken
+icon  = power
+
+[way_out]
+name  = THE WAY OUT
+desc  = REACH THE EXIT
+event = wave_cleared
+icon  = wave
+
+[chain]
+name  = CHAIN REACTION
+desc  = SET OFF 4 BARRELS IN ONE GAME
+event = barrel_blast
+count = 4
+scope = game
+icon  = boss
+
+[hunter]
+name  = HUNTER
+desc  = BRING DOWN 50 WALKERS
+event = walker_down
+count = 50
+icon  = kill

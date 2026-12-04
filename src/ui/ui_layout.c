@@ -1,0 +1,282 @@
+/* =============================================================================
+ * ui/ui_layout.c: where the interface's pieces go: panels and rows (see ui.h)
+ *
+ * A panel is a column of rows. Its width is given; its HEIGHT is whatever
+ * was put in it, which is only known when it closes. Two things depend on
+ * the height and are settled at ui_panel_end, in the same pass:
+ *   - the BACKGROUND and the line round it lie under the rows, so they
+ *     must be in the batch before them. ui_panel_begin draws five empty
+ *     rectangles as placeholders and remembers where
+ *     (render/renderer_patch.h: renderer_mark); ui_panel_end writes the real
+ *     ones over them (renderer_rewrite_rect);
+ *   - a panel hanging from the MIDDLE or the BOTTOM starts higher the
+ *     taller it is. It is laid out with the height it had in the pass
+ *     before (Ui.panel_slot: almost always the same), and if that was
+ *     wrong, everything drawn since the panel began is moved by the
+ *     difference (renderer_shift). So the picture never lags a frame; only
+ *     the pointer's boxes do, for the one tick a panel changes height.
+ *
+ * WHOSE HEIGHT IS WHOSE. The heights are kept in a small fixed table by
+ * the panel's ID: a number made from its title and the salt in force
+ * (ui_id, as an acting piece's), or, for a panel with no title, from its
+ * anchor and margins or its point. Not by the panel's order in the pass:
+ * a panel that is only sometimes shown would then hand every later panel
+ * its neighbour's height for a tick. Two panels with the same title in one
+ * pass share a slot, and need a salt as two pieces would. When all the
+ * slots are taken, the one used longest ago is given away.
+ *
+ * Everything is in the picture's logical units (core/config.h: 1920 x
+ * 1080), times ui_internal_scale for the large HUD.
+ * ============================================================================= */
+
+#include "ui/ui_internal.h"
+
+#include <SDL3/SDL.h>
+#include "core/config.h"
+#include "core/hash.h"
+#include "render/layer.h"            /* a round panel's rectangle */
+#include "render/renderer_patch.h"
+
+/* The placeholders of one panel: its background and the four lines round it. */
+enum { PANEL_RECTS = 5 };
+
+float ui_internal_line(const Ui *ui, float size)
+{
+    return size * 1.6f * ui_internal_scale(ui);   /* the words and room above and below (descenders reach a third below) */
+}
+
+float ui_internal_row(const Ui *ui)
+{
+    return ui->style.text_body * 2.0f * ui_internal_scale(ui);
+}
+
+float ui_internal_width(const Ui *ui)
+{
+    if (!ui->panel.open) return 0.0f;
+    return SDL_max(ui->panel.w - 2.0f * ui->style.padding * ui_internal_scale(ui), 1.0f);
+}
+
+float ui_internal_depth(const Ui *ui)
+{
+    return ui->panel.open ? ui->panel.cursor - ui->panel.y : 0.0f;
+}
+
+/* The panel's top-left corner for a height of 'h': hung from its anchor,
+ * or at its own point, and in both cases kept inside the picture. */
+static Vec2 panel_corner(const UiPanel *p, float h)
+{
+    Vec2 c = vec2(p->at_x, p->at_y);
+    if (p->anchor >= 0) {
+        const HudAnchor anchor = (HudAnchor)p->anchor;
+        const Vec2 at = hud_place(anchor, p->margin_x, p->margin_y);
+        /* Column 0 hangs from its left edge, 1 from its middle, 2 from its
+         * right edge; the rows likewise from top, middle and bottom. */
+        c.x = at.x - p->w * 0.5f * (float)hud_column(anchor);
+        c.y = at.y - h * 0.5f * (float)hud_row(anchor);
+    }
+    c.x = SDL_clamp(c.x, 0.0f, SDL_max((float)GAME_WIDTH - p->w, 0.0f));
+    c.y = SDL_clamp(c.y, 0.0f, SDL_max((float)GAME_HEIGHT - h, 0.0f));
+    return c;
+}
+
+/* The number a panel is known by. With a title: the title's id. Without:
+ * its anchor and margins (or its point) scrambled together with the salt.
+ * The floats' BITS are mixed in (SDL_memcpy into an integer: the one way
+ * to read a float's bytes as a number that C allows). Never 0. */
+static Uint32 panel_id(const Ui *ui, const UiPanel *p, const char *title)
+{
+    if (title != NULL && title[0] != '\0') return ui_id(ui, title);
+    const float place[2] = { p->anchor >= 0 ? p->margin_x : p->at_x, p->anchor >= 0 ? p->margin_y : p->at_y };
+    Uint32 bits[2];
+    SDL_memcpy(bits, place, sizeof bits);   /* sizeof bits: the eight bytes of the two floats */
+    Uint32 h = hash_mix_u32((Uint32)(p->anchor + 2) ^ hash_mix_u32(ui->salt + 0x9E3779B1u));
+    h = hash_mix_u32(h ^ bits[0]);
+    h = hash_mix_u32(h ^ bits[1]);
+    return h != 0u ? h : 1u;
+}
+
+/* The slot that holds panel 'id', or NULL. (A pointer INTO the Ui's own
+ * table: valid as long as the Ui is.) */
+static UiPanelSlot *find_slot(Ui *ui, Uint32 id)
+{
+    for (int i = 0; i < UI_MAX_PANELS; i++) {
+        if (ui->panel_slot[i].id == id) return &ui->panel_slot[i];
+    }
+    return NULL;
+}
+
+/* Remembers that panel 'id' was 'height' tall: in its own slot, else in an
+ * empty one, else in the one used longest ago (of several as old, the
+ * first). */
+static void keep_height(Ui *ui, Uint32 id, float height)
+{
+    UiPanelSlot *slot = find_slot(ui, id);
+    if (slot == NULL) {
+        slot = &ui->panel_slot[0];
+        for (int i = 0; i < UI_MAX_PANELS; i++) {
+            UiPanelSlot *s = &ui->panel_slot[i];
+            if (s->id == 0u) {   /* empty: take it */
+                slot = s;
+                break;
+            }
+            /* The clock wraps round after four thousand million panels;
+             * 'clock - used' is still how long ago, in unsigned arithmetic. */
+            if (ui->panel_clock - s->used > ui->panel_clock - slot->used) slot = s;
+        }
+    }
+    slot->id = id;
+    slot->height = height;
+    /* Only a tick's pass moves the clock: frames drawn between two ticks
+     * then leave every lasting byte of the Ui as the tick left it (the
+     * same height in the same slot), however many are drawn. */
+    if (ui->acting) ui->panel_clock++;
+    slot->used = ui->panel_clock;
+}
+
+/* The shared part of the two ways to open a panel: 'p' has its anchor or
+ * point; this gives it its place, its placeholders and its title. */
+static void open_panel(Ui *ui, float width, const char *title)
+{
+    UiPanel *p = &ui->panel;
+    const float s = ui_internal_scale(ui);
+    ui->panels++;
+    p->id = panel_id(ui, p, title);
+    p->w = width * s;
+    /* The height it had in the pass before: 0 the first time (it then
+     * hangs as if empty, and ui_panel_end moves it). */
+    const UiPanelSlot *slot = find_slot(ui, p->id);
+    const float before = slot != NULL ? slot->height : 0.0f;
+    const Vec2 corner = panel_corner(p, before);
+    p->x = corner.x;
+    p->y = corner.y;
+    p->cursor = p->y + ui->style.padding * s;
+    p->open = true;
+
+    if (ui->r != NULL) {
+        const Color clear = { 0.0f, 0.0f, 0.0f, 0.0f };
+        const Uint32 mark = renderer_mark(ui->r);
+        /* A round panel: a round rectangle's 42 vertices first (any size
+         * with a radius: ui_panel_end writes the real one over it). */
+        const float radius = ui->style.panel_radius * s;
+        const Uint32 round = radius > 0.0f ? (Uint32)RENDERER_ROUND_RECT_VERTICES : 0u;
+        if (round > 0u) renderer_round_rect(ui->r, vec2(0.0f, 0.0f), radius * 2.0f, radius * 2.0f, radius, clear);
+        for (int i = 0; i < PANEL_RECTS; i++) renderer_rect(ui->r, vec2(0.0f, 0.0f), 0.0f, 0.0f, clear);
+        p->mark = mark;
+        p->marked = renderer_mark(ui->r) == mark + round + (Uint32)PANEL_RECTS * 6u;   /* false: the batch was full */
+    }
+    if (title != NULL && title[0] != '\0') {
+        ui_heading(ui, title);
+        const UiRect rule = ui_internal_place(ui, SDL_max(ui->style.edge_width, 1.0f) * s);
+        ui_internal_box(ui, rule, ui->style.panel_edge);
+    }
+}
+
+void ui_panel_begin(Ui *ui, HudAnchor anchor, float margin_x, float margin_y, float width, const char *title)
+{
+    if (ui->panel.open) ui_panel_end(ui);   /* panels do not nest: the one before is closed */
+    UiPanel *p = &ui->panel;
+    SDL_zerop(p);
+    p->anchor = (anchor >= 0 && anchor < HUD_ANCHOR_COUNT) ? (int)anchor : (int)HUD_TOP_LEFT;
+    p->margin_x = margin_x;
+    p->margin_y = margin_y;
+    open_panel(ui, width, title);
+}
+
+void ui_panel_begin_at(Ui *ui, Vec2 top_left, float width, const char *title)
+{
+    if (ui->panel.open) ui_panel_end(ui);
+    UiPanel *p = &ui->panel;
+    SDL_zerop(p);
+    p->anchor = -1;
+    p->at_x = top_left.x;
+    p->at_y = top_left.y;
+    open_panel(ui, width, title);
+}
+
+/* Ends a row of columns that was not filled: the next piece starts below it. */
+static void finish_row(Ui *ui)
+{
+    UiPanel *p = &ui->panel;
+    if (p->columns > 0 && p->column > 0) p->cursor += p->row_height + ui->style.row_gap * ui_internal_scale(ui);
+    p->columns = p->column = 0;
+    p->row_height = 0.0f;
+}
+
+void ui_panel_end(Ui *ui)
+{
+    UiPanel *p = &ui->panel;
+    if (!p->open) return;
+    finish_row(ui);
+    const UiStyle *st = &ui->style;
+    const float s = ui_internal_scale(ui);
+    const float pad = st->padding * s, gap = st->row_gap * s;
+    /* The cursor stands one gap below the last row; an empty panel is two paddings tall. */
+    const float bottom = SDL_max(p->cursor - gap, p->y + pad) + pad;
+    const float h = bottom - p->y;
+    const Vec2 corner = panel_corner(p, h);
+    const Vec2 move = vec2(corner.x - p->x, corner.y - p->y);
+    keep_height(ui, p->id, h);
+
+    if (ui->r != NULL && p->marked) {
+        renderer_shift(ui->r, p->mark, move);   /* the rows, to where the real height puts the panel */
+        const float e = st->edge_width * s;
+        const float cx = corner.x + p->w * 0.5f, cy = corner.y + h * 0.5f;
+        Color back = st->panel;
+        back.a *= st->panel_opacity;
+        const Color clear = { 0.0f, 0.0f, 0.0f, 0.0f };
+        const float radius = st->panel_radius * s;
+        const bool round = radius > 0.0f;   /* round corners: the round rectangle is the background, and no line */
+        const Uint32 rects = p->mark + (round ? (Uint32)RENDERER_ROUND_RECT_VERTICES : 0u);
+        const Color edge = (e > 0.0f && !round) ? st->panel_edge : clear;
+        if (round) renderer_rewrite_round_rect(ui->r, p->mark, vec2(cx, cy), p->w, h, radius, back);
+        renderer_rewrite_rect(ui->r, rects, vec2(cx, cy), p->w, h, round ? clear : back);
+        renderer_rewrite_rect(ui->r, rects + 6u, vec2(cx, corner.y + e * 0.5f), p->w, e, edge);             /* top */
+        renderer_rewrite_rect(ui->r, rects + 12u, vec2(cx, corner.y + h - e * 0.5f), p->w, e, edge);        /* bottom */
+        renderer_rewrite_rect(ui->r, rects + 18u, vec2(corner.x + e * 0.5f, cy), e, h - 2.0f * e, edge);    /* left */
+        renderer_rewrite_rect(ui->r, rects + 24u, vec2(corner.x + p->w - e * 0.5f, cy), e, h - 2.0f * e, edge);   /* right */
+    }
+    /* Parked or not, a pointer over the panel is over the interface. */
+    const UiRect box = { corner.x, corner.y, p->w, h };
+    ui_internal_take(ui, box);   /* a pin called after this keeps its label off the panel */
+    if (ui->in.pointer_valid && ui_internal_inside(box, ui->in.pointer_x, ui->in.pointer_y)) ui->over_panel = true;
+    p->open = false;
+}
+
+void ui_row(Ui *ui, int columns)
+{
+    if (!ui->panel.open) return;
+    finish_row(ui);
+    ui->panel.columns = SDL_clamp(columns, 1, UI_MAX_COLUMNS);
+}
+
+void ui_gap(Ui *ui, float height)
+{
+    if (!ui->panel.open) return;
+    finish_row(ui);
+    ui->panel.cursor += height * ui_internal_scale(ui);
+}
+
+UiRect ui_internal_place(Ui *ui, float height)
+{
+    UiPanel *p = &ui->panel;
+    if (!p->open) return (UiRect){ 0.0f, 0.0f, 0.0f, 0.0f };
+    const float s = ui_internal_scale(ui);
+    const float pad = ui->style.padding * s, gap = ui->style.row_gap * s;
+    const float inner = SDL_max(p->w - 2.0f * pad, 1.0f);
+    if (p->columns <= 0) {   /* a row of its own */
+        const UiRect at = { p->x + pad, p->cursor, inner, height };
+        p->cursor += height + gap;
+        return at;
+    }
+    /* One column of a ui_row: 'columns' equal widths with a gap between. */
+    const float width = (inner - gap * (float)(p->columns - 1)) / (float)p->columns;
+    const UiRect at = { p->x + pad + (float)p->column * (width + gap), p->cursor, width, height };
+    p->row_height = SDL_max(p->row_height, height);
+    p->column++;
+    if (p->column >= p->columns) {   /* the row is full: the next piece starts a new one */
+        p->cursor += p->row_height + gap;
+        p->columns = p->column = 0;
+        p->row_height = 0.0f;
+    }
+    return at;
+}

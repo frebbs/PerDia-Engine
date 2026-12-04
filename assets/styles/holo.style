@@ -1,0 +1,31 @@
+# assets/styles/holo.style: the interface's HOLOGRAPHIC look as a text file
+#
+# The engine's default (ui/ui.h: ui_style_holo, what ui_init takes for
+# NULL): the clean look's sizes, the real font and the interface's layer
+# (crisp, after the post effects), in the colours of the engine's screens
+# (ui/theme.h): near-white words with a cyan tint, thin cyan-white lines
+# round square panels, one pale amber accent. It starts from the clean look
+# and names what differs: reading it gives exactly ui_style_holo. Copy it,
+# change what a project wants, and hand the text to ui_style_parse.
+#
+# A line is "name = value"; '#' starts a comment. Sizes are in units of the
+# 1920 x 1080 picture. A colour is four numbers (red green blue alpha, 0 to
+# 1) or #rrggbb / #rrggbbaa.
+
+base          = clean            # every field not named below is the clean look's
+
+text          = 0.82 0.93 1.0 1.0    # ordinary words
+dim           = 0.45 0.6 0.7 1.0     # a value's label, a note
+heading       = 0.86 0.95 1.0 1.0    # titles
+value         = 0.62 0.88 1.0 1.0    # a number read out, a chosen row
+accent        = 1.0 0.86 0.6 1.0     # what is switched on, a slider's knob
+warn          = 1.0 0.5 0.32 1.0     # a low bar, a warning
+panel         = 0.02 0.04 0.06 1.0   # a panel's background
+panel_edge    = 0.6 0.85 0.95 0.45   # a rule, a key's box, the line round a panel
+focus         = 0.75 0.93 1.0 1.0    # the frame round the piece in focus
+bar_fill      = 0.6 0.85 0.95 0.85   # a bar's filled share
+bar_back      = 0.45 0.6 0.7 0.18    # the rest of it; a button's own background
+
+panel_opacity = 0.7              # 0..1: how much of the world a panel hides
+edge_width    = 1                # the lines' thickness
+panel_radius  = 0                # square corners, with the line round the panel

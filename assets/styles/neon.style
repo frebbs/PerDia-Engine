@@ -1,0 +1,36 @@
+# assets/styles/neon.style: the interface's NEON look as a text file
+#
+# The arcade look the engine builds in code (ui/ui.h: ui_style_neon),
+# written out line for line: reading this file gives exactly that style.
+# Copy it, change what a project wants, and hand the text to
+# ui_style_parse (a game may bake it into its program: perdia_bake_text).
+#
+# A line is "name = value"; '#' starts a comment. Sizes are in units of the
+# 1920 x 1080 picture. A colour is four numbers (red green blue alpha, 0 to
+# 1; above 1 is brighter than white and blooms more) or #rrggbb / #rrggbbaa.
+
+face          = vector_display   # vector_display | vector_reading | vector_round | real | real_bold
+
+text_body     = 20               # the capitals' height of ordinary words
+text_small    = 15               # of notes and key prompts
+text_heading  = 26               # of titles
+
+text          = 0.55 0.9 1.0 1.0     # ordinary words
+dim           = 0.3 0.6 0.8 1.0      # a value's label, a note
+heading       = 1.0 0.25 0.8 1.0     # titles
+value         = 0.3 0.9 1.0 1.0      # a number read out, a chosen row
+accent        = 1.0 0.3 0.85 1.0     # what is switched on, a slider's knob
+warn          = 1.0 0.55 0.1 1.0     # a low bar, a warning
+panel         = 0.02 0.01 0.06 1.0   # a panel's background
+panel_edge    = 0.3 0.6 0.8 0.8      # the line round it, a rule
+focus         = 1.0 0.3 0.85 1.0     # the frame round the piece in focus
+bar_fill      = 0.3 0.9 1.0 0.75     # a bar's filled share
+bar_back      = 0.12 0.18 0.25 0.8   # the rest of it; a button's own background
+
+panel_opacity = 0.8              # 0..1: how much of the world a panel hides
+padding       = 18               # from a panel's edge to its rows
+row_gap       = 6                # between two rows
+edge_width    = 2                # the lines' thickness
+large_scale   = 1.25             # how much bigger the large HUD is
+panel_radius  = 0                # 0: square corners with a line round them
+in_scene      = yes              # drawn in the scene, so it blooms

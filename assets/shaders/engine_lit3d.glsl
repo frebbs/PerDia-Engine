@@ -1,0 +1,303 @@
+// assets/shaders/engine_lit3d.glsl: the lit pass's light and air, shared by its fragment shaders
+// Included by engine_depth3d.frag (every face, mesh copy and the ground) and
+// engine_depth3d_model.frag (textured models, render3d/depth3d_model.h), so
+// both are lit, shadowed and fogged by the same lines: the shadow map, the
+// lights' lists, the block 'Scene' (Depth3FragmentUniforms in
+// render3d/depth3d_internal.h), noise, the clouds' shadow, the fog, the
+// sun's shadow, the screen-door dither, the lamps' light and the highlights
+// of the sun and the lamps (Blinn-Phong: highlight, lamps_shine), widened
+// where the normal changes within a pixel (antialiased_gloss).
+// THE INCLUDING FILE, before the #include line:
+//   - declares the inputs v_world, v_shadow and v_shadow_far (read here);
+//   - defines LIT3D_LAMPS and LIT3D_CLUSTERS, the bindings of the two
+//     storage buffers: SDL_GPU numbers a fragment shader's storage buffers
+//     after its samplers, and the two shaders have different samplers.
+// The shadow map is always sampler 0. Not compiled alone (no #version).
+
+// SDL_GPU's rule for SPIR-V: fragment-shader samplers live in set 2. A
+// sampler2DShadow is read with a depth to compare: the answer is how lit
+// (0..1), the GPU blending four texels' answers.
+layout(set = 2, binding = 0) uniform sampler2DShadow shadow_map;
+
+// THE LIGHTS (render3d/depth3d_lights.c), storage buffers numbered after the
+// samplers. 'lamp': three vec4s a light: xyz its place, w its radius; rgb
+// its colour (its fade by distance already in), a the cosine of its cone's
+// inner half-angle; xyz its axis, w the outer one's (a point light: -2, so
+// every direction is inside). 'cluster': for each box of the view, where its
+// list starts in this same array and how long it is; then the lists, each
+// a run of light numbers.
+layout(std430, set = 2, binding = LIT3D_LAMPS) readonly buffer Lamps { vec4 lamp[]; };
+layout(std430, set = 2, binding = LIT3D_CLUSTERS) readonly buffer Clusters { uint cluster[]; };
+
+// The boxes of the view (DEPTH3_CLUSTER_ in render3d/depth3d_lights.h).
+const int CLUSTER_X = 16;
+const int CLUSTER_Y = 9;
+const int CLUSTER_SLICES = 24;
+
+// SDL_GPU's rule for SPIR-V: fragment-shader uniforms live in set 3.
+// std140 layout: every member here is a vec4, so C can mirror it exactly.
+layout(set = 3, binding = 0) uniform Scene {
+    vec4 eye_time;         // xyz: the camera, w: seconds (animation)
+    vec4 fog;              // rgb: fog colour, a: density per metre
+    vec4 sun_dir;          // xyz: towards the sun (length 1), w: unused
+    vec4 sun_color;        // rgb
+    vec4 ambient;          // rgb: light from everywhere, a: unused
+    vec4 sky_up;           // rgb: extra ambient on faces that look up, a: unused
+    vec4 planet;           // xyz: direction of the planet in the sky, w: its angular radius (radians)
+    vec4 planet_color;     // rgb
+    vec4 sky_kind;         // rgb: the zenith's colour (SKY_ATMOSPHERE), a: which sky (SKY_ constants)
+    vec4 shadow;           // x: one shadow-map texel's height (v; the texture is two maps wide), y: the shadow's strength (0: none),
+                           // z: 1 in a frame with blended quads (render3d/depth3d_blend.h): alpha is then each pixel's depth
+    vec4 atmos;            // x: cloud speed (m/s), y: cloud cover 0..1, z: fog falloff per metre up, w: sun scatter
+    vec4 detail;           // x: all details' strength, y: their relief (bump), z: specular anti-aliasing (Depth3Scene.specular_aa; 0: off)
+    vec4 detail_scale[2];  // repeats per metre of detail 1..8 (x, y, z, w of each); < 0: no picture
+    // THE LOOK (Depth3Look in render3d/depth3d.h; FragmentUniforms' look_ rows in depth3d.c):
+    vec4 look_panel;       // xy: a wall panel, zw: its ribs (metres)
+    vec4 look_plate;       // x: a floor plate, y: the grating, z: the glass frame, w: stripes a metre
+    vec4 look_hull;        // xy: a hull plate, z, w: its paint band's low and high (metres above y = 0)
+    vec4 look_band;        // rgb: the hull's band
+    vec4 look_stripe;      // rgb: the dark stripes
+    vec4 look_space;       // rgb: space, a: the share of the finest star layer's cells holding a star
+    vec4 look_stars;       // rgb: tints the stars, a: the brightest one's brightness
+    vec4 look_nebula;      // rgb: the nebula's first colour, a: how much of the sky it covers
+    vec4 look_ring;        // xyz: the planet's rings' axis, w: their gap (planet radii)
+    vec4 look_ring2;       // x, y: the rings' inner and outer radius (planet radii)
+    vec4 look_galaxy;      // rgb: the galaxy band's glow, a: its half thickness (sine of a latitude)
+    vec4 look_galaxy_axis; // xyz: the pole of its plane, w: how dark its dust lanes are
+    vec4 look_galaxy_core; // xyz: the way to its core (square to the axis), w: the stars' colour spread
+    vec4 look_nebula2;     // rgb: the nebula's second colour
+    vec4 look_sun;         // x: the sun disc's angular radius, y: its glare, z: its brightness
+    vec4 look_cloud;       // x: the cloud layer's height (metres), y: noise cells a metre, zw: the wind's way
+    vec4 look_cloud2;      // x: how much of the sun a thick cloud's shadow takes away
+    vec4 light_grid;       // x, y: pixels a tile across and down, z: slices per natural log of distance, w: lights shaded
+    vec4 light_depth;      // x: the near plane (a pixel's depth is near / distance), y: the first slice's far end (metres)
+    vec4 terrain;          // THE GROUND (render3d/depth3d_terrain.h), its draws only: x the flat material code,
+                           // y the steep one, z the normal's y below which it is steep, w the dithered band's width
+    // THE BLACK HOLE (Depth3BlackHole in render3d/depth3d.h; engine_blackhole3d.glsl):
+    vec4 hole;             // xyz: towards it, w: its shadow's angular radius (radians; 0: none)
+    vec4 hole_disc;        // xyz: the disc's axis, w: its outer radius (M; 0: no disc)
+    vec4 hole_frame;       // x: the observer's distance (M), y: the disc's clock (M / c), z: brightness, w: hottest temperature (K)
+    vec4 reflect_info;     // REFLECTIONS (Depth3Scene.sky_cube): x 1 if the sky's cube map is there, y its last mip level, z the scene's strength
+    // THE WORMHOLE (Depth3Wormhole in render3d/depth3d.h; engine_wormhole3d.glsl):
+    vec4 worm;             // xyz: towards it, w: the sphere's angular radius (radians; 0: none)
+    vec4 worm_glow;        // rgb: the glow round its edge, a: its width (radians)
+    vec4 worm_far;         // rgb: the far galaxy's band, a: its half thickness
+    vec4 worm_far_axis;    // xyz: the pole of its plane, w: the far stars' brightness
+    vec4 worm_far_core;    // xyz: the way to its core
+    vec4 worm_nebula;      // rgb: the far nebulae's colour, a: how much of the far sky they cover
+    vec4 worm_bend[64];    // the bending table, four to a row (WORMHOLE3_TABLE = 256: render3d/wormhole3d.h)
+};
+
+const float SKY_SPACE      = 0.0;   // Depth3Sky in render3d/depth3d.h
+const float SKY_ATMOSPHERE = 1.0;
+
+// A cheap repeatable "random" number for a 2D cell or a 3D point.
+float hash2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float hash3(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
+
+// Smooth value noise in 2D (for lava and rock).
+float noise2(vec2 p)
+{
+    vec2 i = floor(p), f = fract(p);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash2(i), hash2(i + vec2(1, 0)), u.x), mix(hash2(i + vec2(0, 1)), hash2(i + vec2(1, 1)), u.x), u.y);
+}
+
+// Fractal noise: five octaves of noise2, each twice as fine and half as
+// strong (clouds). About 0..1, mostly near 0.5.
+float fbm(vec2 p)
+{
+    float sum = 0.0, amp = 0.5;
+    for (int i = 0; i < 5; i++) {
+        sum += amp * noise2(p);
+        p = p * 2.03 + vec2(17.1, 9.3);
+        amp *= 0.5;
+    }
+    return sum / 0.96875;
+}
+
+// How cloudy the cloud layer is (0 clear .. 1 thick) above the world
+// point 'xz' (metres), drifting with the wind.
+float cloud_density(vec2 xz)
+{
+    vec2 wind = look_cloud.zw * eye_time.w * atmos.x;
+    float f = fbm((xz + wind) * look_cloud.y);
+    float cover = atmos.y;
+    return smoothstep(1.0 - cover - 0.08, 1.0 - cover + 0.22, f);
+}
+
+// The fog's colour looking along 'dir': on a planet, warmer and brighter
+// towards the sun (light scattered by the air); the sky's horizon uses the
+// same colour, so far things and the sky still meet without a seam.
+vec3 fog_tint(vec3 dir)
+{
+    float toward = max(dot(dir, sun_dir.xyz), 0.0);
+    float glow = pow(toward, 6.0) * 0.35 + pow(toward, 32.0) * 0.4;
+    return fog.rgb + sun_color.rgb * atmos.w * glow * sky_kind.a;
+}
+
+// How much of the air between the eye (height y0) and a point 'dist' away
+// at height y1 is clear (1: none of the fog). The fog's density is
+// fog.a at height 0, thinning as exp(-falloff * height): the integral of
+// that along the straight line, done exactly.
+float fog_clear(float dist, float y0, float y1)
+{
+    float k = atmos.z;
+    float base = fog.a * exp(-k * clamp(y0, -50.0, 500.0));
+    if (base <= 0.0) return 1.0;   // no fog at all (and no 0 x infinity below)
+    // A point far below the eye (a planet's ground, kilometres down): exp(-x)
+    // would overflow to infinity. Past 60 the fog is wholly thick anyway.
+    float x = max(k * (y1 - y0), -60.0);
+    float along = abs(x) > 1e-3 ? (1.0 - exp(-x)) / x : 1.0;
+    return exp(-base * dist * along);
+}
+
+// The shadow map's answer at 's' on one cascade (0 near, 1 far: the
+// left and right halves of the texture): nine filtered samples round the
+// point (PCF: soft edges), kept inside the cascade's half. 0 shadow .. 1 lit.
+float shadow_lookup(vec3 s, float cascade)
+{
+    vec2 texel = vec2(0.5, 1.0) * shadow.x;   // the texture is two maps wide
+    vec2 uv = vec2((s.x * 0.5 + 0.5 + cascade) * 0.5, 0.5 - s.y * 0.5);   // the map's v runs down
+    float lo = cascade * 0.5 + texel.x * 2.0, hi = cascade * 0.5 + 0.5 - texel.x * 2.0;
+    float lit = 0.0;
+    for (int y = -1; y <= 1; y++) {
+        for (int x = -1; x <= 1; x++) {
+            vec2 p = uv + vec2(x, y) * texel * 1.2;
+            p.x = clamp(p.x, lo, hi);
+            lit += textureLod(shadow_map, vec3(p, s.z), 0.0);
+        }
+    }
+    return lit / 9.0;
+}
+
+// How much of the sun reaches this point (0..1): the near map where it
+// reaches, blending into the far map towards its edge, and the far map
+// fading out towards its own edge, beyond which nothing is shadowed.
+float sun_visible()
+{
+    if (shadow.y <= 0.0) return 1.0;
+    float near_edge = max(abs(v_shadow.x), abs(v_shadow.y));
+    float far_edge = max(abs(v_shadow_far.x), abs(v_shadow_far.y));
+    float lit;
+    if (near_edge < 0.9 && v_shadow.z < 1.0) {
+        lit = shadow_lookup(v_shadow, 0.0);
+    } else if (far_edge < 1.0 && v_shadow_far.z < 1.0) {
+        lit = shadow_lookup(v_shadow_far, 1.0);
+        if (near_edge < 1.0 && v_shadow.z < 1.0) lit = mix(shadow_lookup(v_shadow, 0.0), lit, smoothstep(0.9, 1.0, near_edge));
+        lit = mix(lit, 1.0, smoothstep(0.85, 1.0, far_edge));
+    } else {
+        return 1.0;
+    }
+    return mix(1.0, lit, shadow.y);
+}
+
+// THE ALPHA an opaque pixel writes. The pass's picture is opaque (alpha 1),
+// except in a frame with blended quads (render3d/depth3d_blend.h): their
+// shader must know how far the solid behind each of its pixels is, and it
+// cannot read the depth texture (multisampled, and in use), so every opaque
+// pixel then leaves its own depth (near / distance ahead) in the alpha,
+// which the quads' pass reads from the resolved picture and sets back to 1.
+float opaque_alpha()
+{
+    return shadow.z > 0.5 ? gl_FragCoord.z : 1.0;
+}
+
+// SCREEN-DOOR see-through: a 4 x 4 ordered ("Bayer") dither. Each pixel of
+// a 4 x 4 block gets its own threshold, 16 steps from 0 to 1, spread so
+// that any share of them is evenly scattered; a pixel whose threshold is
+// below the see-through is left out (discard: no colour, no depth). With
+// the bloom over it, the holes blur into a soft veil.
+float bayer4(vec2 pixel)
+{
+    const float M[16] = float[16](0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0);
+    ivec2 p = ivec2(mod(pixel, 4.0));
+    return (M[p.y * 4 + p.x] + 0.5) / 16.0;
+}
+
+// The point and spot lights reaching this pixel: those listed for its box
+// of the view (its tile on the screen, its slice of distance: the same
+// arithmetic as depth3_light_slice), each falling smoothly to 0 at its
+// radius, and a spot's also across its cone's edge.
+vec3 lamps_light(vec3 n)
+{
+    vec3 sum = vec3(0.0);
+    if (light_grid.w < 0.5) return sum;   // no lights this frame: nothing to read
+    float ahead = light_depth.x / max(gl_FragCoord.z, 1e-9);   // reversed depth: depth = near / distance
+    int slice = ahead < light_depth.y ? 0 : min(1 + int(log(ahead / light_depth.y) * light_grid.z), CLUSTER_SLICES - 1);
+    ivec2 tile = min(ivec2(gl_FragCoord.xy / light_grid.xy), ivec2(CLUSTER_X - 1, CLUSTER_Y - 1));
+    uint box = uint((slice * CLUSTER_Y + tile.y) * CLUSTER_X + tile.x);
+    uint first = cluster[box * 2u], count = cluster[box * 2u + 1u];
+    for (uint k = 0u; k < count; k++) {
+        uint i = cluster[first + k] * 3u;
+        vec4 place = lamp[i], color = lamp[i + 1u], cone = lamp[i + 2u];
+        vec3 d = place.xyz - v_world;
+        float len = length(d);
+        vec3 to_light = d / max(len, 1e-4);
+        float fall = clamp(1.0 - len / place.w, 0.0, 1.0);
+        float spot = smoothstep(cone.w, color.a, dot(-to_light, cone.xyz));
+        sum += color.rgb * (fall * fall * spot * max(dot(n, to_light), 0.0));
+    }
+    return sum;
+}
+
+// Blinn-Phong's highlight for a light towards 'l', seen along 'v', on a
+// surface facing 'n': brighter and smaller as the gloss rises ((g + 8) / 8
+// keeps the light it throws back about the same).
+float highlight(vec3 n, vec3 l, vec3 v, float gloss)
+{
+    vec3 h = normalize(l + v);
+    return pow(max(dot(n, h), 0.0), gloss) * (gloss + 8.0) * 0.125;
+}
+
+// SPECULAR ANTI-ALIASING. A highlight is sharp where the normal is the same
+// over a whole pixel. Where it is not (a relief's bevels and mortar lines
+// seen from afar or at a grazing angle, a tightly curved model), one pixel
+// holds many normals, and a sharp highlight taken at ONE of them glitters:
+// on in this frame, off in the next. The cure (Kaplanyan and Hill's
+// "geometric specular anti-aliasing", after Tokuyoshi) is to WIDEN the
+// highlight by how much the normal changes inside the pixel: 'dnx' and
+// 'dny' are the lit normal's steps to the next pixel across and down
+// (dFdx, dFdy, taken by the caller outside any branch); half a step each
+// way is the pixel's own spread, its variance a quarter of the steps'
+// squares. A Blinn-Phong power p is a roughness a2 = 2 / (p + 2); the
+// variance is added to it (twice: the half vector moves as the normal
+// does; never more than 0.18, so an edge between two faces does not turn
+// matt), and the wider highlight is also dimmer (highlight's own
+// (gloss + 8) / 8), so its light is spread, not lost. Returns the power to
+// use; detail.z scales the widening (Depth3Scene.specular_aa; 0: 'power' as given).
+float antialiased_gloss(vec3 dnx, vec3 dny, float power)
+{
+    if (detail.z <= 0.0) return power;
+    float variance = 0.25 * (dot(dnx, dnx) + dot(dny, dny));
+    float widen = min(2.0 * variance * detail.z, 0.18);
+    return max(2.0 / (2.0 / (power + 2.0) + widen) - 2.0, 1.0);
+}
+
+// lamps_light, with each lamp's highlight as well (textured models, and
+// engine_depth3d.frag's shiny faces):
+// the light shed on the surface into 'diffuse', the highlights into 'spec'.
+void lamps_shine(vec3 n, vec3 view, float gloss, out vec3 diffuse, out vec3 spec)
+{
+    diffuse = vec3(0.0);
+    spec = vec3(0.0);
+    if (light_grid.w < 0.5) return;
+    float ahead = light_depth.x / max(gl_FragCoord.z, 1e-9);
+    int slice = ahead < light_depth.y ? 0 : min(1 + int(log(ahead / light_depth.y) * light_grid.z), CLUSTER_SLICES - 1);
+    ivec2 tile = min(ivec2(gl_FragCoord.xy / light_grid.xy), ivec2(CLUSTER_X - 1, CLUSTER_Y - 1));
+    uint box = uint((slice * CLUSTER_Y + tile.y) * CLUSTER_X + tile.x);
+    uint first = cluster[box * 2u], count = cluster[box * 2u + 1u];
+    for (uint k = 0u; k < count; k++) {
+        uint i = cluster[first + k] * 3u;
+        vec4 place = lamp[i], color = lamp[i + 1u], cone = lamp[i + 2u];
+        vec3 d = place.xyz - v_world;
+        float len = length(d);
+        vec3 to_light = d / max(len, 1e-4);
+        float fall = clamp(1.0 - len / place.w, 0.0, 1.0);
+        float spot = smoothstep(cone.w, color.a, dot(-to_light, cone.xyz));
+        float facing = max(dot(n, to_light), 0.0);
+        vec3 reach = color.rgb * (fall * fall * spot);
+        diffuse += reach * facing;
+        if (facing > 0.0) spec += reach * highlight(n, to_light, view, gloss);
+    }
+}

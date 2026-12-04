@@ -1,0 +1,54 @@
+# =============================================================================
+# CMakeLists.txt: builds @NAME@ ON the PerDia Engine
+#
+# This repository is a GAME FOLDER: its own code (game/), data (data/), tests
+# (tests/) and, later, art (assets/) and tools (tools/). Everything else (the
+# window, the renderer, sound, menus, save files, the test runner) is the
+# engine, PerDia Engine, which lives in its own repository. This file only finds
+# the engine and hands it this folder; game.cmake says what the game adds.
+#
+#     cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug     (or: cmake --preset debug)
+#     cmake --build build
+#     ./build/engine/@ID@/@EXE@
+#     ctest --test-dir build --output-on-failure
+#
+# The engine is looked for at @ENGINE_DIR@. Anywhere else:
+#     cmake -S . -B build -DPERDIA_ENGINE_DIR=/path/to/perdia-engine
+# CLion reads this file directly, so the targets appear in its run
+# configurations.
+# =============================================================================
+
+cmake_minimum_required(VERSION 3.26)
+
+# VERSION is this game's own version (CHANGELOG.md); the engine it needs is
+# PERDIA_GAME_NEEDS_ENGINE in game.cmake: an older engine than that is refused when
+# CMake configures.
+project(@PROJECT@
+        VERSION 0.1.0
+        DESCRIPTION "@NAME@: a game on PerDia Engine"
+        LANGUAGES C)
+
+# Default to a Debug build when none is chosen (CLion normally picks one).
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+    set(CMAKE_BUILD_TYPE Debug CACHE STRING "Build type" FORCE)
+endif()
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)   # compile_commands.json, for clangd and other tools
+
+set(PERDIA_ENGINE_DIR "@ENGINE_PATH@" CACHE PATH "The folder of the PerDia Engine")
+if(NOT EXISTS "${PERDIA_ENGINE_DIR}/CMakeLists.txt")
+    message(FATAL_ERROR "The PerDia Engine was not found at ${PERDIA_ENGINE_DIR}. Put it beside this folder, or pass -DPERDIA_ENGINE_DIR=/path/to/perdia-engine.")
+endif()
+
+# The engine builds every folder named in PERDIA_GAMES: here, only this one.
+# (FORCE: this build is always of this game, whatever a cache remembers.)
+set(PERDIA_GAMES "${CMAKE_CURRENT_SOURCE_DIR}" CACHE STRING "The game folders the engine builds" FORCE)
+
+enable_testing()                                    # so that ctest, run in this build folder, finds the engine's tests
+add_subdirectory("${PERDIA_ENGINE_DIR}" engine)             # the engine's CMakeLists.txt, built into <build>/engine/
+
+# PERDIA_ENGINE_DIR is a CACHE entry: once a build folder is configured it keeps the
+# first path it was given, even if the engine moves later. Printing the path
+# and the engine's version at every configure shows which copy is in use.
+# (PROJECT_VERSION is the engine's own variable, read from its folder's scope.)
+get_directory_property(perdia_engine_version DIRECTORY "${PERDIA_ENGINE_DIR}" DEFINITION PROJECT_VERSION)
+message(STATUS "PerDia Engine ${perdia_engine_version} at ${PERDIA_ENGINE_DIR}")

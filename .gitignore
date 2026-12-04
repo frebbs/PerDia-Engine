@@ -1,0 +1,21 @@
+# JetBrains (CLion) folders and files: never tracked (decided 2026-12-04)
+.idea/
+*.iml
+cmake-build-*/
+build/
+build-*/
+*.o
+compile_commands.json
+*.raw
+# Private notes (not for the repo)
+REVIEW.md
+LEGAL.md
+NOTES.local.md
+# A game kept beside the engine for local work (each is its own repository)
+games/
+# Asset candidates waiting to be picked (cleared once approved)
+review/
+# Release folders made by tools/release/package.sh
+/release/
+# clangd index (an IDE makes it)
+.cache/

@@ -1,0 +1,9 @@
+4xNomosWebPhoto_RealPLKSR (used by tools/upscale.py to make the 4K art, M12)
+
+Author:   Philip Hofmann (Phhofm)
+Source:   https://github.com/Phhofm/models/releases/tag/4xNomosWebPhoto_RealPLKSR
+Release:  28.05.2024
+Licence:  stated on the release page as "CC-BY-0.4" (Creative Commons Attribution 4.0;
+          the page's spelling). Attribution is given in THIRD-PARTY-NOTICES.md.
+Architecture: RealPLKSR (neosr), loaded with spandrel.
+Downloaded: 2026-11-26 into ~/ai/ComfyUI/models/upscale_models/ (not distributed with the game).

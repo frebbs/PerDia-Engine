@@ -1,0 +1,12 @@
+/* =============================================================================
+ * defaults/game/stats.def: a game with no lifetime statistics of its own
+ *
+ * Found only when the game has no game/stats.def (the build's wrapper for it,
+ * written by perdia_add_game, then names this file). The engine counts what
+ * every game has (systems/stats.h: games, score, waves, shots, lives lost...).
+ * A game adds its own like this, one line each:
+ *
+ *     GAME_STAT(ENEMIES, "enemies", "ENEMIES DOWN", STAT_ADD, ENEMY_DOWN, 1)
+ *
+ * An X-macro list: no #pragma once on purpose. Empty on purpose.
+ * ============================================================================= */

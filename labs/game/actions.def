@@ -1,0 +1,43 @@
+/* =============================================================================
+ * game/actions.def: the controls every lab shares
+ *
+ * The engine (input/input.h) reads the keyboard, gamepad and mouse, rebinds
+ * them and draws the controls screen; this list says what there is to do.
+ * Made for a keyboard with a trackpad as much as for a mouse or a gamepad:
+ *   moving between labs   NEXT LAB (Tab, Page Down, pad RB), PREVIOUS LAB
+ *                         (Page Up, pad LB), LAB LIST (L, pad Y: a list to
+ *                         pick from with up / down and FIRE, or the pointer)
+ *   what any lab may read FIRE (Space, a click, pad A), ALT (Left
+ *                         Shift, a right click, pad X), the MOVE axes (WASD,
+ *                         the left stick), the LOOK axes (the arrows, the
+ *                         right stick), and from Input itself the pointer's
+ *                         place (mouse_x / mouse_y) and the wheel.
+ * A lab gives these its own meaning and says so on screen. FIRE keeps its
+ * name: the engine's tests press ACTION_FIRE. Enter is no game key (the
+ * engine keeps it for its menus' CONFIRM, and a default key must be one a
+ * player could bind: input_key_bindable); the list takes it as FIRE. An X-macro list: no #pragma
+ * once on purpose. The save names are the save file's: keep them.
+ * ============================================================================= */
+
+/*          id            save name       words           flags                  key 1                 key 2                  pad 1                              pad 2           mouse */
+GAME_ACTION(FIRE,         "fire",         "FIRE",         INPUT_ACTION_CONFIRMS, SDL_SCANCODE_SPACE,   SDL_SCANCODE_UNKNOWN,  SDL_GAMEPAD_BUTTON_SOUTH,          INPUT_PAD_RT,   INPUT_MOUSE_LEFT)
+GAME_ACTION(ALT,          "alt",          "ALT",          0,                     SDL_SCANCODE_LSHIFT,  SDL_SCANCODE_UNKNOWN,  SDL_GAMEPAD_BUTTON_WEST,           INPUT_PAD_LT,   INPUT_MOUSE_RIGHT)
+GAME_ACTION(NEXT_LAB,     "next_lab",     "NEXT LAB",     0,                     SDL_SCANCODE_TAB,     SDL_SCANCODE_PAGEDOWN, SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, INPUT_PAD_NONE, INPUT_MOUSE_NONE)
+GAME_ACTION(PREV_LAB,     "prev_lab",     "PREVIOUS LAB", 0,                     SDL_SCANCODE_PAGEUP,  SDL_SCANCODE_UNKNOWN,  SDL_GAMEPAD_BUTTON_LEFT_SHOULDER,  INPUT_PAD_NONE, INPUT_MOUSE_NONE)
+GAME_ACTION(LAB_LIST,     "lab_list",     "LAB LIST",     0,                     SDL_SCANCODE_L,       SDL_SCANCODE_UNKNOWN,  SDL_GAMEPAD_BUTTON_NORTH,          INPUT_PAD_NONE, INPUT_MOUSE_NONE)
+GAME_ACTION(MOVE_LEFT,    "move_left",    "MOVE LEFT",    INPUT_ACTION_MOVES,    SDL_SCANCODE_A,       SDL_SCANCODE_UNKNOWN,  INPUT_PAD_NONE,                    INPUT_PAD_NONE, INPUT_MOUSE_NONE)
+GAME_ACTION(MOVE_RIGHT,   "move_right",   "MOVE RIGHT",   INPUT_ACTION_MOVES,    SDL_SCANCODE_D,       SDL_SCANCODE_UNKNOWN,  INPUT_PAD_NONE,                    INPUT_PAD_NONE, INPUT_MOUSE_NONE)
+GAME_ACTION(MOVE_UP,      "move_up",      "MOVE UP",      INPUT_ACTION_MOVES,    SDL_SCANCODE_W,       SDL_SCANCODE_UNKNOWN,  INPUT_PAD_NONE,                    INPUT_PAD_NONE, INPUT_MOUSE_NONE)
+GAME_ACTION(MOVE_DOWN,    "move_down",    "MOVE DOWN",    INPUT_ACTION_MOVES,    SDL_SCANCODE_S,       SDL_SCANCODE_UNKNOWN,  INPUT_PAD_NONE,                    INPUT_PAD_NONE, INPUT_MOUSE_NONE)
+GAME_ACTION(LOOK_LEFT,    "look_left",    "LOOK LEFT",    INPUT_ACTION_MOVES,    SDL_SCANCODE_LEFT,    SDL_SCANCODE_UNKNOWN,  INPUT_PAD_NONE,                    INPUT_PAD_NONE, INPUT_MOUSE_NONE)
+GAME_ACTION(LOOK_RIGHT,   "look_right",   "LOOK RIGHT",   INPUT_ACTION_MOVES,    SDL_SCANCODE_RIGHT,   SDL_SCANCODE_UNKNOWN,  INPUT_PAD_NONE,                    INPUT_PAD_NONE, INPUT_MOUSE_NONE)
+GAME_ACTION(LOOK_UP,      "look_up",      "LOOK UP",      INPUT_ACTION_MOVES,    SDL_SCANCODE_UP,      SDL_SCANCODE_UNKNOWN,  INPUT_PAD_NONE,                    INPUT_PAD_NONE, INPUT_MOUSE_NONE)
+GAME_ACTION(LOOK_DOWN,    "look_down",    "LOOK DOWN",    INPUT_ACTION_MOVES,    SDL_SCANCODE_DOWN,    SDL_SCANCODE_UNKNOWN,  INPUT_PAD_NONE,                    INPUT_PAD_NONE, INPUT_MOUSE_NONE)
+
+/* The axes: two actions and a stick each, -1..1 in Input.axis[AXIS_<id>].
+ * The first two are also Input.move_x / move_y (MOVE_Y is -1 for W, up). */
+/*        id      negative     positive     stick */
+GAME_AXIS(MOVE_X, MOVE_LEFT,   MOVE_RIGHT,  INPUT_STICK_LEFT_X)
+GAME_AXIS(MOVE_Y, MOVE_UP,     MOVE_DOWN,   INPUT_STICK_LEFT_Y)
+GAME_AXIS(LOOK_X, LOOK_LEFT,   LOOK_RIGHT,  INPUT_STICK_RIGHT_X)
+GAME_AXIS(LOOK_Y, LOOK_UP,     LOOK_DOWN,   INPUT_STICK_RIGHT_Y)

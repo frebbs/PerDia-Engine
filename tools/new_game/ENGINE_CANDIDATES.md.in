@@ -1,0 +1,26 @@
+# Engine candidates
+
+Every game on PerDia Engine is a test of the engine: it finds what the engine is missing. What this game builds that
+another game could use is meant to move into PerDia Engine; this file lists that code, and the gaps found in the engine.
+Moving anything follows the engine's own rules: a branch in the engine's repository, a test, the docs, a CHANGELOG
+entry, its example games still passing. Then this game raises `PERDIA_GAME_NEEDS_ENGINE` in `game.cmake`.
+
+Such code is written as an ENGINE CANDIDATE: in its own folder under `game/`, named as it would be in the engine,
+with no game includes, caller-owned fixed-size state, engine-style comments and its own tests, so it can be moved
+without rewriting.
+
+## Candidates
+Code of this game another game could use. One line each.
+
+| What | Where it is here | Why another game would want it |
+|---|---|---|
+
+## Gaps in the engine
+What the engine lacks or does awkwardly, found while building this game.
+
+| The gap | How this game works round it | What the engine could offer |
+|---|---|---|
+
+## Moved to the engine
+| What | Engine version | In the engine |
+|---|---|---|

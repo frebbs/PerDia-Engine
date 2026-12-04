@@ -1,0 +1,12 @@
+/* =============================================================================
+ * defaults/game/settings.def: a game with no settings of its own
+ *
+ * Found only when the game has no game/settings.def (the build's wrapper
+ * for it, written by perdia_add_game, then names this file). A game's own settings are listed like
+ * this (systems/save.h has the format):
+ *
+ *     GAME_SETTING(PILOTING, "piloting", "PILOTING", 2, 0, "CLASSIC|ASSISTED")
+ *     GAME_SETTING(MOUSE_SPEED, "mouse_speed", "MOUSE SPEED", 10, 4, "")
+ *
+ * An X-macro list: no #pragma once on purpose.
+ * ============================================================================= */

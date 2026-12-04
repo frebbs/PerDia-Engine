@@ -1,0 +1,7 @@
+/* =============================================================================
+ * defaults/game/sfx.def: a game with no sounds of its own
+ *
+ * The build's wrapper for game/sfx.def (perdia_add_game in CMakeLists.txt)
+ * includes this empty list only when the game has no game/sfx.def. See audio/sfx.h for
+ * what a game's list looks like.
+ * ============================================================================= */

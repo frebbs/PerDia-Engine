@@ -1,0 +1,87 @@
+# labs/data/lab_level.level: the LEVEL TEXT lab's level (docs/level_format.md)
+#
+# A hall, a store behind it and a yard under the sky. The build copies this
+# file beside the program (data/lab_level.level): open THAT copy in an
+# editor while the lab runs, change a number, save, and the lab shows it.
+# Metres; x east, y up, z north; yaw in degrees, 0 looking north.
+
+set title "A HALL, A STORE AND A YARD"
+set sun   0.45 0.72 0.40          # the way TO the sun
+set fog   0.006
+
+default thick 0.25  lintel 0.3  walls panel  floor plate  ceil plain  trim hull
+
+# The hall. The numbers are the space walked in; the walls go round it.
+# Its north wall is stone; over each gap 0.3 m of trim, then the wall again.
+room -6 0 -12   6 4 0   north stone  roof hull
+  gap north  0 2.5 3              # a doorway to the store: centre x, width, height
+  gap west  -6 3 1.5 1.2          # a window: its sill 1.2 m up
+  gap ceil  -3 -9  2 2            # a skylight: its middle (x z), its size
+  gap floor  4.5 -2  1.5 1.5      # a shaft
+
+# The store, set against the hall's north wall: 'open south' builds nothing
+# of its own on that side, so the wall and the floor under it are the hall's.
+room -6 0 0.25   6 4 10.5
+  open south
+  gap east   5.5 3 3              # the way out to the yard
+
+# The yard: stone walls 6 m tall, sand, no ceiling. Half a metre east of
+# the store: the two rooms' walls stand back to back, a gap in each.
+room 6.5 0 0.5   20.5 6 14.5   walls stone  floor sand
+  open ceil
+  gap west   5.5 3 3  lintel 0    # lintel 0: the trim to the top of the wall
+
+# A wall of its own across the yard, with a gateway and a floor under it.
+wall 6.5 0 3   12 3 3   thick 0.4  mat stone  trim hull  floor plate
+  gap 9 2 2.4                     # its centre along the wall, width, height
+
+# Solids of their own.
+block -3 0 -6    1 1 1          mat hull                # a crate: its foot's middle, its size
+block -3.2 1 -6  0.6 0.6 0.6    mat hull  turn 30       # one on it, turned 30 degrees
+prism  3 0 -6    0.45 4 8       mat stone               # a column: radius, height, sides
+box    2 0 7     5.75 1 10.25   mat hull  top plate     # a platform with a plated top
+steps  0 0 7     2 1 10.25  4 east   mat hull           # four steps up to it
+ramp  10 0 9    14 2 12  east   mat stone  top sand     # a ramp climbing east
+ramp  15 0 9    17 1.5 11  north  mat stone  turn 25    # a slab of rock, leaning and turned
+cut   15 0 9    -1 0 -1                                 # ... with a corner cut off (before the turn)
+
+# A row: the statement after 'step', 4 times, 1.5 m apart along x.
+repeat 4 step 1.5 0 0   prism 13 0 1.5   0.2 1.1 6   mat hull
+
+# A group of lines under a name, placed twice (and once more, 3 times in a row).
+define crate_stack
+  block 0 0 0      0.9 0.9 0.9   mat hull
+  block 0.1 0.9 0  0.6 0.6 0.6   mat hull  turn 20
+  barrel 0.9 0 0.2
+end
+place crate_stack  -4.5 0 6
+place crate_stack   4.5 0 -10.5
+repeat 3 step 0 0 2.2   place crate_stack 18.5 0 2
+
+# Things: the first word is a kind of the lab's own, the named values too.
+door    0 0 0.125     size 2.5 3 0.2   lock red   name store_door
+door    9 0 3         size 2           name gate          # one number: a square slab
+walker -3 0 5         yaw 90    breed hound
+walker 12 0 7         yaw 200
+pickup  4 0 -10       holds health
+pickup -4 0 -10       holds ammo  amount 20
+pickup 18 0 8         holds cell  name power_cell  "POWER CELL"   # a text alone is its label
+switch -5.8 0 5       yaw 90   name store_switch
+switch  5.8 0 -6      yaw 270  name lift_terminal  needs power_cell
+barrel  4.5 1 8.5
+barrel 17 0 5
+
+light   0 3.5 -6      radius 11  color 1 0.86 0.66  strength 1.3
+light   0 3.5  5.5    radius 10  color 0.45 0.95 1   flicker 0.6  group store_lamps  name store_lamp
+spot   13 5.5  8      aim 13 0 8  radius 12  cone 25 40  color 1 0.9 0.7  strength 2
+
+# Records: lines that are not at a place. The lab checks their names.
+objective cell  collect power_cell               "FIND THE POWER CELL"
+objective lift  use     lift_terminal after cell "POWER THE LIFT"
+objective look  reach   overlook      optional   "LOOK OVER THE YARD"
+link store_switch lights store_lamps
+link store_switch opens  gate
+
+spawn   0 0 -9  yaw 0
+point   overlook  18 0 12.5  yaw 220
+area    exit      17 0 11.5   20 2 14

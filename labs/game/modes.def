@@ -1,0 +1,9 @@
+/* =============================================================================
+ * game/modes.def: what this program calls the engine's ways to play
+ *
+ * The engine owns the modes (core/game_mode.h); the game owns the words. The
+ * labs have one way in: CLASSIC, named LABS. A mode left out is never
+ * offered (game_mode_offered), so the launch screen shows only this one.
+ * The vector font's characters only.
+ * ============================================================================= */
+GAME_MODE(CLASSIC, "LABS", "EVERY ENGINE FEATURE ON ITS OWN")

@@ -1,0 +1,12 @@
+/* =============================================================================
+ * defaults/game/sounds.def: a game whose own events play no sound
+ *
+ * Found only when the game has no game/sounds.def (the build's wrapper for it,
+ * written by perdia_add_game, then names this file). The engine's own events
+ * have their sounds in audio/sound_events.c. A game gives one of its events
+ * (game/events.def) a sound like this:
+ *
+ *     GAME_EVENT_SOUND(ENEMY_DOWN, ENEMY_EXPLODE, 0.9f)
+ *
+ * An X-macro list: no #pragma once on purpose. Empty on purpose.
+ * ============================================================================= */

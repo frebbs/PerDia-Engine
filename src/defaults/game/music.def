@@ -1,0 +1,9 @@
+/* =============================================================================
+ * defaults/game/music.def: a game with one music track for play
+ *
+ * Found only when the game has no game/music.def of its own (this folder
+ * is named by the build's wrapper, written by perdia_add_game, instead). The menu's track is the
+ * engine's; this adds MUSIC_GAME, read from assets/music/game.ogg. See
+ * audio/music_stream.h for what a game's list looks like.
+ * ============================================================================= */
+GAME_MUSIC(GAME, "game")

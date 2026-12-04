@@ -1,0 +1,12 @@
+/* =============================================================================
+ * defaults/game/events.def: a game with no events of its own
+ *
+ * Found only when the game has no game/events.def (the build's wrapper for it,
+ * written by perdia_add_game, then names this file). The engine's own events
+ * (core/events.h: game started, wave cleared, shot fired, player hit...) are
+ * always there. A game adds its own like this:
+ *
+ *     GAME_EVENT(ENEMY_DOWN, "enemy_down")   -> the enum value EVT_ENEMY_DOWN
+ *
+ * An X-macro list: no #pragma once on purpose. Empty on purpose.
+ * ============================================================================= */

@@ -1,0 +1,32 @@
+# @NAME@: design
+
+What the game is. Each decision is written as a fact with its date ("Decided @DATE@: ..."). Sections still open say
+so; [HANDOVER.md](HANDOVER.md) keeps the questions not yet settled. Until this is written the code is the engine's
+starter: a first-person walk and jump through one lit room.
+
+## The idea in one paragraph
+Open.
+
+## The player
+Open: who or what the player is, how it moves, what it can do.
+
+## Controls
+Open: every action, its keys and gamepad buttons (they go in `game/actions.def`).
+
+## The world
+Open: where the game happens, its size, how it is built.
+
+## Enemies and hazards
+Open.
+
+## Winning and losing
+Open: the goal, the score, lives or health, how a run ends.
+
+## Look
+Open: the light and the colours of the world, the props (everything has a vector shape first).
+
+## Sound
+Open: the events that make a sound, the music.
+
+## Open questions
+- Everything above.

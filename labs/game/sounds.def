@@ -1,0 +1,14 @@
+/* =============================================================================
+ * game/sounds.def: which sound each of the game's own events plays (manifest)
+ *
+ *     GAME_EVENT_SOUND(EVENT, SOUND, volume)   EVT_<EVENT> plays SFX_<SOUND>
+ *
+ * The sounds are listed in audio/sfx.h. The engine's own events (a shot
+ * fired, the player hit, a wave cleared...) already have their rows in
+ * audio/sound_events.c. An event with no row is silent. An X-macro list.
+ * ============================================================================= */
+
+GAME_EVENT_SOUND(LAB_CHANGED, MENU_SELECT, 0.6f)
+GAME_EVENT_SOUND(LAB_PING, POP, 0.7f)
+GAME_EVENT_SOUND(LAB_BOOM, ENEMY_EXPLODE, 0.9f)
+GAME_EVENT_SOUND(LAB_SOUND, POP, 0.8f)   /* the sound is the event's value: game/lab.c's labs_sound_for_event */

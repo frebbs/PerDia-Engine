@@ -1,0 +1,16 @@
+/* =============================================================================
+ * game/art.def: PerDia Halls' images (part of the game manifest)
+ *
+ *     GAME_ART(ID, "path relative to the executable")   -> the id ART_ID
+ *
+ * Every image is OPTIONAL and none ships: everything is drawn as vectors
+ * (render3d/props3d.h). The launch screen's engines and HOW TO PLAY's icons
+ * use these ids. An X-macro list, like game/events.def.
+ * ============================================================================= */
+
+GAME_ART(SHIP_A, "assets/sprites/ranger.png")   /* the three engines (game/ship.h) */
+GAME_ART(SHIP_B, "assets/sprites/runner.png")
+GAME_ART(SHIP_C, "assets/sprites/warden.png")
+GAME_ART(KEY,    "assets/sprites/key.png")      /* HOW TO PLAY's icons */
+GAME_ART(BARREL, "assets/sprites/barrel.png")
+GAME_ART(WALKER, "assets/sprites/walker.png")

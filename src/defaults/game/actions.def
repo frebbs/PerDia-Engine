@@ -1,0 +1,39 @@
+/* =============================================================================
+ * defaults/game/actions.def: the actions of a game that lists none itself
+ *
+ * Found only when the game has no game/actions.def of its own (the build's
+ * wrapper for it, written by perdia_add_game, then names this file). It is the list every game had
+ * before a game could choose its own: four ways to move, FIRE, JUMP, DASH and
+ * USE, with the default keys, pad buttons and words they always had, and the
+ * same names in the save file, so a game that relies on it keeps its players'
+ * bindings. GAME_NO_JUMP (game/game_info.h) still works here: Space and pad A
+ * fire, and there is no JUMP row.
+ *
+ * See input/input.h for what each column means, and docs/MAKING_A_GAME.md for
+ * a game's own list. An X-macro list: no #pragma once on purpose.
+ * ============================================================================= */
+#include "game/game_info.h"   /* GAME_NO_JUMP (included once: it has #pragma once) */
+
+#ifndef PERDIA_DEFAULT_ACTIONS
+#define PERDIA_DEFAULT_ACTIONS 1   /* the engine's own tests check this list's details */
+#endif
+
+/*          id          save name     words on the controls screen  flags                  key 1               key 2            pad 1                           pad 2                            mouse */
+GAME_ACTION(MOVE_LEFT,  "move_left",  "MOVE LEFT",   INPUT_ACTION_MOVES,    SDL_SCANCODE_LEFT,  SDL_SCANCODE_A,  SDL_GAMEPAD_BUTTON_DPAD_LEFT,   INPUT_PAD_NONE,                  INPUT_MOUSE_NONE)
+GAME_ACTION(MOVE_RIGHT, "move_right", "MOVE RIGHT",  INPUT_ACTION_MOVES,    SDL_SCANCODE_RIGHT, SDL_SCANCODE_D,  SDL_GAMEPAD_BUTTON_DPAD_RIGHT,  INPUT_PAD_NONE,                  INPUT_MOUSE_NONE)
+GAME_ACTION(MOVE_UP,    "move_up",    "MOVE UP",     INPUT_ACTION_MOVES,    SDL_SCANCODE_UP,    SDL_SCANCODE_W,  SDL_GAMEPAD_BUTTON_DPAD_UP,     INPUT_PAD_NONE,                  INPUT_MOUSE_NONE)
+GAME_ACTION(MOVE_DOWN,  "move_down",  "MOVE DOWN",   INPUT_ACTION_MOVES,    SDL_SCANCODE_DOWN,  SDL_SCANCODE_S,  SDL_GAMEPAD_BUTTON_DPAD_DOWN,   INPUT_PAD_NONE,                  INPUT_MOUSE_NONE)
+#ifdef GAME_NO_JUMP
+GAME_ACTION(FIRE,       "fire",       "FIRE",        INPUT_ACTION_CONFIRMS, SDL_SCANCODE_SPACE, SDL_SCANCODE_Z,  SDL_GAMEPAD_BUTTON_SOUTH,       SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, INPUT_MOUSE_NONE)
+GAME_ACTION(JUMP,       "jump",       "JUMP",        INPUT_ACTION_HIDDEN,   SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_UNKNOWN, INPUT_PAD_NONE,            INPUT_PAD_NONE,                  INPUT_MOUSE_NONE)
+GAME_ACTION(DASH,       "dash",       "DASH",        0,                     SDL_SCANCODE_LSHIFT, SDL_SCANCODE_X, SDL_GAMEPAD_BUTTON_WEST,        SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, INPUT_MOUSE_NONE)
+#else
+GAME_ACTION(FIRE,       "fire",       "FIRE",        INPUT_ACTION_CONFIRMS, SDL_SCANCODE_LCTRL, SDL_SCANCODE_Z,  SDL_GAMEPAD_BUTTON_WEST,        SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, INPUT_MOUSE_NONE)
+GAME_ACTION(JUMP,       "jump",       "JUMP",        INPUT_ACTION_CONFIRMS, SDL_SCANCODE_SPACE, SDL_SCANCODE_UNKNOWN, SDL_GAMEPAD_BUTTON_SOUTH,  INPUT_PAD_NONE,                  INPUT_MOUSE_NONE)
+GAME_ACTION(DASH,       "dash",       "DASH",        0,                     SDL_SCANCODE_LSHIFT, SDL_SCANCODE_X, SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, INPUT_PAD_NONE,               INPUT_MOUSE_NONE)
+#endif
+GAME_ACTION(USE,        "use",        "USE SPECIAL", 0,                     SDL_SCANCODE_E,     SDL_SCANCODE_C,  SDL_GAMEPAD_BUTTON_NORTH,       INPUT_PAD_NONE,                  INPUT_MOUSE_NONE)
+
+/*        id      negative action   positive action   stick */
+GAME_AXIS(MOVE_X, MOVE_LEFT,        MOVE_RIGHT,       INPUT_STICK_LEFT_X)
+GAME_AXIS(MOVE_Y, MOVE_UP,          MOVE_DOWN,        INPUT_STICK_LEFT_Y)

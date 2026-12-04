@@ -1,0 +1,7 @@
+A file to bake (tests/check_bake_text.cmake): every awkward thing a text holds.
+"Quotes", 'apostrophes', a backslash \ and two \\, an escape that is not one: \n \t \0 \x41 \
+A comment that ends early */ and one that starts /* here, a // line comment,
+trigraphs ??/ ??= ??( and a format %s %d %%, a #define NOT_A_MACRO 1, a ${CMAKE_VAR} and @AT_VAR@;
+a semicolon list a;b;c, brackets [[ ]] and [=[ ]=], a tab	here, and UTF-8: café, naïve, → ✓.
+A line with CR LF
+and no newline at the end

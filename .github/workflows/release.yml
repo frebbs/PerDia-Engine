@@ -1,0 +1,60 @@
+# =============================================================================
+# release.yml: Linux releases of the example games in this repository
+#
+# A tag "v<version>" pushed to the public copy builds the four example games
+# with that commit's engine, tries them on clean distributions, and makes the
+# GitHub Release of the tag with the four tarballs; its notes are the games'
+# READMEs one after the other. A tag with a suffix (v0.20.1-alpha) makes a
+# pre-release. Started by hand ("Run workflow" on the Actions page), it
+# builds and tries them only: the tarballs are then kept with the run (its
+# "Artifacts"). The building and trying is linux-release.yml's.
+# =============================================================================
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+jobs:
+  example:
+    strategy:
+      fail-fast: false
+      matrix:
+        game: [sample, arena, rooms, orbit]
+    uses: ./.github/workflows/linux-release.yml
+    permissions:
+      contents: write
+    with:
+      game: ${{ matrix.game }}
+      engine-repository: ${{ github.repository }}
+      engine-ref: ${{ github.sha }}
+      publish: false   # one release for the four: the job below
+
+  publish:
+    needs: example
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Get the four tarballs
+        uses: actions/download-artifact@v4
+        with:
+          pattern: perdia-*
+          merge-multiple: true
+      - name: Make the release of the tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          {
+            echo "The example games of PerDia Engine $TAG, each a Linux tarball to unpack and run: no install, nothing to build."
+            echo "Each one's README follows; the same text is in its folder."
+            for f in release/*.md; do echo; sed 's/^#/##/' "$f"; done
+          } > notes.md
+          pre=""
+          case $TAG in *-*) pre=--prerelease ;; esac
+          gh release create "$TAG" --verify-tag --title "PerDia Engine $TAG: the example games for Linux" --notes-file notes.md $pre \
+            release/*.tar.gz release/*.tar.gz.sha256

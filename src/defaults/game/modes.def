@@ -1,0 +1,12 @@
+/* =============================================================================
+ * defaults/game/modes.def: the engine's three ways to play, in plain words
+ *
+ * Found only when the game has no game/modes.def (the build's wrapper for it,
+ * written by perdia_add_game, then names this file). The engine owns the modes
+ * (core/game_mode.h); this list gives each its name on the menus and one line
+ * for the launch screen, in the vector font's characters. A game with its own
+ * words, or with a CAMPAIGN, writes its own list; a mode left out is never offered.
+ * ============================================================================= */
+GAME_MODE(CLASSIC, "CLASSIC", "THE SAME GAME EVERY TIME")
+GAME_MODE(ENDLESS, "ENDLESS", "A NEW GAME EVERY TIME")
+GAME_MODE(DAILY,   "DAILY",   "THE DAILY RUN: THE SAME GAME FOR EVERYONE")

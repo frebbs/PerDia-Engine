@@ -1,0 +1,18 @@
+# Build folders (CMakePresets.json: build/ and build-release/; CLion: cmake-build-*)
+build/
+build-*/
+cmake-build-*/
+compile_commands.json
+*.o
+# Raw frames of snapshot runs (PERDIA_SNAP)
+*.raw
+# CLion's per-user files (the shared project settings in .idea/ may be kept)
+.idea/workspace.xml
+.idea/tasks.xml
+.idea/usage.statistics.xml
+.idea/shelf/
+# Claude Code's local settings and worktrees
+.claude/settings.local.json
+.claude/worktrees/
+# Private notes, kept only on the development machine (CLAUDE.md)
+NOTES.local.md

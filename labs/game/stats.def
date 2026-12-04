@@ -1,0 +1,12 @@
+/* =============================================================================
+ * game/stats.def: the game's own lifetime statistics (game manifest)
+ *
+ *     GAME_STAT(ID, "key_in_stats_cfg", "LABEL ON SCREEN", kind, EVENT, amount)
+ *
+ * kind is STAT_ADD (adds up) or STAT_BEST (keeps the highest). The stat
+ * changes by 'amount' whenever EVT_<EVENT> arrives ('amount' may use the
+ * event as 'e', e->value). The engine already counts games, score, waves,
+ * shots and lives lost (systems/stats.h). An X-macro list.
+ * ============================================================================= */
+
+GAME_STAT(LABS_OPENED, "labs_opened", "LABS OPENED", STAT_ADD, LAB_CHANGED, 1)

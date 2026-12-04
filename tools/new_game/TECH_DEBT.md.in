@@ -1,0 +1,7 @@
+# Technical debt
+
+Shortcuts taken knowingly: what was done, why it was good enough then, and what would pay it off. A paid line stays,
+marked "(paid <date>)" with what was done. Numbered TD-001, TD-002, ... in order; a number is never reused.
+
+| Id | The shortcut | Why it was taken | What would pay it off |
+|---|---|---|---|

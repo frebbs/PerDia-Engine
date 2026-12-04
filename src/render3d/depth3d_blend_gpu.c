@@ -1,0 +1,292 @@
+/* =============================================================================
+ * render3d/depth3d_blend_gpu.c: the blended sub-pass's GPU side (see depth3d_blend.h)
+ *
+ * What the pass keeps for blended quads (struct Depth3BlendPass in
+ * depth3d_blend_internal.h; every GPU object through the ledger's wrappers,
+ * render/gpu_ledger.h, tagged "blend.*"), made on the first frame that has
+ * a quad:
+ *   - ONE pipeline for every quad, alpha or added: the blending is
+ *     "premultiplied" (result = src + dst x (1 - src.a)), so the shader
+ *     writes (colour x opacity, opacity) for an alpha quad and (light, 0)
+ *     for an added one, and both kinds are drawn in ONE sorted run, in one
+ *     draw call. There is no vertex buffer of corners: each quad is one
+ *     INSTANCE (five vec4s), and the vertex shader makes its six corners
+ *     from the vertex number;
+ *   - the SCENE COPY: the opaque picture resolved to one sample, which the
+ *     quads' shader reads for the depth behind each pixel (in such a frame
+ *     the main pass writes the depth into the picture's alpha: a texture
+ *     being drawn into cannot be read, and a multisampled depth texture
+ *     cannot be read at all);
+ *   - a second small pipeline: one triangle over the screen that writes
+ *     alpha 1 and no colour, so the picture handed to the 2D batch is
+ *     opaque again.
+ *
+ * Each frame with quads: depth3_blend_prepare sorts them and writes the
+ * instances; the main pass (depth3d.c) keeps its multisampled colour and
+ * depth and resolves into the scene copy; depth3_blend_pass begins a second
+ * render pass on the same targets (loaded, not cleared), draws, and
+ * resolves into the pass's picture. Without multisampling the main pass
+ * draws straight into the picture, which is copied (a blit) for reading.
+ * ============================================================================= */
+#include "render3d/depth3d_blend.h"
+#include "render3d/depth3d_blend_internal.h"
+
+#include "render/gpu_ledger.h"   /* gpu_create_... / gpu_release_...: every GPU object counted */
+#include "render/postfx.h"       /* POSTFX_HDR_FORMAT */
+#include "render/shader.h"
+
+/* The block 'Blend' of engine_depth3d_blend.frag (its second), member for member (std140: one vec4). */
+typedef struct BlendUniforms {
+    float fade[4];   /* x: the near plane, y: metres from the eye a quad is gone, z: where it starts thinning, w: unused */
+} BlendUniforms;
+_Static_assert(sizeof(BlendUniforms) == 16, "engine_depth3d_blend.frag, block Blend: 16 bytes");
+/* An instance is five vec4s, read 16 bytes apart. */
+_Static_assert(sizeof(Depth3BlendInstance) == 80, "engine_depth3d_blend.vert: an instance is five vec4s");
+
+/* ---- Set-up ------------------------------------------------------------------------- */
+
+/* The quads' pipeline: the lit pass's targets, the depth test without the
+ * write, premultiplied blending that leaves the target's alpha alone (it
+ * holds the scene's depth until the alpha pipeline puts 1 there). */
+static SDL_GPUGraphicsPipeline *make_pipeline(Depth3 *d)
+{
+    /* Vertex: no sampler, one block (the camera's). Fragment: 2 samplers (the
+     * shadow map, the scene copy), 2 storage buffers (the lights and their
+     * clusters), 2 blocks (Scene, Blend). */
+    SDL_GPUShader *vs = shader_load(d->gpu, "engine_depth3d_blend.vert.spv", SDL_GPU_SHADERSTAGE_VERTEX, 0, 1);
+    SDL_GPUShader *fs = shader_load_storage(d->gpu, "engine_depth3d_blend.frag.spv", SDL_GPU_SHADERSTAGE_FRAGMENT, 2, 2, 2);
+    SDL_GPUGraphicsPipeline *pipeline = NULL;
+    if (vs != NULL && fs != NULL) {
+        const SDL_GPUVertexBufferDescription buffer = {
+            .slot = 0, .pitch = sizeof(Depth3BlendInstance), .input_rate = SDL_GPU_VERTEXINPUTRATE_INSTANCE,
+        };
+        SDL_GPUVertexAttribute rows[5];
+        for (Uint32 i = 0; i < 5; i++) {   /* five vec4s, 16 bytes apart */
+            rows[i] = (SDL_GPUVertexAttribute){ .location = i, .buffer_slot = 0, .format = SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4,
+                                                .offset = i * 4 * (Uint32)sizeof(float) };
+        }
+        const SDL_GPUColorTargetDescription target = {
+            .format = POSTFX_HDR_FORMAT,
+            .blend_state = {
+                .enable_blend = true,
+                .src_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE,
+                .dst_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA,
+                .color_blend_op = SDL_GPU_BLENDOP_ADD,
+                .src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ZERO,   /* the target's alpha stays: the scene's depth */
+                .dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE,
+                .alpha_blend_op = SDL_GPU_BLENDOP_ADD,
+            },
+        };
+        const SDL_GPUGraphicsPipelineCreateInfo info = {
+            .vertex_shader = vs,
+            .fragment_shader = fs,
+            .vertex_input_state = { .vertex_buffer_descriptions = &buffer, .num_vertex_buffers = 1,
+                                    .vertex_attributes = rows, .num_vertex_attributes = 5 },
+            .primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST,
+            .rasterizer_state = { .fill_mode = SDL_GPU_FILLMODE_FILL, .cull_mode = SDL_GPU_CULLMODE_NONE },
+            .multisample_state = { .sample_count = d->samples },
+            .depth_stencil_state = {
+                .compare_op = SDL_GPU_COMPAREOP_GREATER,   /* reversed depth, as the rest of the pass */
+                .enable_depth_test = true,
+                .enable_depth_write = false,               /* a quad never hides another */
+            },
+            .target_info = {
+                .color_target_descriptions = &target, .num_color_targets = 1,
+                .depth_stencil_format = d->depth_format, .has_depth_stencil_target = true,
+            },
+        };
+        pipeline = gpu_create_pipeline(d->gpu, &info, "blend.pipeline");
+        if (pipeline == NULL) SDL_Log("depth3: the blended quads' pipeline failed: %s", SDL_GetError());
+    }
+    gpu_release_shader(d->gpu, vs);   /* safe on NULL; the pipeline keeps what it needs */
+    gpu_release_shader(d->gpu, fs);
+    return pipeline;
+}
+
+/* The pipeline that puts the picture's alpha back to 1: the engine's
+ * whole-screen triangle (fullscreen.vert), a fragment shader that writes
+ * (0, 0, 0, 1), and a WRITE MASK that lets only the alpha through. */
+static SDL_GPUGraphicsPipeline *make_alpha_pipeline(Depth3 *d)
+{
+    SDL_GPUShader *vs = shader_load(d->gpu, "fullscreen.vert.spv", SDL_GPU_SHADERSTAGE_VERTEX, 0, 0);
+    SDL_GPUShader *fs = shader_load(d->gpu, "engine_depth3d_alpha.frag.spv", SDL_GPU_SHADERSTAGE_FRAGMENT, 0, 0);
+    SDL_GPUGraphicsPipeline *pipeline = NULL;
+    if (vs != NULL && fs != NULL) {
+        const SDL_GPUColorTargetDescription target = {
+            .format = POSTFX_HDR_FORMAT,
+            .blend_state = { .enable_color_write_mask = true, .color_write_mask = SDL_GPU_COLORCOMPONENT_A },
+        };
+        const SDL_GPUGraphicsPipelineCreateInfo info = {
+            .vertex_shader = vs,
+            .fragment_shader = fs,
+            .primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST,
+            .rasterizer_state = { .fill_mode = SDL_GPU_FILLMODE_FILL, .cull_mode = SDL_GPU_CULLMODE_NONE },
+            .multisample_state = { .sample_count = d->samples },
+            .depth_stencil_state = { .compare_op = SDL_GPU_COMPAREOP_ALWAYS },   /* no test, no write */
+            .target_info = {
+                .color_target_descriptions = &target, .num_color_targets = 1,
+                .depth_stencil_format = d->depth_format, .has_depth_stencil_target = true,
+            },
+        };
+        pipeline = gpu_create_pipeline(d->gpu, &info, "blend.alpha");
+        if (pipeline == NULL) SDL_Log("depth3: the blended pass's alpha pipeline failed: %s", SDL_GetError());
+    }
+    gpu_release_shader(d->gpu, vs);
+    gpu_release_shader(d->gpu, fs);
+    return pipeline;
+}
+
+/* The GPU objects, made on the first frame with quads. False (logged once,
+ * remembered in 'failed'): nothing blended is drawn. */
+static bool ensure_objects(Depth3 *d)
+{
+    struct Depth3BlendPass *p = d->blend;
+    if (p->failed) return false;
+    if (p->pipeline != NULL) return true;
+    const Uint32 bytes = (Uint32)(DEPTH3_BLEND_MAX_QUADS * sizeof(Depth3BlendInstance));
+    const SDL_GPUBufferCreateInfo vb = { .usage = SDL_GPU_BUFFERUSAGE_VERTEX, .size = bytes };
+    const SDL_GPUTransferBufferCreateInfo tb = { .usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, .size = bytes };
+    const SDL_GPUSamplerCreateInfo nearest = {
+        .min_filter = SDL_GPU_FILTER_NEAREST, .mag_filter = SDL_GPU_FILTER_NEAREST, .mipmap_mode = SDL_GPU_SAMPLERMIPMAPMODE_NEAREST,
+        .address_mode_u = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE, .address_mode_v = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE,
+        .address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE,
+    };
+    p->pipeline = make_pipeline(d);
+    p->alpha_pipeline = make_alpha_pipeline(d);
+    p->buffer = gpu_create_buffer(d->gpu, &vb, "blend.instances");
+    p->transfer = gpu_create_transfer(d->gpu, &tb, "blend.instances");
+    p->nearest = gpu_create_sampler(d->gpu, &nearest, "blend.sampler");
+    if (p->pipeline == NULL || p->alpha_pipeline == NULL || p->buffer == NULL || p->transfer == NULL || p->nearest == NULL) {
+        SDL_Log("depth3: the blended sub-pass could not be set up: %s", SDL_GetError());
+        p->failed = true;
+        return false;
+    }
+    return true;
+}
+
+/* The scene copy at the pass's picture size, made again when that changes. */
+static bool ensure_scene(Depth3 *d)
+{
+    struct Depth3BlendPass *p = d->blend;
+    if (p->scene != NULL && p->scene_w == d->width && p->scene_h == d->height) return true;
+    if (p->scene != NULL) gpu_release_texture(d->gpu, p->scene);
+    const SDL_GPUTextureCreateInfo info = {
+        .type = SDL_GPU_TEXTURETYPE_2D, .format = POSTFX_HDR_FORMAT,
+        .usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER,
+        .width = d->width, .height = d->height, .layer_count_or_depth = 1, .num_levels = 1,
+        .sample_count = SDL_GPU_SAMPLECOUNT_1,
+    };
+    p->scene = gpu_create_texture(d->gpu, &info, "blend.scene");
+    p->scene_w = d->width;
+    p->scene_h = d->height;
+    if (p->scene == NULL) SDL_Log("depth3: the blended pass's scene copy failed: %s", SDL_GetError());
+    return p->scene != NULL;
+}
+
+void depth3_blend_shutdown(Depth3 *d)
+{
+    struct Depth3BlendPass *p = d->blend;
+    if (p != NULL && d->gpu != NULL) {
+        gpu_release_pipeline(d->gpu, p->pipeline);   /* each safe on NULL */
+        gpu_release_pipeline(d->gpu, p->alpha_pipeline);
+        gpu_release_buffer(d->gpu, p->buffer);
+        gpu_release_transfer(d->gpu, p->transfer);
+        gpu_release_sampler(d->gpu, p->nearest);
+        if (p->scene != NULL) gpu_release_texture(d->gpu, p->scene);
+    }
+    SDL_free(p);   /* SDL_free(NULL) is safe */
+    d->blend = NULL;
+    d->blend_count = 0;
+}
+
+/* ---- Each frame ----------------------------------------------------------------------- */
+
+bool depth3_blend_prepare(Depth3 *d, const Depth3Scene *scene)
+{
+    struct Depth3BlendPass *p = d->blend;
+    if (p == NULL) return false;
+    p->draw_count = 0;
+    if (d->blend_count == 0 || d->gpu == NULL || !ensure_objects(d) || !ensure_scene(d)) return false;
+    depth3_blend_order(p->quads, d->blend_count, scene->eye, p->keys);
+    /* cycle = true: last frame's instances may still be read by the GPU. */
+    Depth3BlendInstance *dst = SDL_MapGPUTransferBuffer(d->gpu, p->transfer, true);
+    if (dst == NULL) {
+        SDL_Log("depth3: the blended quads could not be mapped: %s", SDL_GetError());
+        return false;
+    }
+    for (Uint32 i = 0; i < d->blend_count; i++) {
+        depth3_blend_instance(&p->quads[p->keys[i].index], scene->eye, &scene->view, &dst[i]);
+    }
+    SDL_UnmapGPUTransferBuffer(d->gpu, p->transfer);
+    p->draw_count = d->blend_count;
+    p->near = SDL_max(scene->near, 1e-6f);
+    return true;
+}
+
+void depth3_blend_upload(Depth3 *d, SDL_GPUCopyPass *copy)
+{
+    const struct Depth3BlendPass *p = d->blend;
+    if (p == NULL || p->draw_count == 0) return;
+    const SDL_GPUTransferBufferLocation src = { .transfer_buffer = p->transfer, .offset = 0 };
+    const SDL_GPUBufferRegion dst = { .buffer = p->buffer, .offset = 0, .size = p->draw_count * (Uint32)sizeof(Depth3BlendInstance) };
+    SDL_UploadToGPUBuffer(copy, &src, &dst, true);
+}
+
+SDL_GPUTexture *depth3_blend_scene(const Depth3 *d)
+{
+    return d->blend != NULL ? d->blend->scene : NULL;
+}
+
+void depth3_blend_pass(Depth3 *d, SDL_GPUCommandBuffer *cmd, const Depth3VertexUniforms *vu, const Depth3FragmentUniforms *fu)
+{
+    const struct Depth3BlendPass *p = d->blend;
+    if (p == NULL || p->draw_count == 0) return;
+    const bool msaa = d->color_msaa != NULL;
+    if (!msaa) {
+        /* No multisampling: the main pass drew straight into the picture,
+         * which cannot be read while it is drawn into again. A copy, alpha and all. */
+        const SDL_GPUBlitInfo blit = {
+            .source = { .texture = d->color, .w = d->width, .h = d->height },
+            .destination = { .texture = p->scene, .w = d->width, .h = d->height },
+            .load_op = SDL_GPU_LOADOP_DONT_CARE, .filter = SDL_GPU_FILTER_NEAREST,
+        };
+        SDL_BlitGPUTexture(cmd, &blit);
+    }
+    /* The same targets as the main pass, LOADED: what it drew is kept. */
+    const SDL_GPUColorTargetInfo color = {
+        .texture = msaa ? d->color_msaa : d->color,
+        .load_op = SDL_GPU_LOADOP_LOAD,
+        .store_op = msaa ? SDL_GPU_STOREOP_RESOLVE : SDL_GPU_STOREOP_STORE,
+        .resolve_texture = msaa ? d->color : NULL,
+    };
+    const SDL_GPUDepthStencilTargetInfo depth = {
+        .texture = d->depth,
+        .load_op = SDL_GPU_LOADOP_LOAD,
+        .store_op = SDL_GPU_STOREOP_DONT_CARE,
+        .stencil_load_op = SDL_GPU_LOADOP_DONT_CARE,
+        .stencil_store_op = SDL_GPU_STOREOP_DONT_CARE,
+    };
+    SDL_GPURenderPass *pass = SDL_BeginGPURenderPass(cmd, &color, 1, &depth);
+    if (pass == NULL) {
+        SDL_Log("depth3: the blended pass could not begin: %s", SDL_GetError());
+        return;
+    }
+    SDL_BindGPUGraphicsPipeline(pass, p->pipeline);
+    const SDL_GPUBufferBinding binding = { .buffer = p->buffer, .offset = 0 };
+    SDL_BindGPUVertexBuffers(pass, 0, &binding, 1);
+    const SDL_GPUTextureSamplerBinding samplers[2] = {
+        { .texture = d->shadow_map, .sampler = d->shadow_sampler },
+        { .texture = p->scene, .sampler = p->nearest },
+    };
+    SDL_BindGPUFragmentSamplers(pass, 0, samplers, 2);
+    depth3_lights_bind(d, pass);   /* the main pass's light lists (storage buffers after the two samplers) */
+    const BlendUniforms bu = { .fade = { p->near, d->look.veil_near, d->look.veil_near_fade, 0.0f } };
+    SDL_PushGPUVertexUniformData(cmd, 0, vu, sizeof *vu);
+    SDL_PushGPUFragmentUniformData(cmd, 0, fu, sizeof *fu);
+    SDL_PushGPUFragmentUniformData(cmd, 1, &bu, sizeof bu);
+    SDL_DrawGPUPrimitives(pass, 6, p->draw_count, 0, 0);   /* six corners a quad, one instance each */
+    /* The picture's alpha back to 1: it goes into the 2D batch as an opaque picture. */
+    SDL_BindGPUGraphicsPipeline(pass, p->alpha_pipeline);
+    SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
+    SDL_EndGPURenderPass(pass);
+}

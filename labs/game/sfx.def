@@ -1,0 +1,81 @@
+/* =============================================================================
+ * game/sfx.def: the labs' own sounds (optional list; audio/sfx.h, sfx_internal.h)
+ *
+ *     GAME_SFX(ID, "name", { design })   -> SFX_ID, a name, an SfxDef
+ *     GAME_SFX_REDESIGN(ID, { design })  -> a new design for the ENGINE's SFX_ID (the last line here)
+ *
+ * The SYNTH lab's examples (game/lab_synth.c), in pairs: a sound that uses a
+ * layer's 'delay' or 'restrike', and the same sound as it had to be written
+ * before them (no delay, no restrike), so the two can be heard and seen one
+ * after the other. A lab plays any of them with EVT_LAB_SOUND (game/game_info.h).
+ * An X-macro list: no #pragma once on purpose.
+ * ============================================================================= */
+
+/* A two-tone door chime: "ding" (E5), then 0.32 s later "dong" (C5), each
+ * struck at full loudness. The second layer's 'delay' does it. */
+GAME_SFX(LAB_DING_DONG, "lab_ding_dong", { .layer_count = 2, .layers = {
+    { .wave = WAVE_TRIANGLE, .freq_start = 659, .freq_end = 659, .duration = 0.9f,
+      .attack = 0.004f, .decay_power = 1.8f, .volume = 0.42f,
+      .filter_start = 1.0f, .filter_end = 1.0f },
+    { .wave = WAVE_TRIANGLE, .freq_start = 523, .freq_end = 523, .duration = 1.1f,
+      .attack = 0.004f, .decay_power = 1.8f, .volume = 0.42f,
+      .filter_start = 1.0f, .filter_end = 1.0f, .delay = 0.32f } } })
+/* Before: the pitch stepped down a third (steps = 2) under one envelope that
+ * holds (decay_power 0.6), so the "dong" is no strike of its own, only the
+ * "ding" changing pitch at two thirds of its loudness. */
+GAME_SFX(LAB_DING_DONG_BEFORE, "lab_ding_dong_before", { .layer_count = 2, .layers = {
+    { .wave = WAVE_SINE, .freq_start = 659, .freq_end = 659, .duration = 1.4f,
+      .attack = 0.004f, .decay_power = 0.6f, .volume = 0.42f,
+      .filter_start = 1.0f, .filter_end = 1.0f, .steps = 2, .step_ratio = 0.794f },
+    { .wave = WAVE_SINE, .freq_start = 1318, .freq_end = 1318, .duration = 1.4f,
+      .attack = 0.004f, .decay_power = 1.3f, .volume = 0.12f,
+      .filter_start = 1.0f, .filter_end = 1.0f, .steps = 2, .step_ratio = 0.794f } } })
+
+/* A bell rung three times, falling a tone each time: three steps, each
+ * restruck ('restrike'), with a quieter octave below for body. */
+GAME_SFX(LAB_BELL_THRICE, "lab_bell_thrice", { .layer_count = 2, .layers = {
+    { .wave = WAVE_TRIANGLE, .freq_start = 988, .freq_end = 988, .duration = 1.2f,
+      .attack = 0.003f, .decay_power = 2.2f, .volume = 0.36f,
+      .filter_start = 1.0f, .filter_end = 1.0f, .steps = 3, .step_ratio = 0.891f, .restrike = true },
+    { .wave = WAVE_SINE, .freq_start = 494, .freq_end = 494, .duration = 1.2f,
+      .attack = 0.003f, .decay_power = 1.6f, .volume = 0.22f,
+      .filter_start = 1.0f, .filter_end = 1.0f, .steps = 3, .step_ratio = 0.891f, .restrike = true } } })
+/* Before: the same three notes under one decay; only the first is struck. */
+GAME_SFX(LAB_BELL_THRICE_BEFORE, "lab_bell_thrice_before", { .layer_count = 2, .layers = {
+    { .wave = WAVE_TRIANGLE, .freq_start = 988, .freq_end = 988, .duration = 1.2f,
+      .attack = 0.003f, .decay_power = 2.2f, .volume = 0.36f,
+      .filter_start = 1.0f, .filter_end = 1.0f, .steps = 3, .step_ratio = 0.891f },
+    { .wave = WAVE_SINE, .freq_start = 494, .freq_end = 494, .duration = 1.2f,
+      .attack = 0.003f, .decay_power = 1.6f, .volume = 0.22f,
+      .filter_start = 1.0f, .filter_end = 1.0f, .steps = 3, .step_ratio = 0.891f } } })
+
+/* A blip and its echo: the second layer is the first, quieter and duller,
+ * 0.2 s later. */
+GAME_SFX(LAB_ECHO, "lab_echo", { .layer_count = 2, .layers = {
+    { .wave = WAVE_SQUARE, .freq_start = 1568, .freq_end = 784, .duration = 0.16f,
+      .attack = 0.002f, .decay_power = 1.4f, .volume = 0.22f, .duty = 0.25f,
+      .filter_start = 0.6f, .filter_end = 0.4f },
+    { .wave = WAVE_SQUARE, .freq_start = 1568, .freq_end = 784, .duration = 0.16f,
+      .attack = 0.002f, .decay_power = 1.4f, .volume = 0.10f, .duty = 0.25f,
+      .filter_start = 0.25f, .filter_end = 0.15f, .delay = 0.2f } } })
+/* Before: both layers at once, one blip a little thicker, no echo. */
+GAME_SFX(LAB_ECHO_BEFORE, "lab_echo_before", { .layer_count = 2, .layers = {
+    { .wave = WAVE_SQUARE, .freq_start = 1568, .freq_end = 784, .duration = 0.16f,
+      .attack = 0.002f, .decay_power = 1.4f, .volume = 0.22f, .duty = 0.25f,
+      .filter_start = 0.6f, .filter_end = 0.4f },
+    { .wave = WAVE_SQUARE, .freq_start = 1568, .freq_end = 784, .duration = 0.16f,
+      .attack = 0.002f, .decay_power = 1.4f, .volume = 0.10f, .duty = 0.25f,
+      .filter_start = 0.25f, .filter_end = 0.15f } } })
+
+/* AN ENGINE SOUND DESIGNED AGAIN: GAME_SFX_REDESIGN names one of the
+ * engine's ids and gives it a new design; it adds no sound of its own. Here
+ * the medal's ping (SFX_MEDAL, which no lab plays, so the labs sound as
+ * they did) becomes one low sine note of a third of a second:
+ * tests/test_labs.c checks that the synth makes this design for it. A game
+ * does the same to the menus' sounds (SFX_MENU_MOVE, SFX_MENU_SELECT,
+ * SFX_MENU_BACK, SFX_PAUSE_OPEN, SFX_PAUSE_CLOSE) to give its screens a
+ * voice of its own without sound files. */
+GAME_SFX_REDESIGN(MEDAL, { .layer_count = 1, .layers = {
+    { .wave = WAVE_SINE, .freq_start = 330, .freq_end = 330, .duration = 0.33f,
+      .attack = 0.004f, .decay_power = 1.5f, .volume = 0.3f,
+      .filter_start = 1.0f, .filter_end = 1.0f } } })

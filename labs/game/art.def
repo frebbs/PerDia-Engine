@@ -1,0 +1,12 @@
+/* =============================================================================
+ * game/art.def: the game's images (part of the game manifest)
+ *
+ *     GAME_ART(ID, "path relative to the executable")   -> the id ART_ID
+ *
+ * Every image is OPTIONAL: where the file is missing (none ships) the thing
+ * is drawn as its vector shape (art_get returns NULL). The one line here
+ * is the badge on the launch screen (game/ship.c); no file ships.
+ * An X-macro list, like game/events.def.
+ * ============================================================================= */
+
+GAME_ART(BADGE, "assets/sprites/badge.png")

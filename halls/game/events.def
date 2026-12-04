@@ -1,0 +1,17 @@
+/* =============================================================================
+ * game/events.def: PerDia Halls' own events (part of the game manifest)
+ *
+ *     GAME_EVENT(ID, "name_in_data_files")   -> the enum value EVT_ID
+ *
+ * After the engine's ten (core/events.h). Each line says what its 'value' is.
+ * An X-macro list: no #pragma once on purpose.
+ * ============================================================================= */
+
+GAME_EVENT(WALKER_DOWN,    "walker_down")     /* a walker was killed; value = its kind (0 a shambler, 1 a hound) */
+GAME_EVENT(WALKER_SPOTTED, "walker_spotted")  /* a walker saw the player and gives chase; value = its kind */
+GAME_EVENT(WALKER_SWING,   "walker_swing")    /* a walker began a blow; value = its kind */
+GAME_EVENT(PICKUP_TAKEN,   "pickup_taken")    /* health or ammo was picked up; value = 0 health, 1 ammo */
+GAME_EVENT(KEY_TAKEN,      "key_taken")       /* the keycard was picked up; value = its kind */
+GAME_EVENT(DOOR_OPENED,    "door_opened")     /* a door began to open; value = its key (0: a plain door) */
+GAME_EVENT(DOOR_LOCKED,    "door_locked")     /* the player came to a locked door without its key; value = the key */
+GAME_EVENT(BARREL_BLAST,   "barrel_blast")    /* a barrel went off; value = metres from the player */

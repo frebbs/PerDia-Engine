@@ -1,0 +1,25 @@
+# Handover
+
+Where the work on @NAME@ stands: read first in every session, brought up to date at the end of each. The newest
+entry comes first.
+
+## @DATE@: the repository is made
+
+**State:** made from the **starter** of PerDia Engine @ENGINE_VERSION@ (the engine's `tools/new_game.py`) on @DATE@.
+The code is the starter's, renamed: a first-person walk and jump through one lit room. It builds, its tests pass and its
+demo bot plays. Nothing is committed yet; the branch is `main`.
+
+**Names:** id `@ID@`, program `@EXE@`, title `@NAME_UPPER@`, window "@NAME@", saves in `@SAVE_ORG@/@SAVE_APP@`
+(`game/game_info.h`: never changed once anyone has saves).
+
+**Next steps:**
+1. Build and run it (CLAUDE.md, "Build and run"); make the first commit on `main`, then work on `feature/...`
+   branches.
+2. Settle what the game is, in conversation, and write it into [DESIGN.md](DESIGN.md) (CLAUDE.md, "Starting the
+   game").
+3. Write `ABOUT.md`: the pitch and the controls.
+4. Build the game from the starter, one piece at a time, keeping the tests passing, borrowing from the engine's `halls`
+   example and its cookbook (`docs/guide/cookbook-depth.md`).
+5. Choose a licence and add `LICENSE` (README.md, "Licence and credits").
+
+**Open questions:** the design (DESIGN.md); the licence.

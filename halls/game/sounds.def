@@ -1,0 +1,16 @@
+/* =============================================================================
+ * game/sounds.def: which sound each of PerDia Halls' events plays (manifest)
+ *
+ *     GAME_EVENT_SOUND(EVENT, SOUND, volume)   EVT_<EVENT> plays SFX_<SOUND>
+ *
+ * The sounds are the engine's synth (audio/sfx.h). An X-macro list.
+ * ============================================================================= */
+
+GAME_EVENT_SOUND(WALKER_DOWN,    ENEMY_EXPLODE, 0.8f)
+GAME_EVENT_SOUND(WALKER_SPOTTED, BOSS_ALARM,    0.25f)
+GAME_EVENT_SOUND(WALKER_SWING,   POP,           0.4f)
+GAME_EVENT_SOUND(PICKUP_TAKEN,   POWERUP,       0.7f)
+GAME_EVENT_SOUND(KEY_TAKEN,      MEDAL,         0.9f)
+GAME_EVENT_SOUND(DOOR_OPENED,    SPECIAL_USE,   0.5f)
+GAME_EVENT_SOUND(DOOR_LOCKED,    DENIED,        0.7f)
+GAME_EVENT_SOUND(BARREL_BLAST,   BLAST,         1.0f)

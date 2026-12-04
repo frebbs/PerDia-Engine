@@ -1,0 +1,25 @@
+# data/dusk.style: a third look for the UI SCREEN lab, written as text
+#
+# It starts from the engine's clean look and changes a few lines: warm
+# amber where clean is blue, the bold face, squarer and more opaque panels.
+# Nothing here is compiled: the build bakes this file into the program
+# (labs/game.cmake, PERDIA_GAME_BAKE_TEXT) and the lab hands the text to
+# ui_style_parse. Change a line, build, and the lab shows it.
+
+base          = clean
+
+face          = real_bold
+text          = #f3e9dc
+dim           = #a8947f
+heading       = #ffd9a0
+value         = #ffc46b
+accent        = #ff9a3c
+focus         = #ffb35c
+warn          = #ff5f5f
+panel         = #140c08
+panel_edge    = #c79a6b59         # the last two digits are the alpha
+bar_fill      = #ff9a3ce0
+bar_back      = #c79a6b30
+panel_opacity = 0.86
+panel_radius  = 4
+text_heading  = 23

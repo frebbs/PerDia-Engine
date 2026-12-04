@@ -1,0 +1,152 @@
+# =============================================================================
+# linux-release.yml: a game's Linux release, built, tried and published
+#
+# A REUSABLE workflow: another workflow calls it, once per game ("uses:").
+# This repository's release.yml calls it for the example games; a game in its
+# own repository calls it from this repository with a few lines
+# (docs/guide/10-releases.md, "Releasing a game for Linux").
+#
+#   build    on Ubuntu 22.04, so the program needs no newer glibc than 2.35
+#            (Ubuntu 22.04, Debian 12, Fedora 36 and newer run it): SDL
+#            from source (tools/release/build_sdl.sh, kept in a cache), then
+#            tools/release/package.sh (Release build, tests, the folder,
+#            the checks, the tarball)
+#   try      the tarball, unpacked on clean distributions in containers, runs
+#            "--check" with Mesa's software Vulkan (lavapipe) under a virtual
+#            X server; and on one without Vulkan, where it must say so
+#   publish  on a tag: the tarball and its checksum attached to the GitHub
+#            Release of that tag (made when it does not exist yet), with the
+#            release's README (what the game is, how to run it, what each
+#            distribution needs) as its notes. A tag with a suffix
+#            (v1.0.0-alpha, v1.0.0-rc1) makes a pre-release.
+#
+# A game is built with the engine's newest main unless engine-ref names another:
+# the game's PERDIA_GAME_NEEDS_ENGINE still stops the build on an older engine.
+# =============================================================================
+name: linux-release
+
+on:
+  workflow_call:
+    inputs:
+      game:
+        description: "The game's folder in the calling repository ('.' for a game repository, 'arena' for an example here)"
+        type: string
+        required: true
+      engine-repository:
+        description: "The engine's repository (owner/name)"
+        type: string
+        required: true
+      engine-ref:
+        description: "The engine's branch, tag or commit"
+        type: string
+        default: main
+      publish:
+        description: "Attach the tarball to the GitHub Release of the tag that started the run"
+        type: boolean
+        default: false
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    outputs:
+      folder: ${{ steps.package.outputs.folder }}
+    steps:
+      - name: Check out the game
+        uses: actions/checkout@v4
+        with:
+          path: game-repo
+      - name: Check out the engine
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ inputs.engine-repository }}
+          ref: ${{ inputs.engine-ref }}
+          path: perdia-engine
+      - name: Install the build tools and SDL's development files
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends ninja-build glslang-tools python3 \
+            libasound2-dev libpulse-dev libpipewire-0.3-dev libx11-dev libxext-dev libxrandr-dev \
+            libxcursor-dev libxfixes-dev libxi-dev libxss-dev libxtst-dev libxkbcommon-dev \
+            libwayland-dev wayland-protocols libdecor-0-dev libdrm-dev libgbm-dev libegl1-mesa-dev \
+            libgl1-mesa-dev libdbus-1-dev libibus-1.0-dev libudev-dev libusb-1.0-0-dev
+      - name: Note SDL's version
+        id: sdl
+        run: echo "version=$(tr -d '[:space:]' < perdia-engine/tools/release/sdl_version.txt)" >> "$GITHUB_OUTPUT"
+      - name: SDL from the cache
+        id: sdl-cache
+        uses: actions/cache@v4
+        with:
+          path: sdl
+          key: sdl-${{ steps.sdl.outputs.version }}-ubuntu-22.04-${{ hashFiles('perdia-engine/tools/release/build_sdl.sh') }}
+      - name: Build SDL
+        if: steps.sdl-cache.outputs.cache-hit != 'true'
+        run: perdia-engine/tools/release/build_sdl.sh "$PWD/sdl"
+      - name: Build, test and package the game
+        id: package
+        run: perdia-engine/tools/release/package.sh "game-repo/${{ inputs.game }}" --sdl "$PWD/sdl" --max-glibc 2.35 --out "$PWD/release"
+      - name: Keep the tarball (and the script that tries it)
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.package.outputs.folder }}
+          path: |
+            release/${{ steps.package.outputs.folder }}.tar.gz
+            release/${{ steps.package.outputs.folder }}.tar.gz.sha256
+            release/${{ steps.package.outputs.folder }}.md
+            perdia-engine/tools/release/smoke.sh
+            perdia-engine/tools/release/smoke_deps.sh
+          if-no-files-found: error
+
+  try:
+    needs: build
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { image: "ubuntu:22.04",     expect: "0",  says: "check passed" }
+          - { image: "ubuntu:24.04",     expect: "0",  says: "check passed" }
+          - { image: "debian:12",        expect: "0",  says: "check passed" }
+          - { image: "fedora:latest",    expect: "0",  says: "check passed" }
+          - { image: "archlinux:latest", expect: "0",  says: "check passed" }
+          # No Vulkan at all: the game must say so, with exit code 13 (core/startup.h).
+          - { image: "ubuntu:24.04",     expect: "13", says: "sudo apt install libvulkan1", vulkan: "none" }
+    container: ${{ matrix.image }}
+    name: try on ${{ matrix.image }}${{ matrix.vulkan == 'none' && ' without Vulkan' || '' }}
+    steps:
+      - name: Get the tarball
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.build.outputs.folder }}
+      - name: Install a virtual X server (and Mesa's software Vulkan)
+        run: sh perdia-engine/tools/release/smoke_deps.sh ${{ matrix.vulkan || 'lavapipe' }}
+      - name: Unpack and run --check
+        run: bash perdia-engine/tools/release/smoke.sh "release/${{ needs.build.outputs.folder }}.tar.gz" "${{ matrix.expect }}" "${{ matrix.says }}"
+
+  publish:
+    needs: [build, try]
+    if: inputs.publish && startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Get the tarball
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.build.outputs.folder }}
+      - name: Attach it to the release of the tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+          NOTES: release/${{ needs.build.outputs.folder }}.md
+        run: |
+          # "PerDia Orbit 0.20 for Linux (v0.20-alpha)": the README's first line and the tag.
+          title="$(head -n 1 "$NOTES" | sed 's/^# //') ($TAG)"
+          pre=""
+          case $TAG in *-*) pre=--prerelease ;; esac
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --title "$title" --notes-file "$NOTES" $pre
+          else
+            gh release create "$TAG" --verify-tag --title "$title" --notes-file "$NOTES" $pre
+          fi
+          gh release upload "$TAG" release/*.tar.gz release/*.tar.gz.sha256 --clobber

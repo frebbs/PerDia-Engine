@@ -1,0 +1,8 @@
+/* =============================================================================
+ * game/modes.def: what PerDia Halls calls the ways to play
+ *
+ * The engine owns the modes (core/game_mode.h); the game owns the words. The
+ * halls are the same every game; only the walkers' wandering follows the seed.
+ * ============================================================================= */
+GAME_MODE(CLASSIC, "CLASSIC", "THE HALLS: FIND THE KEY AND THE WAY OUT")
+GAME_MODE(ENDLESS, "ENDLESS", "THROUGH THE HALLS AGAIN AND AGAIN")
