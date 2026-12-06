@@ -21,9 +21,7 @@
 /* From one line's top to the next, in capitals' heights. */
 static const float LINE_STEP = 1.7f;
 
-/* 'text' broken for 'width' in the style's face: at most 'max' lines
- * written to 'out' (the caller's array), the number written returned. */
-static int wrap(const Ui *ui, const char *text, float size, float width, SdfSpan *out, int max)
+int ui_internal_wrap(const Ui *ui, const char *text, float size, float width, SdfSpan *out, int max)
 {
     int lines = 0;
     switch (ui->style.face) {
@@ -54,7 +52,7 @@ void ui_paragraph(Ui *ui, const char *text)
     ui_gap(ui, 0.0f);   /* ends a row of columns left unfilled: a paragraph takes whole rows */
     const float size = ui->style.text_body * ui_internal_scale(ui);
     SdfSpan lines[UI_PARAGRAPH_LINES];
-    const int count = wrap(ui, text, size, ui_internal_width(ui), lines, UI_PARAGRAPH_LINES);
+    const int count = ui_internal_wrap(ui, text, size, ui_internal_width(ui), lines, UI_PARAGRAPH_LINES);
     if (count <= 0) return;
     const float step = size * LINE_STEP;
     const UiRect at = ui_internal_place(ui, step * (float)count);

@@ -243,8 +243,10 @@ static void open_panel(Ui *ui, float width, const char *title)
         if (p->movable) title_bar(ui, title);
         else ui_heading(ui, title);
         if (!p->folded) {
+            const UiRect title_box = ui->last_box;   /* ui_last_box after a titled panel opens: its title row */
             const UiRect rule = ui_internal_place(ui, SDL_max(ui->style.edge_width, 1.0f) * s);
             ui_internal_box(ui, rule, ui->style.panel_edge);
+            ui->last_box = title_box;
         }
     }
 }
@@ -318,10 +320,11 @@ void ui_panel_end(Ui *ui)
     const Vec2 corner = panel_corner(p, h);
     const Vec2 move = vec2(corner.x - p->x, corner.y - p->y);
     keep_height(ui, p->id, h);
+    ui_internal_teach_shift(ui, move);   /* a light or a tip found in it goes where it went */
 
     if (ui->r != NULL && p->marked) {
         renderer_shift(ui->r, p->mark, move);   /* the rows, to where the real height puts the panel */
-        const float e = st->edge_width * s;
+        const float e = st->edge_width > 0.0f ? SDL_max(st->edge_width * s, 1.0f) : 0.0f;   /* never under a unit (ui_internal_frame) */
         const float cx = corner.x + p->w * 0.5f, cy = corner.y + h * 0.5f;
         Color back = st->panel;
         back.a *= st->panel_opacity;
@@ -352,6 +355,7 @@ void ui_panel_end(Ui *ui)
     /* Parked or not, a pointer over the panel is over the interface. */
     const UiRect box = { corner.x, corner.y, p->w, h };
     ui_internal_take(ui, box);   /* a pin called after this keeps its label off the panel */
+    ui_internal_spot(ui, p->id, box);   /* a panel lit up by its title: the whole panel */
     if (ui->in.pointer_valid && ui_internal_inside(box, ui->in.pointer_x, ui->in.pointer_y)) ui->over_panel = true;
     p->open = false;
 }
@@ -380,6 +384,8 @@ UiRect ui_internal_place(Ui *ui, float height)
     if (p->columns <= 0) {   /* a row of its own */
         const UiRect at = { p->x + pad, p->cursor, inner, height };
         p->cursor += height + gap;
+        ui->last_box = at;      /* for a tip or a decoration that follows (ui/ui_teach.h) */
+        ui->last_touch = 0u;    /* an acting piece sets it when it asks for its touch */
         return at;
     }
     /* One column of a ui_row: 'columns' equal widths with a gap between. */
@@ -392,5 +398,7 @@ UiRect ui_internal_place(Ui *ui, float height)
         p->columns = p->column = 0;
         p->row_height = 0.0f;
     }
+    ui->last_box = at;
+    ui->last_touch = 0u;
     return at;
 }

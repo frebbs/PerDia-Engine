@@ -16,7 +16,7 @@ cmake_minimum_required(VERSION 3.26)
 # configure (perdia_add_game). CHANGELOG.md says what each version changed for
 # a game.
 project(PerDiaEngine
-        VERSION 0.107
+        VERSION 0.110
         DESCRIPTION "An engine for building worlds and games in code"
         LANGUAGES C)
 
@@ -268,6 +268,7 @@ set(PERDIA_ENGINE_PART_CORE
         src/ui/ui_backdrop.c src/ui/ui_backdrop.h src/ui/ui_screen.c src/ui/ui_screen.h
         src/ui/ui_keys.c src/ui/ui_keys.h
         src/ui/ui_graph.c src/ui/ui_graph.h
+        src/ui/ui_teach.c src/ui/ui_teach.h
 )
 # Two files of core are compiled into each PROGRAM (the game, each test, each
 # tool), not into the library: main.c (the game's main) and
@@ -408,7 +409,7 @@ set(PERDIA_ENGINE_TESTS systems achievements physics render3d run helpers parts 
         journal pack
         noise3d jobs lathe3d facet3d building3d mesh_anchored depth3d_model depth3d_surface depth3d_air depth3d_sea depth3d_clouds planet3d planet_surface3d gltf_write png_write
         sdffont
-        ui ui_screen ui_backdrop ui_live ui_graph ui_panel
+        ui ui_screen ui_backdrop ui_live ui_graph ui_panel ui_teach
         level3d_text level3d_format
         cityplan town3d traffic flora3d
         depth3d_ground)

@@ -211,6 +211,10 @@ void ui_internal_round_box(Ui *ui, UiRect at, float radius, Color color)
 void ui_internal_frame(Ui *ui, UiRect at, float width, Color color)
 {
     if (width <= 0.0f) return;
+    /* Never thinner than one unit: a small interface (ui_set_scale 0.5) on a
+     * 1080p screen would otherwise draw sub-pixel lines, and some sides of a
+     * box would vanish in the rasteriser while others stayed. */
+    width = SDL_max(width, 1.0f);
     ui_internal_box(ui, (UiRect){ at.x, at.y, at.w, width }, color);                              /* top */
     ui_internal_box(ui, (UiRect){ at.x, at.y + at.h - width, at.w, width }, color);               /* bottom */
     ui_internal_box(ui, (UiRect){ at.x, at.y + width, width, at.h - 2.0f * width }, color);       /* left */

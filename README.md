@@ -8,7 +8,7 @@ First-person games, worlds from a seed, planets, stations and skies, drawn live 
   <sub>Four stretches of one engine, all drawn live: the courtyard and the lit halls of its example, a generated planet from the planet viewer, and a black hole in the labs.</sub>
 </p>
 
-<p align="center"><sub>C17 &middot; SDL3 &middot; SDL_GPU on Vulkan &middot; Linux &middot; no editor, no scripting language &middot; engine 0.107</sub></p>
+<p align="center"><sub>C17 &middot; SDL3 &middot; SDL_GPU on Vulkan &middot; Linux &middot; no editor, no scripting language &middot; engine 0.110</sub></p>
 
 ---
 
@@ -383,7 +383,7 @@ A Debug build has the sanitizers (`-DPERDIA_SANITIZE=OFF` turns them off); a Rel
 
 ## ▸ Status and roadmap
 
-**Version 0.107.** Solid: the lit pass and everything under "What it can do" has a header, a reference page, a test and a lab; the default build passes its tests on the Linux machine.
+**Version 0.110.** Solid: the lit pass and everything under "What it can do" has a header, a reference page, a test and a lab; the default build passes its tests on the Linux machine.
 Not solid, and said plainly: it is pre-1.0 and its contract may change (each [CHANGELOG.md](CHANGELOG.md) entry says what a game does); it has been checked on Linux with Vulkan only (the macOS and Metal path is documented, not part of the current checks);
 the `2d` and `3d` parts of the arcade kind are still in `src/`, to be cut out piece by piece; options chosen in the overlay of a game are not saved between runs; gamepad input for hosts, a scrolling region and a few other limits are open debts in [TECH_DEBT.md](TECH_DEBT.md).
 

@@ -44,6 +44,7 @@ void ui_value(Ui *ui, const char *label, const char *value)
     const float size = ui->style.text_body * ui_internal_scale(ui);
     const UiRect at = ui_internal_place(ui, ui_internal_line(ui, ui->style.text_body));
     if (at.w <= 0.0f) return;
+    ui_internal_spot(ui, ui_id(ui, label), at);   /* a readout lit up by its label */
     const float y = ui_internal_text_y(at, size);
     /* The value keeps its size if it can: it gets what it needs (at most
      * two thirds of the row) and the label fits into the rest. */
@@ -58,6 +59,7 @@ void ui_bar(Ui *ui, const char *label, float share, float low)
     const float size = ui->style.text_body * ui_internal_scale(ui);
     const UiRect at = ui_internal_place(ui, ui_internal_line(ui, ui->style.text_body));
     if (at.w <= 0.0f) return;
+    ui_internal_spot(ui, ui_id(ui, label), at);
     share = SDL_clamp(share, 0.0f, 1.0f);
     /* The words take the left 45% of the row, the bar the right half. */
     ui_internal_text(ui, label, vec2(at.x, ui_internal_text_y(at, size)), size, FONT_ALIGN_LEFT, ui->style.dim, at.w * 0.45f);

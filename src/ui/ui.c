@@ -91,6 +91,13 @@ void ui_internal_count(Ui *ui)
     ui->pieces++;
 }
 
+void ui_internal_spot(Ui *ui, Uint32 id, UiRect at)
+{
+    if (ui->spot_id == 0u || id != ui->spot_id || ui->spot_box.w > 0.0f) return;   /* the first found keeps it */
+    ui->spot_box = at;
+    ui->spot_shift = ui->panel.open;
+}
+
 void ui_internal_take(Ui *ui, UiRect box)
 {
     if (ui->taken_count < UI_MAX_TAKEN) ui->taken[ui->taken_count++] = box;
@@ -227,6 +234,11 @@ void ui_begin(Ui *ui, Renderer *r, const UiInput *in, float dt)
     ui->next_hot = ui->first_id = ui->prev_id = 0u;
     ui->panels = ui->pieces = ui->acting_pieces = 0;
     ui->taken_count = 0;   /* the boxes themselves are overwritten as they are taken */
+    SDL_zero(ui->last_box);
+    SDL_zero(ui->spot_box);
+    SDL_zero(ui->tip_box);
+    ui->last_touch = ui->tip_next = ui->spot_id = 0u;
+    ui->spot_shift = ui->tip_shift = false;
 
     if (r != NULL) {
         /* The picture honours the accessibility settings the renderer was
@@ -297,6 +309,7 @@ void ui_end(Ui *ui)
 {
     if (ui->panel.open) ui_panel_end(ui);
     if (ui->acting) end_acting(ui);
+    ui_internal_teach_end(ui);   /* the tip's clock; in a frame, the spotlight and the tip over the rest */
     /* The renderer's layer goes back to what it was (see ui_begin), so
      * whatever the host draws next is not in the interface. */
     if (ui->r != NULL) renderer_set_layer(ui->r, (RenderLayer)ui->layer_before);
@@ -349,6 +362,8 @@ UiTouch ui_internal_touch(Ui *ui, Uint32 id, UiRect at)
 {
     UiTouch t = { 0 };   /* every field false / 0 */
     ui->acting_pieces++;
+    ui->last_touch = id;
+    ui_internal_spot(ui, id, at);
     if (ui->disabled) return t;   /* a readout: not hot, not in focus, never clicked, in either pass */
     if (!ui->acting) {   /* a frame's pass: only how it looks */
         t.hot = ui->hot == id;

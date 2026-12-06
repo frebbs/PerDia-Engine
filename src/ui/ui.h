@@ -355,8 +355,13 @@ size_t ui_style_write(const UiStyle *style, char *out, size_t size);
  * keep clear of (ui_pin). */
 enum { UI_MAX_PANELS = 16, UI_MAX_COLUMNS = 8, UI_MAX_TAKEN = 24 };
 
+/* The teaching pieces' fixed sizes (ui/ui_teach.h): the "more" sections
+ * kept open at once, and the most bytes of a hover tip's words. */
+enum { UI_MAX_MORE = 16, UI_TIP_CHARS = 400 };
+
 /* A box in the picture: its top-left corner, width and height (y grows
- * downwards). w 0: no place. Inside a Ui; not for a caller to read. */
+ * downwards), logical units. w 0: no place. Kept inside a Ui; a caller
+ * reads one through ui_last_box (ui/ui_teach.h). */
 typedef struct UiRect {
     float x, y, w, h;
 } UiRect;
@@ -425,6 +430,13 @@ typedef struct Ui {
     int       tab_held;        /* UiInput.tab last tick: 'fire_tab' is its change */
     Uint32    panel_clock;     /* counts the panels closed: a slot's 'used' is its value then */
     UiPanelSlot panel_slot[UI_MAX_PANELS];   /* each panel's height in the pass before, by its id */
+    /* The teaching pieces (ui/ui_teach.h), from pass to pass: */
+    Uint32    tip_id;          /* the tip under the pointer (or the keys' focus) last tick (0: none) */
+    float     tip_time;        /* seconds it has been there */
+    Uint32    coach_key;       /* the coach card's step as last shown (made from its words) */
+    float     coach_time;      /* seconds that step has been shown */
+    float     coach_height;    /* the card's height in the pass before */
+    Uint32    more_open[UI_MAX_MORE];   /* the ui_more sections that are open, by id (0: an empty slot) */
 
     /* ---- one pass ---- */
     UiInput   in;              /* this tick's input (zero in a frame's pass) */
@@ -448,6 +460,16 @@ typedef struct Ui {
     int       layer_before;    /* the renderer's layer when ui_begin took it (a RenderLayer), put back by ui_end */
     int       taken_count;     /* how many of 'taken' are filled this pass */
     UiRect    taken[UI_MAX_TAKEN];   /* this pass's closed panels and pins' labels, in the order called: a later pin's label is moved clear of them */
+    UiRect    last_box;        /* the last piece's box (ui_last_box) */
+    Uint32    last_touch;      /* the acting piece in that box (0: a reading piece) */
+    Uint32    tip_next;        /* the tip under the pointer or the keys' focus this pass */
+    Uint32    spot_id;         /* the piece to light up this pass (ui_spotlight; 0: none) */
+    UiRect    spot_box;        /* where it was found (w 0: not yet) */
+    UiRect    tip_box;         /* the piece whose tip ui_end draws (w 0: none) */
+    bool      spot_shift;      /* spot_box was found in the open panel: moved with it when it closes */
+    bool      tip_shift;       /* the same for tip_box */
+    bool      teach_spare[2];  /* always false (no stray bytes) */
+    char      tip_text[UI_TIP_CHARS];   /* the tip's words, copied (a caller's text may be a local) */
 } Ui;
 
 /* Zeroes '*ui' and copies '*style' into it (NULL: ui_style_holo). The

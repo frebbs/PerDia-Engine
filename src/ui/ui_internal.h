@@ -26,6 +26,7 @@
 #pragma once
 
 #include "render/font.h"   /* FontAlign */
+#include "render/sdffont.h" /* SdfSpan: one line of wrapped words */
 #include "ui/ui.h"
 
 /* (A UiRect, a box in the picture, is ui.h's: the Ui keeps a few. w 0: no
@@ -67,6 +68,10 @@ void ui_internal_take(Ui *ui, UiRect box);
  * outside, so two boxes side by side never both hold a point). */
 bool ui_internal_inside(UiRect at, float x, float y);
 
+/* The piece 'id' was laid out at 'at': if it is the one ui_spotlight
+ * named, its box is remembered for the light and the coach card. */
+void ui_internal_spot(Ui *ui, Uint32 id, UiRect at);
+
 /* ---- ui_layout.c ---- */
 
 /* The next piece's box, 'height' tall, in the open panel: the whole row,
@@ -83,6 +88,23 @@ float ui_internal_row(const Ui *ui);
  * far its rows have come: the top of the next row, below the panel's top. */
 float ui_internal_width(const Ui *ui);
 float ui_internal_depth(const Ui *ui);
+
+/* ---- ui_teach.c ---- */
+
+/* The end of a pass for the teaching pieces: a tick's pass times the tip
+ * under the pointer; a frame's draws the spotlight and the tip over
+ * everything else. Called by ui_end after the last panel closed. */
+void ui_internal_teach_end(Ui *ui);
+
+/* The open panel was moved by 'move' as it closed: boxes found in it go
+ * with it. Called by ui_panel_end. */
+void ui_internal_teach_shift(Ui *ui, Vec2 move);
+
+/* ---- ui_text.c ---- */
+
+/* 'text' broken for 'width' at 'size' in the style's face: at most 'max'
+ * lines written to 'out' (the caller's array), the number written returned. */
+int ui_internal_wrap(const Ui *ui, const char *text, float size, float width, SdfSpan *out, int max);
 
 /* ---- ui_style.c ---- */
 

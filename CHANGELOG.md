@@ -15,6 +15,18 @@ A branch writes its entry under `## Unreleased`; the merge to `main` gives it it
 
 ## Unreleased
 
+## 0.110 (2026-12-06): no line of the interface under a unit thick
+
+- The interface's frames (a switch's box, the focus mark, the spotlight) and a panel's edge are never drawn thinner than one unit: a small interface (`ui_set_scale` 0.5 to 0.7) on a 1080p screen drew lines under a pixel wide, and the rasteriser kept some sides of a box and dropped others. No change for a game.
+
+## 0.109 (2026-12-06): a titled panel's title row in ui_last_box
+
+- `ui_last_box` just after a panel with a title opened gives its title row (it gave the thin rule under the title), so a caller can draw an icon in the title. No change for a game.
+
+## 0.108 (2026-12-06): pieces that teach
+
+- May: **pieces that teach** (`ui/ui_teach.h`; lab UI TEACH, group ui; test `ui_teach`): `ui_tip(ui, text)` gives the piece placed just before a hover tip (after `UI_TIP_DELAY` of the pointer resting on it, or while the keys' focus is on it; placed beside it, clear of the other panels; the words copied); `ui_more(ui, label)` is a row that opens and closes a section, kept open by the Ui (`ui_more_set`, `ui_more_is_open`); `ui_spotlight(ui, label)` lights up a piece, a readout or a panel by its label or title with a pulsing frame over everything (`ui_spotlight_box`); `ui_coach(ui, &card)` draws one step of a guided tour beside the lit-up piece (a step bar, a title, words, a task whose mark ticks when done, BACK / NEXT / END TOUR and an optional button of the caller's; the words in a `UiCoachWords` table) and returns what was pressed; `ui_card_button` is a tall button with a line of smaller words and a badge; `ui_last_box` gives the last piece's box. The `Ui` struct is larger (the state these keep). No change for a game.
+
 ## 0.107 (2026-12-06): panels a person moves and folds; the interface's size
 
 - May: **panels a person arranges** (`ui/ui.h`; lab UI PANELS, group ui; test `ui_panel`): `ui_panel_begin_movable(ui, &place, anchor, mx, my, width, title)` opens a panel whose title row is a handle (dragged, the panel follows the pointer, kept inside the picture) with a fold mark at its right end (a click or confirm folds it to its title and opens it again); it returns false while folded, and the caller's `UiPanelPlace` (a move from the anchor, folded or not) is written only in a tick's pass. `ui_set_scale` / `ui_scale`: the interface's own size, 0.5 .. 2, times the large HUD's. No change for a game.

@@ -6,7 +6,7 @@
 
 - [About](#about) · [Example](#example)
 - Types: [`UiTouch`](#uitouch)
-- Functions: [`ui_internal_scale`](#ui_internal_scale), [`ui_internal_count`](#ui_internal_count), [`ui_internal_touch`](#ui_internal_touch), [`ui_internal_take`](#ui_internal_take), [`ui_internal_inside`](#ui_internal_inside), [`ui_internal_place`](#ui_internal_place), [`ui_internal_line`](#ui_internal_line-ui_internal_row), [`ui_internal_row`](#ui_internal_line-ui_internal_row), [`ui_internal_width`](#ui_internal_width-ui_internal_depth), [`ui_internal_depth`](#ui_internal_width-ui_internal_depth), [`ui_internal_text_width`](#ui_internal_text_width), [`ui_internal_text`](#ui_internal_text), [`ui_internal_text_y`](#ui_internal_text_y), [`ui_internal_span`](#ui_internal_span), [`ui_internal_role`](#ui_internal_role), [`ui_internal_round_box`](#ui_internal_round_box), [`ui_internal_box`](#ui_internal_box-ui_internal_frame), [`ui_internal_frame`](#ui_internal_box-ui_internal_frame), [`ui_internal_back`](#ui_internal_back)
+- Functions: [`ui_internal_scale`](#ui_internal_scale), [`ui_internal_count`](#ui_internal_count), [`ui_internal_touch`](#ui_internal_touch), [`ui_internal_take`](#ui_internal_take), [`ui_internal_inside`](#ui_internal_inside), [`ui_internal_spot`](#ui_internal_spot), [`ui_internal_place`](#ui_internal_place), [`ui_internal_line`](#ui_internal_line-ui_internal_row), [`ui_internal_row`](#ui_internal_line-ui_internal_row), [`ui_internal_width`](#ui_internal_width-ui_internal_depth), [`ui_internal_depth`](#ui_internal_width-ui_internal_depth), [`ui_internal_teach_end`](#ui_internal_teach_end), [`ui_internal_teach_shift`](#ui_internal_teach_shift), [`ui_internal_wrap`](#ui_internal_wrap), [`ui_internal_text_width`](#ui_internal_text_width), [`ui_internal_text`](#ui_internal_text), [`ui_internal_text_y`](#ui_internal_text_y), [`ui_internal_span`](#ui_internal_span), [`ui_internal_role`](#ui_internal_role), [`ui_internal_round_box`](#ui_internal_round_box), [`ui_internal_box`](#ui_internal_box-ui_internal_frame), [`ui_internal_frame`](#ui_internal_box-ui_internal_frame), [`ui_internal_back`](#ui_internal_back)
 
 ## About
 
@@ -87,6 +87,14 @@ True when the point is inside the box (its right and bottom edges are outside, s
 bool ui_internal_inside(UiRect at, float x, float y);
 ```
 
+### `ui_internal_spot`
+
+The piece 'id' was laid out at 'at': if it is the one ui_spotlight named, its box is remembered for the light and the coach card.
+
+```c
+void ui_internal_spot(Ui *ui, Uint32 id, UiRect at);
+```
+
 **ui_layout.c**
 
 ### `ui_internal_place`
@@ -113,6 +121,34 @@ How wide a whole row of the open panel is (0: no panel is open), and how far its
 ```c
 float ui_internal_width(const Ui *ui);
 float ui_internal_depth(const Ui *ui);
+```
+
+**ui_teach.c**
+
+### `ui_internal_teach_end`
+
+The end of a pass for the teaching pieces: a tick's pass times the tip under the pointer; a frame's draws the spotlight and the tip over everything else. Called by ui_end after the last panel closed.
+
+```c
+void ui_internal_teach_end(Ui *ui);
+```
+
+### `ui_internal_teach_shift`
+
+The open panel was moved by 'move' as it closed: boxes found in it go with it. Called by ui_panel_end.
+
+```c
+void ui_internal_teach_shift(Ui *ui, Vec2 move);
+```
+
+**ui_text.c**
+
+### `ui_internal_wrap`
+
+'text' broken for 'width' at 'size' in the style's face: at most 'max' lines written to 'out' (the caller's array), the number written returned.
+
+```c
+int ui_internal_wrap(const Ui *ui, const char *text, float size, float width, SdfSpan *out, int max);
 ```
 
 **ui_style.c**
