@@ -22,7 +22,9 @@
  *   - the generator alone (planet3_build_patch, no planet, no pass): the
  *     same patch twice is the same bytes; with and without its skirt the
  *     grid is the same; two neighbours agree along their shared edge, on
- *     one face and across two; a patch that does not exist is refused.
+ *     one face and across two; a patch that does not exist is refused;
+ *   - the surface's glow: each vertex's emissive, the skirt's too, and the
+ *     desc's material code (the night flag in it) on every vertex.
  * 'static' arrays and planets: a patch drawn out in full is about 7,000
  * vertices, and a Planet3 about 450 KB, too big for the stack.
  * ============================================================================= */
@@ -41,29 +43,37 @@ static Jobs g_jobs;
 static const double RADIUS = 1000.0;
 
 /* A smooth sphere of plain grey. */
-static void flat_surface(const void *ctx, DVec3 dir, double detail, float *height, Color *albedo)
+static void flat_surface(const void *ctx, DVec3 dir, double detail, Planet3Sample *out)
 {
     (void)ctx; (void)dir; (void)detail;
-    *height = 0.0f;
-    *albedo = (Color){ 0.5f, 0.5f, 0.5f, 1.0f };
+    out->height = 0.0f;
+    out->albedo = (Color){ 0.5f, 0.5f, 0.5f, 1.0f };
 }
 
 /* Gentle waves, 20 m at most: a second planet that differs from the first. */
-static void wavy_surface(const void *ctx, DVec3 dir, double detail, float *height, Color *albedo)
+static void wavy_surface(const void *ctx, DVec3 dir, double detail, Planet3Sample *out)
 {
     (void)ctx; (void)detail;
-    *height = (float)(20.0 * SDL_sin(dir.x * 5.0) * SDL_cos(dir.z * 7.0));
-    *albedo = (Color){ 0.6f, 0.4f, 0.3f, 1.0f };
+    out->height = (float)(20.0 * SDL_sin(dir.x * 5.0) * SDL_cos(dir.z * 7.0));
+    out->albedo = (Color){ 0.6f, 0.4f, 0.3f, 1.0f };
+}
+
+/* A sphere whose glow is its direction's y over 0 (city lights, say, on its
+ * northern half), and below 0 asks for a glow of -1 (refused: kept at 0). */
+static void glowing_surface(const void *ctx, DVec3 dir, double detail, Planet3Sample *out)
+{
+    (void)ctx; (void)detail;
+    out->glow = (float)dir.y;   /* the height and colour left as the planet filled them: 0, grey */
 }
 
 /* The waves again, the long way round (a few milliseconds a patch), so
  * jobs are surely still in the queue a moment after they are added. */
-static void slow_surface(const void *ctx, DVec3 dir, double detail, float *height, Color *albedo)
+static void slow_surface(const void *ctx, DVec3 dir, double detail, Planet3Sample *out)
 {
     double spin = 0.0;
     for (int i = 0; i < 400; i++) spin += SDL_sin(dir.y * (double)i);
-    wavy_surface(ctx, dir, detail, height, albedo);
-    *height += (float)(spin * 1e-12);   /* far below a float's step here: the same waves */
+    wavy_surface(ctx, dir, detail, out);
+    out->height += (float)(spin * 1e-12);   /* far below a float's step here: the same waves */
 }
 
 /* Another user's job on the shared queue: writes 42 into its int. */
@@ -444,6 +454,34 @@ static void test_build_patch(void)
     CHECK(inside);
 }
 
+/* THE GLOW (Planet3Sample.glow): each vertex's emissive is its sample's
+ * glow (none below 0), the skirt's foot glows as its edge does, and the
+ * desc's material code, the night flag in it, reaches every vertex. */
+static void test_glow(void)
+{
+    static Depth3Vertex v[PLANET3_PATCH_VERTICES];
+    const float night_code = depth3_material_night(depth3_material_code(DEPTH3_PATTERN_PLAIN, 0, 0.0f));
+    const Planet3Desc desc = { .radius = RADIUS, .relief = 0.0f, .surface = glowing_surface, .pattern = night_code };
+    DVec3 centre;
+    /* Face 4 (+z), level 1, the patch (1, 1): y from about 0 up to 0.7 (its upper half). Face 4's v runs along +y. */
+    REQUIRE(planet3_build_patch(&desc, 4, 1, 1, 1, true, &g_scratch, v, &centre) == PLANET3_PATCH_VERTICES);
+    bool matches = true, night = true, some = false;
+    for (int i = 0; i < PLANET3_GRID_VERTICES; i++) {
+        const DVec3 dir = dvec3_normalise(dvec3_add(centre, dvec3(v[i].x, v[i].y, v[i].z)), dvec3(0, 1, 0));
+        matches = matches && SDL_fabs((double)v[i].emissive - SDL_max(dir.y, 0.0)) < 1e-4;
+        night = night && v[i].pattern == night_code;
+        some = some || v[i].emissive > 0.5f;
+    }
+    CHECK(matches && night && some && depth3_material_is_night(v[0].pattern));
+    /* The skirt's foot under the first edge's first point glows as that point. */
+    CHECK(v[PLANET3_GRID_VERTICES].emissive == v[0].emissive && v[PLANET3_PATCH_VERTICES - 1].pattern == night_code);
+    /* The lower half of the same face: below the equator, no glow at all. */
+    REQUIRE(planet3_build_patch(&desc, 4, 1, 1, 0, false, &g_scratch, v, &centre) == PLANET3_GRID_VERTICES);
+    float most = 0.0f;
+    for (int i = 0; i < PLANET3_GRID_VERTICES; i++) most = SDL_max(most, v[i].emissive);
+    CHECK(most < 1e-4f && v[0].emissive >= 0.0f);
+}
+
 int main(void)
 {
     printf("test_planet3d\n");
@@ -456,5 +494,6 @@ int main(void)
     test_release_busy();
     test_shared_queue();
     test_build_patch();
+    test_glow();
     return test_finish();
 }

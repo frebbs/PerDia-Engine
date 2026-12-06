@@ -13,7 +13,7 @@
 
 #include <SDL3/SDL.h>
 #include "core/jobs.h"
-#include "planet_surface.h"
+#include "render3d/planet_surface3d.h"
 #include "render3d/planet3d.h"
 #include "systems/gltf_write.h"
 
@@ -141,9 +141,9 @@ static bool write_indices(GltfWriter *w, int level)
 
 bool gen_planet_write(const GenPlanetOptions *o)
 {
-    GenSurface surface;
-    gen_surface_init(&surface, o->seed, o->radius, o->relief);
-    const Planet3Desc desc = { .radius = o->radius, .relief = (float)o->relief, .surface = gen_surface_sample,
+    PlanetSurface3 surface;
+    planet_surface3_init(&surface, o->seed, o->radius, o->relief);
+    const Planet3Desc desc = { .radius = o->radius, .relief = (float)o->relief, .surface = planet_surface3_sample,
                                .ctx = &surface };
     const GltfDesc gd = desc_at(o->level, o->color);
     /* The big pieces on the heap, not the stack: */

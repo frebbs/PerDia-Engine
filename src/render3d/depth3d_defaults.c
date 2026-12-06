@@ -8,6 +8,7 @@
  * no GPU, no state kept; the tests read them (tests/test_defaults.c).
  * ============================================================================= */
 #include "render3d/depth3d.h"
+#include "core/host_settings.h"   /* HostQuality: the presets' order */
 
 void depth3_black_hole_default(Depth3BlackHole *h)
 {
@@ -73,6 +74,37 @@ void depth3_scene_default(Depth3Scene *s)
     s->detail_bump = 0.4f;
     s->specular_aa = 1.0f;   /* highlights widened where the normal changes within a pixel */
     for (int i = 0; i < DEPTH3_MAX_DETAILS; i++) s->detail_tile[i] = 2.0f;
+    depth3_ground_default(&s->ground);   /* natural ground's close-up detail (depth3d_ground.c) */
+}
+
+/* The presets' limits (depth3d.h, depth3_scene_quality). In the order of
+ * HostQuality: LOW, MEDIUM, HIGH, ULTRA; 0 is "no limit". */
+static const int   QUALITY_SHADOW_MAX[HOST_QUALITY_COUNT] = { 1024, 1536, 0, 0 };      /* texels a side, at most */
+static const int   QUALITY_SHADOW_MIN[HOST_QUALITY_COUNT] = { 0, 0, 0, 4096 };         /* ... at least */
+static const int   QUALITY_CUBE_MAX[4]   = { 64, 128, 0, 0 };         /* the sky's cube map, at most */
+static const int   QUALITY_CUBE_MIN[4]   = { 0, 0, 0, 512 };          /* ... at least */
+static const float QUALITY_GROUND_MAX[HOST_QUALITY_COUNT] = { 1500.0f, 2500.0f, 0, 0 };   /* metres of ground detail, at most */
+static const float LOW_FAR_SHADOW = 2.0f;   /* LOW: the far shadow map reaches at most this many times the near one */
+
+/* 'value' kept between the preset's 'least' and 'most' (0: no such bound). */
+static int quality_bound(int value, int least, int most)
+{
+    if (most > 0 && value > most) value = most;
+    if (least > 0 && value < least) value = least;
+    return value;
+}
+
+void depth3_scene_quality(Depth3Scene *s, int quality)
+{
+    if (quality < 0 || quality >= HOST_QUALITY_COUNT) quality = HOST_QUALITY_HIGH;   /* nothing changes */
+    if (s->shadow_map_size > 0) {   /* shadows off stay off */
+        s->shadow_map_size = quality_bound(s->shadow_map_size, QUALITY_SHADOW_MIN[quality], QUALITY_SHADOW_MAX[quality]);
+    }
+    if (quality == HOST_QUALITY_LOW) s->shadow_far_range = SDL_min(s->shadow_far_range, s->shadow_range * LOW_FAR_SHADOW);
+    if (s->sky_cube > 0) {   /* reflections off stay off */
+        s->sky_cube = quality_bound(s->sky_cube, QUALITY_CUBE_MIN[quality], QUALITY_CUBE_MAX[quality]);
+    }
+    if (QUALITY_GROUND_MAX[quality] > 0.0f) s->ground.reach = SDL_min(s->ground.reach, QUALITY_GROUND_MAX[quality]);
 }
 
 void depth3_look_at(Depth3Scene *s, Vec3 eye, Vec3 target, Vec3 up)

@@ -49,7 +49,7 @@ typedef struct Targets3 {
 /* True if target 't' is in range and alive (false for a wreck, a free slot, or a number out of range). */
 bool targets3_alive(const Targets3 *tg, int t);
 /* Its kind: a walker's (Walker3.kind) or a unit's (Unit3.kind); both count from 0 in their own pool,
- * so a game that wants them apart numbers its unit kinds after its walker kinds (the shooter does). 0 out of range. */
+ * so a game that wants them apart numbers its unit kinds after its walker kinds. 0 out of range. */
 int targets3_kind(const Targets3 *tg, int t);
 /* Where it is: a walker's feet, a unit's pos. The origin out of range. */
 Vec3 targets3_pos(const Targets3 *tg, int t);

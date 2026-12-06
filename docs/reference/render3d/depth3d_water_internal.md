@@ -7,12 +7,12 @@
 - [About](#about) · [Example](#example)
 - Types: [`Depth3WaterWaveNow`](#depth3waterwavenow)
 - Constants: [`DEPTH3_WATER_FADE_CELLS`](#depth3_water_fade_cells)
-- Functions: [`depth3_water_origin`](#depth3_water_origin), [`depth3_water_waves_now`](#depth3_water_waves_now), [`depth3_water_fade`](#depth3_water_fade)
+- Functions: [`depth3_water_origin`](#depth3_water_origin), [`depth3_water_curve_top`](#depth3_water_curve_top), [`depth3_water_waves_now`](#depth3_water_waves_now), [`depth3_water_fade`](#depth3_water_fade)
 - [Macros](#macros): `DEPTH3_WATER_FADE_FULL`, `DEPTH3_WATER_FADE_GONE`, `DEPTH3_WATER_ORIGIN_STEP`
 
 ## About
 
-PRIVATE to render3d/depth3d_water.c (the CPU side) and depth3d_water_gpu.c (the GPU side): the waves as one frame uses them (each wave's phase worked out now, in double, and wrapped), the point phases are measured from, and how a wave fades with distance. A game uses render3d/depth3d_water.h only.
+PRIVATE to render3d/depth3d_water.c (the CPU side), depth3d_water_gpu.c (the GPU side) and depth3d_sea.c (a planet's sea, whose pixel shading uses the same waves): the waves as one frame uses them (each wave's phase worked out now, in double, and wrapped), the point phases are measured from, and how a wave fades with distance. A game uses render3d/depth3d_water.h only.
 
 ## Example
 
@@ -54,6 +54,14 @@ The point phases are measured from, for an eye at 'eye' (x or z): the eye rounde
 
 ```c
 float depth3_water_origin(float eye);
+```
+
+### `depth3_water_curve_top`
+
+The world (x, z) the curve of 'w' drops from, for an eye at 'eye': the eye's, or the water's fixed top (Depth3Water.curve_fixed).
+
+```c
+Vec2 depth3_water_curve_top(const Depth3Water *w, Vec3 eye);
 ```
 
 ### `depth3_water_waves_now`

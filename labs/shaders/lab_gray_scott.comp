@@ -1,0 +1,67 @@
+// =============================================================================
+// labs/shaders/lab_gray_scott.comp: one step of a Gray-Scott reaction-diffusion
+// grid (the COMPUTE lab, labs/game/lab_compute.c)
+//
+// Two chemicals, A and B, in every texel (the texture's red and green). B
+// feeds on A (A + 2B -> 3B), A is fed in at the 'feed' rate, B dies at
+// 'kill', and both spread to their neighbours (B half as fast). From a few
+// spots of B, spots, stripes, coral or dividing cells grow, depending only on
+// feed and kill. One step reads the old grid (sampled: set 0) and writes the
+// new one (a read-write storage texture: set 1); the lab swaps the two every
+// step ("ping-pong"). The grid wraps round at its edges.
+// =============================================================================
+#version 450
+layout(local_size_x = 16, local_size_y = 16, local_size_z = 1) in;
+
+layout(set = 0, binding = 0) uniform sampler2D grid_in;
+layout(set = 1, binding = 0, rgba32f) uniform writeonly image2D grid_out;
+layout(set = 2, binding = 0) uniform Params {
+    vec4 rates;   // x: feed, y: kill, z: A's spread, w: B's spread
+    vec4 start;   // x: 1 = start the grid again, y: the seed, z: the share of cells with a spot of B
+};
+
+const int SPOT_CELL = 32;      // the grid is cut into cells this many texels wide; some get a spot
+const float SPOT_RADIUS = 6.0; // a spot's radius, texels
+
+// A whole-number hash of a cell and the seed, as a number from 0 to 1.
+float hash(ivec2 cell, float seed)
+{
+    uint h = uint(cell.x) * 73856093u ^ uint(cell.y) * 19349663u ^ uint(seed) * 83492791u;
+    h ^= h >> 13; h *= 0x5bd1e995u; h ^= h >> 15;
+    return float(h & 0xffffu) / 65535.0;
+}
+
+// The grid at 'at', wrapped round at the edges.
+vec2 cell_at(ivec2 at, ivec2 size)
+{
+    return texelFetch(grid_in, (at + size) % size, 0).xy;
+}
+
+void main()
+{
+    ivec2 size = imageSize(grid_out);
+    ivec2 at = ivec2(gl_GlobalInvocationID.xy);
+    if (at.x >= size.x || at.y >= size.y) return;   // the last groups reach past the edge
+
+    if (start.x > 0.5) {   // A everywhere, and a round spot of B in some cells
+        ivec2 cell = at / SPOT_CELL;
+        vec2 centre = vec2(cell * SPOT_CELL) + vec2(SPOT_CELL) * 0.5;
+        bool spot = hash(cell, start.y) < start.z && distance(vec2(at), centre) < SPOT_RADIUS;
+        imageStore(grid_out, at, spot ? vec4(0.5, 0.25, 0.0, 1.0) : vec4(1.0, 0.0, 0.0, 1.0));
+        return;
+    }
+
+    // The Laplacian (how much a texel differs from its neighbours) on 3 x 3
+    // texels: the four sides weigh 0.2, the corners 0.05, the middle -1.
+    vec2 c = cell_at(at, size);
+    vec2 sides = cell_at(at + ivec2(1, 0), size) + cell_at(at - ivec2(1, 0), size) +
+                 cell_at(at + ivec2(0, 1), size) + cell_at(at - ivec2(0, 1), size);
+    vec2 corners = cell_at(at + ivec2(1, 1), size) + cell_at(at - ivec2(1, 1), size) +
+                   cell_at(at + ivec2(1, -1), size) + cell_at(at - ivec2(1, -1), size);
+    vec2 lap = sides * 0.2 + corners * 0.05 - c;
+
+    float reaction = c.x * c.y * c.y;
+    float a = c.x + rates.z * lap.x - reaction + rates.x * (1.0 - c.x);
+    float b = c.y + rates.w * lap.y + reaction - (rates.x + rates.y) * c.y;
+    imageStore(grid_out, at, vec4(clamp(a, 0.0, 1.0), clamp(b, 0.0, 1.0), 0.0, 1.0));
+}

@@ -7,11 +7,11 @@
 - [About](#about) · [Example](#example)
 - Types: [`GpuKind`](#gpukind), [`GpuLedgerTotals`](#gpuledgertotals), [`GpuLedgerTag`](#gpuledgertag)
 - Constants: [`GPU_LEDGER_MAX_LIVE`](#gpu_ledger_max_live-gpu_ledger_max_tags-gpu_ledger_exit_leak-gpu_ledger_line_len), [`GPU_LEDGER_MAX_TAGS`](#gpu_ledger_max_live-gpu_ledger_max_tags-gpu_ledger_exit_leak-gpu_ledger_line_len), [`GPU_LEDGER_EXIT_LEAK`](#gpu_ledger_max_live-gpu_ledger_max_tags-gpu_ledger_exit_leak-gpu_ledger_line_len), [`GPU_LEDGER_LINE_LEN`](#gpu_ledger_max_live-gpu_ledger_max_tags-gpu_ledger_exit_leak-gpu_ledger_line_len)
-- Functions: [`gpu_create_buffer`](#gpu_create_buffer-gpu_release_buffer-gpu_create_texture-), [`gpu_release_buffer`](#gpu_create_buffer-gpu_release_buffer-gpu_create_texture-), [`gpu_create_texture`](#gpu_create_buffer-gpu_release_buffer-gpu_create_texture-), [`gpu_release_texture`](#gpu_create_buffer-gpu_release_buffer-gpu_create_texture-), [`gpu_create_transfer`](#gpu_create_buffer-gpu_release_buffer-gpu_create_texture-), [`gpu_release_transfer`](#gpu_create_buffer-gpu_release_buffer-gpu_create_texture-), [`gpu_create_sampler`](#gpu_create_buffer-gpu_release_buffer-gpu_create_texture-), [`gpu_release_sampler`](#gpu_create_buffer-gpu_release_buffer-gpu_create_texture-), [`gpu_create_pipeline`](#gpu_create_buffer-gpu_release_buffer-gpu_create_texture-), [`gpu_release_pipeline`](#gpu_create_buffer-gpu_release_buffer-gpu_create_texture-), [`gpu_create_shader`](#gpu_create_buffer-gpu_release_buffer-gpu_create_texture-), [`gpu_release_shader`](#gpu_create_buffer-gpu_release_buffer-gpu_create_texture-), [`gpu_ledger_note_create`](#gpu_ledger_note_create), [`gpu_ledger_note_release`](#gpu_ledger_note_release), [`gpu_ledger_texture_bytes`](#gpu_ledger_texture_bytes), [`gpu_ledger_frame_end`](#gpu_ledger_frame_end), [`gpu_ledger_reset`](#gpu_ledger_reset), [`gpu_ledger_totals`](#gpu_ledger_totals), [`gpu_ledger_live_bytes`](#gpu_ledger_live_bytes-gpu_ledger_live_count), [`gpu_ledger_live_count`](#gpu_ledger_live_bytes-gpu_ledger_live_count), [`gpu_ledger_tag_count`](#gpu_ledger_tag_count-gpu_ledger_tag), [`gpu_ledger_tag`](#gpu_ledger_tag_count-gpu_ledger_tag), [`gpu_kind_name`](#gpu_kind_name), [`gpu_ledger_format`](#gpu_ledger_format), [`gpu_ledger_report_leaks`](#gpu_ledger_report_leaks), [`gpu_ledger_leaked`](#gpu_ledger_leaked)
+- Functions: [`gpu_create_buffer`](#gpu_create_buffer-gpu_release_buffer-gpu_create_texture-), [`gpu_release_buffer`](#gpu_create_buffer-gpu_release_buffer-gpu_create_texture-), [`gpu_create_texture`](#gpu_create_buffer-gpu_release_buffer-gpu_create_texture-), [`gpu_release_texture`](#gpu_create_buffer-gpu_release_buffer-gpu_create_texture-), [`gpu_create_transfer`](#gpu_create_buffer-gpu_release_buffer-gpu_create_texture-), [`gpu_release_transfer`](#gpu_create_buffer-gpu_release_buffer-gpu_create_texture-), [`gpu_create_sampler`](#gpu_create_buffer-gpu_release_buffer-gpu_create_texture-), [`gpu_release_sampler`](#gpu_create_buffer-gpu_release_buffer-gpu_create_texture-), [`gpu_create_pipeline`](#gpu_create_buffer-gpu_release_buffer-gpu_create_texture-), [`gpu_release_pipeline`](#gpu_create_buffer-gpu_release_buffer-gpu_create_texture-), [`gpu_create_compute_pipeline`](#gpu_create_buffer-gpu_release_buffer-gpu_create_texture-), [`gpu_release_compute_pipeline`](#gpu_create_buffer-gpu_release_buffer-gpu_create_texture-), [`gpu_create_shader`](#gpu_create_buffer-gpu_release_buffer-gpu_create_texture-), [`gpu_release_shader`](#gpu_create_buffer-gpu_release_buffer-gpu_create_texture-), [`gpu_ledger_note_create`](#gpu_ledger_note_create), [`gpu_ledger_note_release`](#gpu_ledger_note_release), [`gpu_ledger_texture_bytes`](#gpu_ledger_texture_bytes), [`gpu_ledger_frame_end`](#gpu_ledger_frame_end), [`gpu_ledger_reset`](#gpu_ledger_reset), [`gpu_ledger_totals`](#gpu_ledger_totals), [`gpu_ledger_live_bytes`](#gpu_ledger_live_bytes-gpu_ledger_live_count), [`gpu_ledger_live_count`](#gpu_ledger_live_bytes-gpu_ledger_live_count), [`gpu_ledger_tag_count`](#gpu_ledger_tag_count-gpu_ledger_tag), [`gpu_ledger_tag`](#gpu_ledger_tag_count-gpu_ledger_tag), [`gpu_kind_name`](#gpu_kind_name), [`gpu_ledger_format`](#gpu_ledger_format), [`gpu_ledger_report_leaks`](#gpu_ledger_report_leaks), [`gpu_ledger_leaked`](#gpu_ledger_leaked)
 
 ## About
 
-WHAT IT IS FOR. GPU memory is invisible: a buffer made every frame and never released does not crash anything, it just eats video memory until the driver gives up an hour later. So every GPU object the engine makes (buffers, textures, transfer buffers, samplers, pipelines, shaders) is made and released through the small wrappers below instead of SDL's own calls. Each wrapper calls SDL and writes a line in the LEDGER: what kind of object, how many bytes, and a short TAG saying whose it is ("depth3.mesh", "terrain.height", "postfx.target"). From the ledger anyone can read:
+WHAT IT IS FOR. GPU memory is invisible: a buffer made every frame and never released does not crash anything, it just eats video memory until the driver gives up an hour later. So every GPU object the engine makes (buffers, textures, transfer buffers, samplers, pipelines, compute pipelines, shaders) is made and released through the small wrappers below instead of SDL's own calls. Each wrapper calls SDL and writes a line in the LEDGER: what kind of object, how many bytes, and a short TAG saying whose it is ("depth3.mesh", "terrain.height", "postfx.target"). From the ledger anyone can read:
 
 ```text
 - what is alive now, by kind and by tag (count and bytes), and the peak;
@@ -25,7 +25,7 @@ WHAT IT IS FOR. GPU memory is invisible: a buffer made every frame and never rel
   snapshots) then exit with GPU_LEDGER_EXIT_LEAK.
 ```
 
-THE BYTES are what the object asks for: a buffer's size, a texture's texels over all its levels and layers times its samples (the driver may round up and add a little). Samplers, pipelines and shaders count 0 bytes: they are counted by number only.
+THE BYTES are what the object asks for: a buffer's size, a texture's texels over all its levels and layers times its samples (the driver may round up and add a little). Samplers, pipelines (graphics and compute) and shaders count 0 bytes: they are counted by number only.
 
 PURE ACCOUNTING, NO ALLOCATION. The ledger is a fixed table in static memory: GPU_LEDGER_MAX_LIVE objects alive at once (a hash table from the object's address to its line), GPU_LEDGER_MAX_TAGS tags. The core (gpu_ledger_note_create / _release) never touches the GPU, so the tests check it with made-up handles, headless. One ledger for the program (one GPU device); a spin lock makes it safe from any thread.
 
@@ -38,7 +38,7 @@ PAST THE TABLE. An object made while GPU_LEDGER_MAX_LIVE others are alive has no
 THE OVERLAY and the benchmark read it through gpu_ledger_totals, one struct of numbers (ui/perf_overlay.h makes its two short lines from it); gpu_ledger_format writes them as one long line for a log, such as
 
 ```text
-gpu memory: 412.3 MB in 37 buffers / 21 textures / 5 transfer (12.0 MB), 4 samplers, 9 pipelines, 0 shaders (peak 530.1 MB) | created last frame 0
+gpu memory: 412.3 MB in 37 buffers / 21 textures / 5 transfer (12.0 MB), 4 samplers, 9 pipelines, 2 compute, 0 shaders (peak 530.1 MB) | created last frame 0
 ```
 
 ## Example
@@ -62,7 +62,7 @@ enum {
     GPU_LEDGER_MAX_LIVE = 16384,   /* objects alive at once that can be told apart; more are counted, untagged */
     GPU_LEDGER_MAX_TAGS = 96,      /* different tags; past it, new tags share the last one ("other") */
     GPU_LEDGER_EXIT_LEAK = 3,      /* the program's exit code when a strict run ends with GPU objects alive */
-    GPU_LEDGER_LINE_LEN = 256,     /* a char array this long holds gpu_ledger_format's line whatever the numbers */
+    GPU_LEDGER_LINE_LEN = 288,     /* a char array this long holds gpu_ledger_format's line whatever the numbers */
 };
 ```
 
@@ -78,6 +78,7 @@ typedef enum GpuKind {
     GPU_KIND_SAMPLER,    /* counted by number only */
     GPU_KIND_PIPELINE,   /* graphics pipelines, counted by number only */
     GPU_KIND_SHADER,     /* counted by number only (usually released as soon as a pipeline has them) */
+    GPU_KIND_COMPUTE,    /* compute pipelines (render/gpu_compute.h), counted by number only */
     GPU_KIND_COUNT,
 } GpuKind;
 ```
@@ -130,6 +131,8 @@ SDL_GPUSampler *gpu_create_sampler(SDL_GPUDevice *gpu, const SDL_GPUSamplerCreat
 void gpu_release_sampler(SDL_GPUDevice *gpu, SDL_GPUSampler *sampler);
 SDL_GPUGraphicsPipeline *gpu_create_pipeline(SDL_GPUDevice *gpu, const SDL_GPUGraphicsPipelineCreateInfo *info, const char *tag);
 void gpu_release_pipeline(SDL_GPUDevice *gpu, SDL_GPUGraphicsPipeline *pipeline);
+SDL_GPUComputePipeline *gpu_create_compute_pipeline(SDL_GPUDevice *gpu, const SDL_GPUComputePipelineCreateInfo *info, const char *tag);
+void gpu_release_compute_pipeline(SDL_GPUDevice *gpu, SDL_GPUComputePipeline *pipeline);
 SDL_GPUShader *gpu_create_shader(SDL_GPUDevice *gpu, const SDL_GPUShaderCreateInfo *info, const char *tag);
 void gpu_release_shader(SDL_GPUDevice *gpu, SDL_GPUShader *shader);
 ```

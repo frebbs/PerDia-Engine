@@ -52,6 +52,7 @@ typedef struct WaterUniforms {
     float ripples[DEPTH3_WATER_MAX_RIPPLES][4];
     float light_grid[4];    /* the main pass's own rows (Depth3FragmentUniforms): the lights' clusters */
     float light_depth[4];
+    float curve_top[4];     /* xy: the world (x, z) the curve drops from (depth3_water_curve_top) */
 } WaterUniforms;
 /* std140 (the GLSL rules for a uniform block's bytes: depth3d_internal.h
  * explains them) checked when the code compiles: offsetof gives a member's
@@ -59,12 +60,13 @@ typedef struct WaterUniforms {
  * struct feeds the vertex shader (slot 1) and the fragment shader (slot 0). */
 #define WATER_ROW(member, row) \
     _Static_assert(offsetof(WaterUniforms, member) == (row) * 16, "engine_water3d.glsl, block Water: " #member)
-_Static_assert(sizeof(WaterUniforms) == 48 * 16, "engine_water3d.glsl, block Water: 768 bytes");
+_Static_assert(sizeof(WaterUniforms) == 49 * 16, "engine_water3d.glsl, block Water: 784 bytes");
 WATER_ROW(eye, 0);       WATER_ROW(origin, 1);      WATER_ROW(counts, 2);   WATER_ROW(wave_a, 3);
 WATER_ROW(wave_b, 11);   WATER_ROW(deep, 19);       WATER_ROW(shallow, 20); WATER_ROW(foam, 21);
 WATER_ROW(shore, 22);    WATER_ROW(fog, 23);        WATER_ROW(sun_dir, 24); WATER_ROW(sun_color, 25);
 WATER_ROW(ambient, 26);  WATER_ROW(sky_up, 27);     WATER_ROW(zenith, 28);  WATER_ROW(air, 29);
 WATER_ROW(ripples, 30);  WATER_ROW(light_grid, 46); WATER_ROW(light_depth, 47);
+WATER_ROW(curve_top, 48);
 #undef WATER_ROW
 
 /* The ring block of engine_depth3d_water.vert. */
@@ -233,6 +235,8 @@ static void fill_water(WaterUniforms *u, const Depth3WaterItem *item, const Dept
     }
     set4(u->eye, s->eye.x, s->eye.y, s->eye.z, w->level);
     set4(u->origin, ox, oz, w->curve_radius > 0.0f ? 0.5f / w->curve_radius : 0.0f, SDL_max(w->cell, 1e-3f));
+    const Vec2 top = depth3_water_curve_top(w, s->eye);
+    set4(u->curve_top, top.x, top.y, 0.0f, 0.0f);
     set4(u->counts, (float)waves, (float)ripples, SDL_clamp(w->storm, 0.0f, 1.0f), (float)SDL_fmod(item->time, 3600.0));
     set4(u->deep, w->deep.r, w->deep.g, w->deep.b, SDL_max(w->clarity, 0.01f));
     set4(u->shallow, w->shallow.r, w->shallow.g, w->shallow.b, SDL_max(w->shore_foam, 0.0f));
@@ -241,6 +245,11 @@ static void fill_water(WaterUniforms *u, const Depth3WaterItem *item, const Dept
     const bool shore = t != NULL && t->heights != NULL;
     set4(u->shore, shore ? 1.0f : 0.0f, shore ? (float)t->texels : 1.0f, shore ? t->metres_per_texel : 1.0f, 0.0f);
     fill_scene(u, s, fu);
+    /* SURFACE ONLY (render3d/depth3d_sea.h), in lanes the block had spare:
+     * zenith.a 1, air.z and air.w the fade's two distances. */
+    u->zenith[3] = w->surface_only ? 1.0f : 0.0f;
+    u->air[2] = w->surface_only ? SDL_max(w->fade_from, 0.0f) : 0.0f;
+    u->air[3] = w->surface_only ? SDL_max(w->fade_to, 0.0f) : 0.0f;
 }
 
 /* Ring 'r''s blocks the camera may see, each run of neighbours in one draw

@@ -5,9 +5,9 @@
 **Contents**
 
 - [About](#about) · [Example](#example)
-- Types: [`HostWindow`](#hostwindow), [`HostOpenResult`](#hostopenresult), [`HostInput`](#hostinput), [`HostDesc`](#hostdesc), [`Host`](#host), [`HostCallbacks`](#hostcallbacks)
+- Types: [`HostWindow`](#hostwindow), [`HostOpenResult`](#hostopenresult), [`HostInput`](#hostinput), [`HostDesc`](#hostdesc), [`Host`](#host), [`HostCallbacks`](#hostcallbacks), [`HostVsync`](#hostvsync)
 - Constants: [`HOST_KEY_WORDS`](#host_key_words)
-- Functions: [`host_pick_display`](#host_pick_display), [`host_open_window_and_gpu`](#host_open_window_and_gpu), [`host_input_event`](#host_input_event), [`host_input_tick`](#host_input_tick), [`host_key`](#host_key-host_pressed), [`host_pressed`](#host_key-host_pressed), [`host_button`](#host_button-host_button_pressed), [`host_button_pressed`](#host_button-host_button_pressed), [`host_ticks_due`](#host_ticks_due), [`host_fixed_ticks_before`](#host_fixed_ticks_before), [`host_fixed_alpha`](#host_fixed_alpha), [`host_rec_number`](#host_rec_number), [`host_rec_file`](#host_rec_file), [`host_init`](#host_init), [`host_run`](#host_run), [`host_quit`](#host_quit), [`host_set_fullscreen`](#host_set_fullscreen), [`host_shutdown`](#host_shutdown)
+- Functions: [`host_pick_display`](#host_pick_display), [`host_display_id`](#host_display_id), [`host_open_window_and_gpu`](#host_open_window_and_gpu), [`host_input_event`](#host_input_event), [`host_input_tick`](#host_input_tick), [`host_key`](#host_key-host_pressed), [`host_pressed`](#host_key-host_pressed), [`host_button`](#host_button-host_button_pressed), [`host_button_pressed`](#host_button-host_button_pressed), [`host_ticks_due`](#host_ticks_due), [`host_fixed_ticks_before`](#host_fixed_ticks_before), [`host_fixed_alpha`](#host_fixed_alpha), [`host_rec_number`](#host_rec_number), [`host_rec_file`](#host_rec_file), [`host_init`](#host_init), [`host_run`](#host_run), [`host_quit`](#host_quit), [`host_set_fullscreen`](#host_set_fullscreen), [`host_present_mode`](#host_present_mode), [`host_set_vsync`](#host_set_vsync), [`host_set_display`](#host_set_display), [`host_shutdown`](#host_shutdown)
 - [Macros](#macros): `HOST_FRAME_MAX_SECONDS`
 
 ## About
@@ -40,7 +40,7 @@ RECORDING. HostDesc.rec_path saves a RUN of frames, each through the same captur
 
 WHAT A SAVED FRAME SHOWS. The scene, and the interface layers named in HostDesc.capture_layers (render/layer.h): none by default, so a snapshot or a recording shows the world alone while the window shows the working interface. A host with a show HUD passes RENDER_LAYERS_SHOW.
 
-KNOWN LIMITS (on purpose: the frame pacing of core/pacing.h reads a game's tuning, so it is per-game): vsync on, no frame-rate cap, no smoothing of the frame's length to whole ticks. A hidden or minimised window draws nothing and sleeps a tick a frame instead. The logical size is the renderer's, 1920 x 1080 (core/config.h): HostDesc chooses the window's size, not the picture's.
+KNOWN LIMITS (on purpose: the frame pacing of core/pacing.h reads a game's tuning, so it is per-game): vsync on unless the host asks otherwise (host_set_vsync; a host's saved settings: core/host_settings.h), no frame-rate cap, no smoothing of the frame's length to whole ticks. A hidden or minimised window draws nothing and sleeps a tick a frame instead. The logical size is the renderer's, 1920 x 1080 (core/config.h): HostDesc chooses the window's size, not the picture's.
 
 Ownership: the Host is the caller's (a static: the Renderer in it is big). It OWNS the window and the device (made by host_init, destroyed by host_shutdown) and the Renderer, embedded. The callbacks' 'ctx' is the caller's, BORROWED for the length of host_run and host_shutdown.
 
@@ -93,18 +93,26 @@ typedef enum HostOpenResult {
 
 ### `host_pick_display`
 
-The monitor to open on: 0 (the desktop decides), or the one the environment variable PERDIA_DISPLAY names, by number (1 = the first SDL lists) or by part of its name. Logs every monitor. Needs SDL's video.
+The monitor to open on. The environment variable PERDIA_DISPLAY wins (a test run kept off the screen being worked on): the monitor it names, by number (1 = the first SDL lists) or by part of its name. Otherwise monitor 'number' (1 = the first; HostDesc.display, a saved setting), and 0 when 'number' is 0 or names no monitor: the desktop decides. Logs every monitor. Needs SDL's video.
 
 ```c
-SDL_DisplayID host_pick_display(void);
+SDL_DisplayID host_pick_display(int number);
+```
+
+### `host_display_id`
+
+Monitor 'number' (1 = the first SDL lists), or 0 when 'number' is 0 or below, or there is no such monitor (or no video). Logs nothing.
+
+```c
+SDL_DisplayID host_display_id(int number);
 ```
 
 ### `host_open_window_and_gpu`
 
-Opens a resizable, high-density window of 'width' x 'height' on the monitor host_pick_display chooses, a GPU device (SPIR-V or MSL shaders; the debug layer on in a Debug build) and joins them. 'focusable' false: the window never takes the keyboard (an unattended run). Each failure is logged with SDL's reason, which SDL_GetError still holds on return.
+Opens a resizable, high-density window of 'width' x 'height' on the monitor host_pick_display(display) chooses (0: the desktop's choice), a GPU device (SPIR-V or MSL shaders; the debug layer on in a Debug build) and joins them. 'focusable' false: the window never takes the keyboard (an unattended run). Each failure is logged with SDL's reason, which SDL_GetError still holds on return.
 
 ```c
-HostOpenResult host_open_window_and_gpu(const char *title, int width, int height, bool focusable, HostWindow *out);
+HostOpenResult host_open_window_and_gpu(const char *title, int width, int height, bool focusable, int display, HostWindow *out);
 ```
 
 **Raw input**
@@ -213,6 +221,7 @@ typedef struct HostDesc {
     int         window_width;    /* the window, in window units; 0: half the logical size (960 x 540) */
     int         window_height;
     bool        fullscreen;      /* start fullscreen */
+    int         display;         /* the monitor to open on: 0 the desktop's choice, N the Nth SDL lists (1 = the first); PERDIA_DISPLAY wins over it (host_pick_display) */
     int         tick_rate;       /* updates a second; 0: 60 */
     int         frames;          /* 0: run until host_quit or the window closes; N: draw N frames and quit */
     const char *snap_path;       /* BORROWED (must outlive the Host): a .bmp to save one frame into; NULL: none */
@@ -255,6 +264,7 @@ typedef struct Host {
     HostInput      input;       /* this tick's input */
     bool           running;     /* host_run goes on while true */
     bool           fullscreen;  /* the window's state as last set */
+    SDL_GPUPresentMode present; /* the swapchain's present mode as last set: VSYNC from the start (host_set_vsync) */
     double         tick_seconds;
     Uint64         ticks;       /* updates run so far */
     Uint64         frames;      /* frames drawn so far */
@@ -307,6 +317,43 @@ Fullscreen on or off (a no-op without a window).
 
 ```c
 void host_set_fullscreen(Host *h, bool on);
+```
+
+### `HostVsync`
+
+How frames are handed to the display (HostSettings.vsync, core/host_settings.h).
+
+```c
+typedef enum HostVsync {
+    HOST_VSYNC_ON,        /* wait for the display's refresh: no tearing, no frame wasted (the default) */
+    HOST_VSYNC_OFF,       /* do not wait: IMMEDIATE (may tear), else MAILBOX, else VSYNC */
+    HOST_VSYNC_MAILBOX,   /* draw as fast as it goes, show the newest finished frame: no tearing; else VSYNC */
+    HOST_VSYNC_COUNT
+} HostVsync;
+```
+
+### `host_present_mode`
+
+The present mode for 'vsync' (a HostVsync; out of range: ON) on a window that supports MAILBOX ('mailbox_ok') and IMMEDIATE ('immediate_ok'); VSYNC is always supported. Pure.
+
+```c
+SDL_GPUPresentMode host_present_mode(int vsync, bool mailbox_ok, bool immediate_ok);
+```
+
+### `host_set_vsync`
+
+Sets the swapchain's present mode for 'vsync' (host_present_mode, asked of the window), into h->present. Call it outside the draw (from the update, or before host_run): the swapchain must not be holding a frame. A no-op without a window or a device; a mode the swapchain refuses is logged and VSYNC stays.
+
+```c
+void host_set_vsync(Host *h, int vsync);
+```
+
+### `host_set_display`
+
+Moves the window to monitor 'number' (host_display_id; 0: stays where it is, and the desktop decides from then on): centred on it, or fullscreen on it when the window is fullscreen (it leaves fullscreen, moves and goes back). Into h->display. A no-op without a window, for a monitor that is not there, or for the one it is already on. On purpose: some desktops (Wayland's) do not let a program place its window; there only the fullscreen window follows.
+
+```c
+void host_set_display(Host *h, int number);
 ```
 
 ### `host_shutdown`

@@ -6,8 +6,8 @@
 
 - [About](#about) · [Example](#example)
 - Types: [`Depth3Vertex`](#depth3vertex), [`Depth3Pattern`](#depth3pattern), [`Depth3Sky`](#depth3sky), [`Depth3Light`](#depth3light), [`Depth3BlackHole`](#depth3blackhole), [`Depth3Wormhole`](#depth3wormhole), [`Depth3Scene`](#depth3scene), [`Depth3Look`](#depth3look), [`Depth3`](#depth3)
-- Constants: [`DEPTH3_MAX_DETAILS`](#depth3_max_details-depth3_detail_size-depth3_code_detail-), [`DEPTH3_DETAIL_SIZE`](#depth3_max_details-depth3_detail_size-depth3_code_detail-), [`DEPTH3_CODE_DETAIL`](#depth3_max_details-depth3_detail_size-depth3_code_detail-), [`DEPTH3_CODE_STRENGTH`](#depth3_max_details-depth3_detail_size-depth3_code_detail-), [`DEPTH3_STRENGTH_STEPS`](#depth3_max_details-depth3_detail_size-depth3_code_detail-), [`DEPTH3_CODE_SHINE`](#depth3_max_details-depth3_detail_size-depth3_code_detail-), [`DEPTH3_SHINE_STEPS`](#depth3_max_details-depth3_detail_size-depth3_code_detail-), [`DEPTH3_MAX_VERTICES`](#depth3_max_vertices), [`DEPTH3_MAX_LIGHTS`](#depth3_max_lights), [`DEPTH3_SHADOW_CASCADES`](#depth3_shadow_cascades)
-- Functions: [`depth3_init`](#depth3_init), [`depth3_shutdown`](#depth3_shutdown), [`depth3_scene_default`](#depth3_scene_default), [`depth3_look_at`](#depth3_look_at), [`depth3_black_hole_default`](#depth3_black_hole_default), [`depth3_wormhole_default`](#depth3_wormhole_default), [`depth3_look_default`](#depth3_look_default), [`depth3_set_look`](#depth3_set_look), [`depth3_begin`](#depth3_begin), [`depth3_triangle`](#depth3_triangle), [`depth3_vertices`](#depth3_vertices), [`depth3_polygon`](#depth3_polygon), [`depth3_set_see_through`](#depth3_set_see_through), [`depth3_set_detail`](#depth3_set_detail), [`depth3_load_details`](#depth3_load_details), [`depth3_end_casters`](#depth3_end_casters), [`depth3_end`](#depth3_end), [`depth3_view_projection`](#depth3_view_projection), [`depth3_shadow_matrix`](#depth3_shadow_matrix), [`depth3_project`](#depth3_project), [`depth3_material_code`](#depth3_material_code), [`depth3_material_shine`](#depth3_material_shine), [`depth3_set_shine`](#depth3_set_shine), [`depth3_begin_collect`](#depth3_begin_collect)
+- Constants: [`DEPTH3_MAX_DETAILS`](#depth3_max_details-depth3_detail_size-depth3_code_detail-), [`DEPTH3_DETAIL_SIZE`](#depth3_max_details-depth3_detail_size-depth3_code_detail-), [`DEPTH3_CODE_DETAIL`](#depth3_max_details-depth3_detail_size-depth3_code_detail-), [`DEPTH3_CODE_STRENGTH`](#depth3_max_details-depth3_detail_size-depth3_code_detail-), [`DEPTH3_STRENGTH_STEPS`](#depth3_max_details-depth3_detail_size-depth3_code_detail-), [`DEPTH3_CODE_SHINE`](#depth3_max_details-depth3_detail_size-depth3_code_detail-), [`DEPTH3_SHINE_STEPS`](#depth3_max_details-depth3_detail_size-depth3_code_detail-), [`DEPTH3_CODE_NIGHT`](#depth3_max_details-depth3_detail_size-depth3_code_detail-), [`DEPTH3_MAX_VERTICES`](#depth3_max_vertices), [`DEPTH3_MAX_LIGHTS`](#depth3_max_lights), [`DEPTH3_SHADOW_CASCADES`](#depth3_shadow_cascades)
+- Functions: [`depth3_init`](#depth3_init), [`depth3_shutdown`](#depth3_shutdown), [`depth3_scene_default`](#depth3_scene_default), [`depth3_scene_quality`](#depth3_scene_quality), [`depth3_look_at`](#depth3_look_at), [`depth3_black_hole_default`](#depth3_black_hole_default), [`depth3_wormhole_default`](#depth3_wormhole_default), [`depth3_look_default`](#depth3_look_default), [`depth3_set_look`](#depth3_set_look), [`depth3_begin`](#depth3_begin), [`depth3_triangle`](#depth3_triangle), [`depth3_vertices`](#depth3_vertices), [`depth3_polygon`](#depth3_polygon), [`depth3_set_see_through`](#depth3_set_see_through), [`depth3_set_detail`](#depth3_set_detail), [`depth3_load_details`](#depth3_load_details), [`depth3_end_casters`](#depth3_end_casters), [`depth3_end`](#depth3_end), [`depth3_view_projection`](#depth3_view_projection), [`depth3_shadow_matrix`](#depth3_shadow_matrix), [`depth3_project`](#depth3_project), [`depth3_material_code`](#depth3_material_code), [`depth3_material_shine`](#depth3_material_shine), [`depth3_set_shine`](#depth3_set_shine), [`depth3_begin_collect`](#depth3_begin_collect)
 - [Macros](#macros): `DEPTH3_VEIL`, `DEPTH3_STRENGTH_MAX`
 
 ## About
@@ -29,8 +29,10 @@ HOW. Between renderer_begin_frame and renderer_end_frame (that is, in a game's w
    whole textured SURFACES where a face names one (depth3d_surface.h:
    colour, relief, shine and glow from pictures);
 4. only in a frame with BLENDED quads (depth3d_blend.h: smoke, fire,
-   beams, glass): a second render pass on the same targets, the quads
-   sorted far to near, depth-tested and blended over the picture;
+   beams, glass) or VOLUMES (depth3d_volume.h: glowing clouds in a box,
+   ray-marched through a 3D texture): a second render pass on the same
+   targets, the quads and volumes sorted far to near, tested against
+   the opaque depth and blended over the picture;
 ```
 
 then it hands that colour texture to the 2D batch as ONE picture covering the screen (renderer_sprite). So the engine's bloom and tone mapping still apply to the 3D scene, and everything drawn after (the HUD) lies on top.
@@ -117,6 +119,7 @@ enum {
     DEPTH3_STRENGTH_STEPS = 63,      /* strength 0..DEPTH3_STRENGTH_MAX in this many steps */
     DEPTH3_CODE_SHINE = 16384,       /* + 16384 * (shine step + 8 * gloss step): depth3_material_shine */
     DEPTH3_SHINE_STEPS = 7,          /* shine and gloss 0..1 in this many steps each */
+    DEPTH3_CODE_NIGHT = 2097152,     /* + 2^21: the glow shows only where the sun is down (depth3_material_night, render3d/depth3d_air.h); above every shine and surface number */
 };
 ```
 
@@ -248,6 +251,10 @@ typedef struct Depth3Scene {
     int   light_count;
     /* LIGHTS FADE with their distance from the eye: gone at this many metres, fading over the last fifth (0: they never fade; a Depth3Lamp may have its own). It also sets how deep the light clusters reach (depth3d_lights.h). */
     float light_fade_distance;
+    /* A PLANET'S AIR seen from anywhere, the ground to orbit (render3d/depth3d_air.h): a shell of scattering air round a planet, taking over from the sky and fog above as the eye climbs. radius 0 (depth3_scene_default's): none, the sky and fog as above. */
+    Depth3Air air;
+    /* CLOSE-UP DETAIL ON NATURAL GROUND (render3d/depth3d_ground.h): faces whose vertices name a kind of ground (a planet's, planet_surface3d.h) get grass, fields, sand, rock and snow drawn per pixel. depth3_scene_default's: depth3_ground_default; strength 0: none. */
+    Depth3Ground ground;
 } Depth3Scene;
 ```
 
@@ -342,6 +349,8 @@ typedef struct Depth3 {
     bool                     sky_cube_baking;   /* drawing into it now: the stand-in is bound in its place */
     /* The game's look (depth3_set_look): the engine's until it gives one. */
     Depth3Look               look;
+    /* Where natural ground's frame is (depth3_ground_place, render3d/depth3d_ground.h) and this frame's block of the ground's detail: kept until placed again. */
+    Depth3GroundState        ground;
     /* OWNED objects for RETAINED MESHES (render3d/depth3d_mesh.h), made by the first depth3_mesh_init on this pass (NULL until then, so a game with no meshes pays nothing): their pipelines (the shadow one made with the shadow map), the GPU buffer of this frame's instances and its transfer buffer, and the CPU list depth3_mesh_draw appends to (DEPTH3_MAX_INSTANCES entries, allocated once; its type is private to depth3d_mesh.c, hence only a pointer to a declared struct here). */
     SDL_GPUGraphicsPipeline   *mesh_pipeline;
     SDL_GPUGraphicsPipeline   *mesh_shadow_pipeline;
@@ -369,9 +378,16 @@ typedef struct Depth3 {
     /* OWNED objects for WATER (render3d/depth3d_water.h), made by depth3_water_init (NULL until then): its pipeline, ring grid and the frame's queue (DEPTH3_MAX_WATERS), in a struct private to depth3d_water_gpu.c. */
     struct Depth3WaterPass    *water;
     int                        water_count;         /* water draws this frame */
+    /* OWNED: a planet's SEA (render3d/depth3d_sea.h), made by depth3_sea_init (NULL until then): the frame's copy of its numbers, in a struct private to depth3d_sea.c. */
+    struct Depth3SeaPass      *sea;
+    int                        sea_count;           /* sea draws this frame (0 or 1) */
+    Uint32                     sea_refused;         /* near sea meshes refused as out of bounds since depth3_init (logged once) */
     /* OWNED objects for TEXTURED MODELS (render3d/depth3d_model.h), made by the first depth3_model_init or depth3_material_init on this pass (NULL until then): their pipelines, sampler and the frame's list (DEPTH3_MAX_MODEL_DRAWS), in a struct private to depth3d_model.c. */
     struct Depth3ModelPass    *model;
     Uint32                     model_count;         /* model copies this frame */
+    /* OWNED objects for SKINNED COPIES (render3d/skin3d.h), made by the first skinned mesh or pose put on this pass (NULL until then), in a struct private to render3d/skin3d_internal.h. */
+    struct Skin3Pass          *skin;
+    Uint32                     skin_count;          /* skinned copies this frame */
     /* OWNED textured SURFACES (render3d/depth3d_surface.h), made by depth3_init: two array textures (1 x 1 until depth3_load_surfaces) and each surface's look, in a struct private to depth3d_surface.c. */
     struct Depth3SurfaceSet   *surface_set;
     /* OWNED objects for the BLENDED sub-pass (render3d/depth3d_blend.h: smoke, fire, beams, glass), made by the first blended quad (NULL until then): the frame's list of quads and its GPU objects, in a struct private to depth3d_blend.c and depth3d_blend_gpu.c. Then this frame's count, how many were refused (the list was full: should stay 0), and the state depth3_begin resets (depth3_set_blend, depth3_blend_set_soft, depth3_blend_set_lamps). */
@@ -381,6 +397,10 @@ typedef struct Depth3 {
     int                        blend_mode;
     float                      blend_soft;
     bool                       blend_lamps;
+    /* OWNED objects for VOLUMES (render3d/depth3d_volume.h), made by the first volume (NULL until then): the frame's list and the pipeline, in a struct private to depth3d_volume.c and depth3d_volume_gpu.c. Then this frame's count and how many were refused (should stay 0). */
+    struct Depth3VolumePass   *volume;
+    Uint32                     volume_count;
+    Uint32                     volume_dropped;
     /* This frame's vertices: the mapped transfer buffer, or the caller's array (collecting). */
     Depth3Vertex *vertices;
     Uint32        count, capacity;
@@ -426,7 +446,7 @@ void depth3_shutdown(Depth3 *d);
 
 ### `depth3_scene_default`
 
-Fills '\*scene' (out: every byte written) with the scene a game starts from: the halls example's late afternoon (its game/world_draw.c and data/tuning.cfg). The eye at the origin looking north, level (the view is basis3_identity(): a zeroed basis would look nowhere), 96 degrees across, nothing nearer than 0.05, time 0; a warm sun (1.25, 1.08, 0.88) from (0.45, 0.72, 0.40), a little ambient (0.10, 0.11, 0.13) and sky light (0.10, 0.13, 0.18); the planet's sky (DEPTH3_SKY_ATMOSPHERE): a blue zenith (0.20, 0.36, 0.68) over a grey-blue haze (0.46, 0.52, 0.62) 0.012 dense a metre, thinning 0.04 a metre up, 0.7 of it taking the sun's colour; a ringed planet low in the north-west; clouds over 0.4 of the sky drifting at 6 m/s; shadows from a 2048 map, sharp to 30 m and soft to 90, 150 m deep, biases 0.03 and 1.5, strength 0.85; detail pictures at strength 1 with a bump of 0.4, each over 2 m; specular anti-aliasing on; no point lights. A filled pointer rather than a returned value, as depth3_look_default: the struct is large (its lights array). Each frame:
+Fills '\*scene' (out: every byte written) with the scene a game starts from: the halls example's late afternoon (its game/world_draw.c and data/tuning.cfg). The eye at the origin looking north, level (the view is basis3_identity(): a zeroed basis would look nowhere), 96 degrees across, nothing nearer than 0.05, time 0; a warm sun (1.25, 1.08, 0.88) from (0.45, 0.72, 0.40), a little ambient (0.10, 0.11, 0.13) and sky light (0.10, 0.13, 0.18); the planet's sky (DEPTH3_SKY_ATMOSPHERE): a blue zenith (0.20, 0.36, 0.68) over a grey-blue haze (0.46, 0.52, 0.62) 0.012 dense a metre, thinning 0.04 a metre up, 0.7 of it taking the sun's colour; a ringed planet low in the north-west; clouds over 0.4 of the sky drifting at 6 m/s; shadows from a 2048 map, sharp to 30 m and soft to 90, 150 m deep, biases 0.03 and 1.5, strength 0.85; detail pictures at strength 1 with a bump of 0.4, each over 2 m; specular anti-aliasing on; no point lights; natural ground's detail as depth3_ground_default (render3d/depth3d_ground.h). A filled pointer rather than a returned value, as depth3_look_default: the struct is large (its lights array). Each frame:
 
 ```text
 Depth3Scene scene;
@@ -438,6 +458,28 @@ scene.time = time;
 
 ```c
 void depth3_scene_default(Depth3Scene *scene);
+```
+
+### `depth3_scene_quality`
+
+A QUALITY PRESET (a HostQuality of core/host_settings.h: 0 LOW, 1 MEDIUM, 2 HIGH, 3 ULTRA; out of range counts as HIGH) laid over a scene the caller has filled, just before depth3_end. HIGH changes nothing: the engine's look, and the caller's own numbers. The others only LIMIT or RAISE, so calling it twice is calling it once:
+
+```text
+shadow map (shadow_map_size, when shadows are on): LOW at most 1024
+  texels a side (a quarter of HIGH's GPU memory and fill), MEDIUM at
+  most 1536, ULTRA at least 4096 (sharper edges, four times HIGH's);
+the far shadow map's reach (shadow_far_range): LOW at most twice the
+  near one's (less drawn into it; farther away, no shadow);
+the sky's cube map for reflections (sky_cube, when on): LOW at most
+  64 a side, MEDIUM at most 128, ULTRA at least 512;
+natural ground's close-up detail (ground.reach): LOW at most 1.5 km,
+  MEDIUM at most 2.5 km (fewer pixels run its shader).
+```
+
+Pure: only the scene's numbers change; the pass makes its maps again at the new sizes when it next draws.
+
+```c
+void depth3_scene_quality(Depth3Scene *scene, int quality);
 ```
 
 ### `depth3_look_at`

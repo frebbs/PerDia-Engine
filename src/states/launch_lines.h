@@ -4,7 +4,7 @@
  * The launch screen (states/launch.c) shows the chosen craft: its picture,
  * its name, its line about it, and under that LINES of numbers. Which lines
  * is the game's choice. A game that names no hook gets the engine's one line,
- * the shooter's numbers it grew out of:
+ * the numbers of the shooters it grew out of:
  *     SPEED 100%   SHOT SPEED 100%   SHOTS 1
  * from ShipDef's speed, shot_speed and extra_shots (game/ship.h) and the
  * tuned tune.player_shots. A game without shots, or with other numbers to

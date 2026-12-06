@@ -1,0 +1,42 @@
+// =============================================================================
+// labs/shaders/lab_cloud_fill.comp: fills a 3D texture with a glowing cloud
+// (the COMPUTE lab, labs/game/lab_compute.c)
+//
+// One thread a texel of the VOLUME (a read-write storage 3D texture: set 1),
+// in groups of 4 x 4 x 4. Each texel adds up a soft ball round every point
+// of the buffer lab_cloud_points.comp wrote (a read-only storage buffer:
+// set 0) and stores the colour times the density in rgb, the density in a.
+// =============================================================================
+#version 450
+layout(local_size_x = 4, local_size_y = 4, local_size_z = 4) in;
+
+layout(std430, set = 0, binding = 0) readonly buffer Points {
+    vec4 points[];   // [2i]: x, y, z, size; [2i + 1]: r, g, b, brightness
+};
+layout(set = 1, binding = 0, rgba16f) uniform writeonly image3D volume;
+layout(set = 2, binding = 0) uniform Params {
+    vec4 clock;   // x: seconds, y: how many points
+};
+
+void main()
+{
+    ivec3 size = imageSize(volume);
+    ivec3 at = ivec3(gl_GlobalInvocationID);
+    if (any(greaterThanEqual(at, size))) return;
+    vec3 p = (vec3(at) + 0.5) / vec3(size) * 2.0 - 1.0;   // the texel's middle, from -1 to 1
+    vec3 rgb = vec3(0.0);
+    float density = 0.0;
+    for (int i = 0; i < int(clock.y); i++) {
+        vec4 place = points[2 * i];
+        vec4 colour = points[2 * i + 1];
+        float d2 = dot(p - place.xyz, p - place.xyz) / (place.w * place.w);
+        float w = exp(-d2) * colour.w;
+        rgb += colour.rgb * w;
+        density += w;
+    }
+    // A faint shell round the middle, rippling, so the volume is never empty.
+    float shell = exp(-pow((length(p) - 0.8) * 9.0, 2.0)) * (0.06 + 0.04 * sin(p.y * 12.0 + clock.x * 2.0));
+    rgb += vec3(0.3, 0.5, 1.0) * shell;
+    density += shell;
+    imageStore(volume, at, vec4(rgb, density));
+}

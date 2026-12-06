@@ -130,6 +130,38 @@ vec3 sky_colour(vec3 dir)
     return color;
 }
 
+// engine_lit3d.glsl's LAMP_MAX and lamp_list (a copy: change the two together).
+// HARD CAPS on the lights' lists (read from a buffer, so never trusted to
+// bound a loop): a list is at most LAMP_MAX long and never runs past the
+// end of the buffer, a light's number is below LAMP_MAX, and the box is
+// worked out in floats clamped before they become integers (a NaN or an
+// infinity turned into an int is undefined: it could pick a box anywhere).
+// A wrong list then shades wrongly for a frame; it can never keep the GPU
+// looping or reading outside its buffers (a lost device).
+const uint LAMP_MAX = 1024u;   // DEPTH3_MAX_SHADED_LIGHTS (render3d/depth3d_lights.h)
+
+// This pixel's box of the view (its tile on the screen, its slice of
+// distance: the same arithmetic as depth3_light_slice): where its list of
+// lights starts in 'cluster' ('first') and how many it holds, capped.
+uint lamp_list(out uint first)
+{
+    first = 0u;
+    float ahead = light_depth.x / max(gl_FragCoord.z, 1e-9);   // reversed depth: depth = near / distance
+    float s = ahead < light_depth.y ? 0.0 : 1.0 + floor(log(ahead / light_depth.y) * light_grid.z);
+    if (!(s >= 0.0)) s = 0.0;   // also a NaN
+    int slice = int(min(s, float(CLUSTER_SLICES - 1)));
+    vec2 t = gl_FragCoord.xy / max(light_grid.xy, vec2(1.0));
+    t = clamp(t, vec2(0.0), vec2(float(CLUSTER_X - 1), float(CLUSTER_Y - 1)));
+    if (!(t.x >= 0.0) || !(t.y >= 0.0)) t = vec2(0.0);
+    ivec2 tile = ivec2(t);
+    uint box = uint((slice * CLUSTER_Y + tile.y) * CLUSTER_X + tile.x);
+    uint total = uint(cluster.length());
+    if (box * 2u + 1u >= total) return 0u;
+    first = cluster[box * 2u];
+    if (first >= total) return 0u;
+    return min(min(cluster[box * 2u + 1u], LAMP_MAX), total - first);
+}
+
 // The point and spot lights reaching this pixel (engine_depth3d.frag's
 // lamps_light: the same boxes, the same fall-off): the light they shed on
 // the water's body into 'diffuse', their glints along the reflected ray
@@ -140,13 +172,10 @@ void lamps_light(vec3 n, vec3 r, out vec3 diffuse, out vec3 spec)
     diffuse = vec3(0.0);
     spec = vec3(0.0);
     if (light_grid.w < 0.5) return;   // no lights this frame: nothing to read
-    float ahead = light_depth.x / max(gl_FragCoord.z, 1e-9);   // reversed depth: depth = near / distance
-    int slice = ahead < light_depth.y ? 0 : min(1 + int(log(ahead / light_depth.y) * light_grid.z), CLUSTER_SLICES - 1);
-    ivec2 tile = min(ivec2(gl_FragCoord.xy / light_grid.xy), ivec2(CLUSTER_X - 1, CLUSTER_Y - 1));
-    uint box = uint((slice * CLUSTER_Y + tile.y) * CLUSTER_X + tile.x);
-    uint first = cluster[box * 2u], count = cluster[box * 2u + 1u];
+    uint first;
+    uint count = lamp_list(first);   // capped: see LAMP_MAX
     for (uint k = 0u; k < count; k++) {
-        uint i = cluster[first + k] * 3u;
+        uint i = min(cluster[first + k], LAMP_MAX - 1u) * 3u;
         vec4 place = lamp[i], color = lamp[i + 1u], cone = lamp[i + 2u];
         vec3 d = place.xyz - v_world;
         float len = length(d);
@@ -157,6 +186,24 @@ void lamps_light(vec3 n, vec3 r, out vec3 diffuse, out vec3 spec)
         float wide = clamp(1.0 - len / (place.w * 1.5), 0.0, 1.0);
         spec += color.rgb * (pow(max(dot(r, to_light), 0.0), 60.0) * wide * spot);
     }
+}
+
+// SURFACE ONLY (Depth3Water.surface_only: a planet's sea, render3d/depth3d_sea.h):
+// what lies under the water is the lit pass's, already shaded as seen through
+// it (the seabed, the water's own colour by its depth), so the water adds its
+// surface alone. Blended as out = colour x alpha + under x (1 - alpha), so
+// alpha is the Fresnel share (more foam: more of it) and the colour is the
+// reflection, the glitter and the foam divided by it. It fades out between
+// air.z and air.w metres from the eye, where the lit pass's sea takes over
+// with the same waves; the fog tints its colour, not its share (what is under
+// it is fogged by the lit pass already).
+vec4 surface_only(float fresnel, vec3 sky, vec3 spec, vec3 foam_lit, float foam_amount, float dist, vec3 v)
+{
+    float share = mix(fresnel, 1.0, foam_amount);
+    vec3 own = mix(sky * fresnel + spec, foam_lit, foam_amount) / max(share, 1e-3);
+    float keep = air.w > 0.0 ? 1.0 - smoothstep(air.z, air.w, dist) : 1.0;
+    float clear = fog_clear(dist, eye.y, v_world.y);
+    return vec4(mix(fog_tint(-v), own, clear), share * keep);
 }
 
 void main()
@@ -262,6 +309,11 @@ void main()
     if (shore.x > 0.5) {
         alpha = 1.0 - exp(-max(depth, 0.0) / max(deep.a * 0.5, 0.01));
         alpha = max(max(alpha, fresnel), foam_amount);
+    }
+
+    if (zenith.a > 0.5) {
+        out_color = surface_only(fresnel, sky_colour(r), spec, foam_lit, foam_amount, dist, v);
+        return;
     }
 
     // Fog, as everything else: far water fades into the fog's colour.

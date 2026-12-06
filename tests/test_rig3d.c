@@ -339,8 +339,8 @@ static void test_blend(void)
             /* The poses are at most ~75 apart (TOP's 60 up against the boom's
              * end) and half a turn; a smoothstep moves at most 1.5 / ticks of
              * the way in a tick, and the look's own motion adds a little. */
-            CHECK(dvec3_distance(now_off, off) < 75.0 * 1.5 / BLEND_TICKS + 0.3);
-            CHECK(turn_between(&now, &basis) < SDL_PI_F * 1.5f / BLEND_TICKS + 0.03f);
+            CHECK(dvec3_distance(now_off, off) < 75.0 * 1.5 / (double)BLEND_TICKS + 0.3);
+            CHECK(turn_between(&now, &basis) < SDL_PI_F * 1.5f / (float)BLEND_TICKS + 0.03f);
             CHECK(orthonormal(&now));
             off = now_off;
             basis = now;

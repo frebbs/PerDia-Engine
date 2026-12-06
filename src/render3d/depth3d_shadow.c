@@ -36,6 +36,7 @@
 #include "render3d/depth3d_shadow.h"
 #include "render/gpu_ledger.h"   /* gpu_create_... / gpu_release_...: every GPU object counted */
 #include "render3d/depth3d_internal.h"   /* the pipeline makers; the meshes' shadow draws */
+#include "render3d/skin3d_internal.h"    /* the skinned copies' shadow hooks */
 
 #include <stddef.h>          /* offsetof */
 
@@ -97,6 +98,7 @@ void depth3_shadow_release(Depth3 *d)
     if (d->mesh_shadow_pipeline != NULL) gpu_release_pipeline(d->gpu, d->mesh_shadow_pipeline);
     if (d->terrain_shadow_pipeline != NULL) gpu_release_pipeline(d->gpu, d->terrain_shadow_pipeline);
     depth3_model_shadow_release(d);   /* the models' own (depth3d_model.c) */
+    skin3_pass_shadow_release(d);     /* the skinned copies' own (skin3d_gpu.c) */
     if (d->shadow_map != NULL) gpu_release_texture(d->gpu, d->shadow_map);
     if (d->shadow_sampler != NULL) gpu_release_sampler(d->gpu, d->shadow_sampler);
     d->shadow_pipeline = NULL;
@@ -188,6 +190,7 @@ static bool ensure_shadow(Depth3 *d, Uint32 size, float slope_bias)
         depth3_mesh_shadow_init(d, slope_bias);
         depth3_terrain_shadow_init(d, slope_bias);
         depth3_model_shadow_init(d, slope_bias);
+        skin3_pass_shadow_init(d, slope_bias);
         return true;
     }
     depth3_shadow_release(d);
@@ -227,6 +230,7 @@ static bool ensure_shadow(Depth3 *d, Uint32 size, float slope_bias)
     depth3_mesh_shadow_init(d, slope_bias);
     depth3_terrain_shadow_init(d, slope_bias);
     depth3_model_shadow_init(d, slope_bias);
+    skin3_pass_shadow_init(d, slope_bias);
     return true;
 }
 
@@ -252,7 +256,7 @@ bool depth3_shadow_pass(Depth3 *d, SDL_GPUCommandBuffer *cmd, const Depth3Scene 
         return false;
     }
     const Uint32 casters = (d->cull.skip & RENDERER_SKIP_STREAM) != 0 ? 0u : SDL_min(d->cast_end, d->count);
-    if (on && !skip && (casters > 0 || d->instance_count > 0 || d->terrain_count > 0 || d->model_count > 0)) {
+    if (on && !skip && (casters > 0 || d->instance_count > 0 || d->terrain_count > 0 || d->model_count > 0 || d->skin_count > 0)) {
         /* Each cascade into its half of the texture: the viewport maps the
          * map's -1..1 there, the scissor keeps every pixel inside it. */
         for (int c = 0; c < DEPTH3_SHADOW_CASCADES; c++) {
@@ -270,6 +274,7 @@ bool depth3_shadow_pass(Depth3 *d, SDL_GPUCommandBuffer *cmd, const Depth3Scene 
             }
             depth3_mesh_draw_shadow(d, pass, cmd, sun_matrices + 16 * c, c);   /* the casting instances (depth3d_mesh.c) */
             depth3_model_draw_shadow(d, pass, cmd, sun_matrices + 16 * c, c);   /* the casting model copies (depth3d_model.c) */
+            skin3_pass_draw_shadow(d, pass, cmd, sun_matrices + 16 * c, c);     /* the casting skinned copies (skin3d_gpu.c) */
             depth3_terrain_draw_shadow(d, pass, cmd, scene, sun_matrices + 16 * c, c);   /* the ground (depth3d_terrain_gpu.c) */
         }
     }

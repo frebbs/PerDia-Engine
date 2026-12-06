@@ -87,8 +87,16 @@ bool kv_write_file(const char *path, const char *text, size_t len);
  *     <PERDIA_SAVE_DIR>/<org>/<app>/, on every system. For a run that must not
  *     read or change the player's own files: tools/capture_media.py gives
  *     each recording a throwaway folder this way, and a test or a second
- *     profile can do the same (PERDIA_SAVE_DIR=/tmp/try ./perdia_sample). */
+ *     profile can do the same (PERDIA_SAVE_DIR=/tmp/try ./perdia_sample).
+ * Per game (systems/kvfile_pref.c reads game/game_info.h): not in the
+ * library a host links; a host calls kv_pref_path_in. */
 bool kv_pref_path(const char *file_name, char *out, size_t size);
+
+/* kv_pref_path with the folder's organisation 'org' and application 'app'
+ * named by the caller (both BORROWED, only read): the same folder rules,
+ * PERDIA_SAVE_DIR included, for a program that is not a game (a host:
+ * core/host_settings.h). Depends on no game. */
+bool kv_pref_path_in(const char *org, const char *app, const char *file_name, char *out, size_t size);
 
 /* M14: builds a file in a buffer, one printf-style piece at a time. Writes
  * at buffer + *used and moves *used on; false if it doesn't fit (the

@@ -87,13 +87,10 @@ vec3 lamps_around()
 {
     vec3 sum = vec3(0.0);
     if (light_grid.w < 0.5) return sum;
-    float ahead = light_depth.x / max(gl_FragCoord.z, 1e-9);
-    int slice = ahead < light_depth.y ? 0 : min(1 + int(log(ahead / light_depth.y) * light_grid.z), CLUSTER_SLICES - 1);
-    ivec2 tile = min(ivec2(gl_FragCoord.xy / light_grid.xy), ivec2(CLUSTER_X - 1, CLUSTER_Y - 1));
-    uint box = uint((slice * CLUSTER_Y + tile.y) * CLUSTER_X + tile.x);
-    uint first = cluster[box * 2u], count = cluster[box * 2u + 1u];
+    uint first;
+    uint count = lamp_list(first);   // engine_lit3d.glsl's, capped (LAMP_MAX)
     for (uint k = 0u; k < count; k++) {
-        uint i = cluster[first + k] * 3u;
+        uint i = min(cluster[first + k], LAMP_MAX - 1u) * 3u;
         vec4 place = lamp[i], color = lamp[i + 1u], cone = lamp[i + 2u];
         vec3 d = place.xyz - v_world;
         float len = length(d);
@@ -206,7 +203,7 @@ void main()
     }
     if (fade <= 0.0) discard;
 
-    float clear = fog_clear(dist, eye_time.y, v_world.y);
+    float clear = fog_clear(dist, fog_height(eye_time.xyz), fog_height(v_world));   // heights over a planet with air (engine_air3d.glsl)
     if (added) {
         // Its own light. The hottest part whitens and brightens (it blooms).
         vec3 light = v_color.rgb;

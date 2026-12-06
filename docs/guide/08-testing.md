@@ -105,7 +105,7 @@ the shadow maps (`render3d/depth3d_cull.h`, `renderer_report_cull`).
 not the game's: for measuring only.
 
 **Memory: the GPU ledger, churn and leaks** (`render/gpu_ledger.h`, `core/heapcount.h`). Every GPU object the engine
-makes (buffers, textures, transfer buffers, samplers, pipelines, shaders) goes through a wrapper (`gpu_create_buffer`,
+makes (buffers, textures, transfer buffers, samplers, pipelines, compute pipelines, shaders) goes through a wrapper (`gpu_create_buffer`,
 `gpu_release_buffer`...) that writes it in a ledger with a short tag (`depth3.mesh`, `terrain.height`, `postfx.target`).
 A game with a pass of its own makes its objects the same way, with tags of its own. Each scene's report ends with:
 ```

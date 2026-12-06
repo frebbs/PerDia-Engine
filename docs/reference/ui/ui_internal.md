@@ -49,7 +49,7 @@ typedef struct UiTouch {
 
 ### `ui_internal_scale`
 
-The scale everything is laid out at: style.large_scale with the large HUD, else 1.
+The scale everything is laid out at: the Ui's own (ui_set_scale) times style.large_scale with the large HUD.
 
 ```c
 float ui_internal_scale(const Ui *ui);

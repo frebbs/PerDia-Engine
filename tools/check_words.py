@@ -29,7 +29,9 @@ WORDS = re.compile(r"\b(WAVES?|CRAFT|SHIPS?|ENEM(Y|IES)|ROOMS?|HERO|CRAWLERS?|PO
 ALLOWED = {
     "src/core/words.h": "the default words, which a game replaces",
 }
-# The files outside src/states/ that print a screen's words.
+# The files outside src/states/ that print a screen's words. (Not src/ui/ui_settings.c: its
+# words are a table the caller hands it, UiSettingsWords, which a host may replace whole;
+# the English set it offers when handed none is an optional part, as ui_help's layout is.)
 SCREEN_FILES = ("src/ui/front_menu.c", "src/ui/slot_list.c", "src/ui/slot_list_draw.c", "src/ui/toast.c", "src/systems/stats.c", "src/core/pacing.c", "src/core/project.c",
                 "src/input/actions.c")
 SCREEN_WORD = re.compile(r"[A-Z]{2,}")

@@ -91,7 +91,7 @@ static int lab_planet3d_workers(const LabPlanet3d *s);
 
 /* The lab's planet's surface (a Planet3Surface; 'ctx' unused): noise3d
  * continents and ridges, a flat sea at height 0. */
-static void lab_planet3d_surface(const void *ctx, DVec3 dir, double detail, float *height, Color *albedo);
+static void lab_planet3d_surface(const void *ctx, DVec3 dir, double detail, Planet3Sample *out);
 
 /* The eye at 'angle' round its circle, from the planet's centre (metres):
  * its height above the ground there rises and falls twice a turn. */
@@ -167,7 +167,7 @@ static Color mix(Color a, Color b, float t)
     return (Color){ a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t, 1.0f };
 }
 
-static void lab_planet3d_surface(const void *ctx, DVec3 dir, double detail, float *height, Color *albedo)
+static void lab_planet3d_surface(const void *ctx, DVec3 dir, double detail, Planet3Sample *out)
 {
     (void)ctx;
     /* Octaves down to the size of the quads being built: the first is about
@@ -181,15 +181,15 @@ static void lab_planet3d_surface(const void *ctx, DVec3 dir, double detail, floa
     const double x = dir.x * FREQ, y = dir.y * FREQ, z = dir.z * FREQ;
     const double land = noise3d_fbm(SEED, x, y, z, SDL_min(octaves, 5), 2.0, 0.5) * 2.2 + 0.1;   /* > 0: land */
     if (land <= 0.0) {
-        *height = 0.0f;   /* the sea: flat */
-        *albedo = mix(SEA, SAND, (float)(1.0 + land * 12.0));   /* shallows lighter */
+        out->height = 0.0f;   /* the sea: flat */
+        out->albedo = mix(SEA, SAND, (float)(1.0 + land * 12.0));   /* shallows lighter */
         return;
     }
     const double ridges = noise3d_ridged(SEED + 1u, x * 2.0, y * 2.0, z * 2.0, octaves, 2.0, 0.5);
     const double h = land * 50.0 + ridges * 95.0 * SDL_min(land * 4.0, 1.0);   /* mountains inland */
-    *height = (float)SDL_clamp(h, 0.0, (double)RELIEF);
-    const float k = *height / RELIEF;
-    *albedo = k < 0.03f ? SAND : k < 0.35f ? mix(GRASS, ROCK, (k - 0.03f) / 0.32f) : mix(ROCK, SNOW, (k - 0.6f) / 0.15f);
+    out->height = (float)SDL_clamp(h, 0.0, (double)RELIEF);
+    const float k = out->height / RELIEF;
+    out->albedo = k < 0.03f ? SAND : k < 0.35f ? mix(GRASS, ROCK, (k - 0.03f) / 0.32f) : mix(ROCK, SNOW, (k - 0.6f) / 0.15f);
 }
 
 /* The eye's direction from the centre at 'angle': a circle tilted TILT
@@ -209,11 +209,10 @@ static double highness(double angle)
 static DVec3 lab_planet3d_eye(float angle)
 {
     const DVec3 dir = eye_dir((double)angle);
-    float ground = 0.0f;
-    Color unused;
-    lab_planet3d_surface(NULL, dir, 1.0, &ground, &unused);   /* follows the ground: never into a hill */
+    Planet3Sample ground = { 0 };
+    lab_planet3d_surface(NULL, dir, 1.0, &ground);   /* follows the ground: never into a hill */
     const double h = highness((double)angle);
-    return dvec3_scale(dir, RADIUS + (double)ground + LOW + (HIGH - LOW) * h * h);
+    return dvec3_scale(dir, RADIUS + (double)ground.height + LOW + (HIGH - LOW) * h * h);
 }
 
 /* ---- The draw side ------------------------------------------------------------ */
@@ -354,24 +353,22 @@ static void lab_planet3d_check(void)
     bool inside = true, same = true, land = false, sea = false;
     for (int i = 0; i < 300; i++) {
         const DVec3 dir = dvec3_normalise(dvec3(SDL_sin(i * 1.3), SDL_cos(i * 0.7), SDL_sin(i * 2.9 + 1.0)), dvec3(0, 1, 0));
-        float h = 0.0f, h2 = 0.0f;
-        Color c, c2;
-        lab_planet3d_surface(NULL, dir, i % 2 == 0 ? 1.0 : 300.0, &h, &c);
-        lab_planet3d_surface(NULL, dir, i % 2 == 0 ? 1.0 : 300.0, &h2, &c2);
-        inside = inside && h >= 0.0f && h <= 150.0f;
-        same = same && h == h2 && c.r == c2.r;
-        land = land || h > 20.0f;
-        sea = sea || h == 0.0f;
+        Planet3Sample a = { 0 }, b = { 0 };
+        lab_planet3d_surface(NULL, dir, i % 2 == 0 ? 1.0 : 300.0, &a);
+        lab_planet3d_surface(NULL, dir, i % 2 == 0 ? 1.0 : 300.0, &b);
+        inside = inside && a.height >= 0.0f && a.height <= 150.0f;
+        same = same && a.height == b.height && a.albedo.r == b.albedo.r;
+        land = land || a.height > 20.0f;
+        sea = sea || a.height == 0.0f;
     }
     CHECK(inside && same && land && sea);
     double lowest = 1e9, highest = 0.0;
     for (int i = 0; i < 64; i++) {
         const float angle = (float)i * 0.1f;
         const DVec3 eye = lab_planet3d_eye(angle);
-        float ground = 0.0f;
-        Color c;
-        lab_planet3d_surface(NULL, dvec3_normalise(eye, dvec3(0, 1, 0)), 1.0, &ground, &c);
-        const double above = dvec3_length(eye) - 2000.0 - (double)ground;
+        Planet3Sample ground = { 0 };
+        lab_planet3d_surface(NULL, dvec3_normalise(eye, dvec3(0, 1, 0)), 1.0, &ground);
+        const double above = dvec3_length(eye) - 2000.0 - (double)ground.height;
         lowest = SDL_min(lowest, above);
         highest = SDL_max(highest, above);
     }

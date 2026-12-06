@@ -38,7 +38,7 @@ vec3 own_point(ivec2 g)
 {
     vec2 p = vec2(g) * ring.z;
     vec3 d = water_displace(p);
-    vec2 e = p - eye.xz;
+    vec2 e = p - curve_top.xy;
     return vec3(p.x + d.x, eye.w + d.y - origin.z * dot(e, e), p.y + d.z);
 }
 
@@ -62,7 +62,7 @@ void main()
     }
     vec3 world = own_point(g);
     if (m > 0.0) world = world * (1.0 - m) + coarse_point(g) * m;
-    vec2 e = p - eye.xz;
+    vec2 e = p - curve_top.xy;
     v_world = world;
     v_rest = vec3(p.x, world.y + origin.z * dot(e, e), p.y);
     const vec3 up = vec3(0.0, 1.0, 0.0);

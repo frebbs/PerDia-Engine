@@ -42,7 +42,7 @@ static int box_of(const Depth3LightGrid *g, Vec3 p)
     if (z <= g->near) return -1;
     const float nx = x / (z * g->tan_x), ny = y / (z * g->tan_y);
     if (nx <= -1.0f || nx >= 1.0f || ny <= -1.0f || ny >= 1.0f) return -1;
-    const int col = (int)((nx + 1.0f) * 0.5f * DEPTH3_CLUSTER_X), row = (int)((1.0f - ny) * 0.5f * DEPTH3_CLUSTER_Y);
+    const int col = (int)((nx + 1.0f) * 0.5f * (float)DEPTH3_CLUSTER_X), row = (int)((1.0f - ny) * 0.5f * (float)DEPTH3_CLUSTER_Y);
     return (depth3_light_slice(g, z) * DEPTH3_CLUSTER_Y + row) * DEPTH3_CLUSTER_X + col;
 }
 

@@ -94,14 +94,17 @@ void planet3_index_remove(Planet3 *p, Uint64 k)
 
 /* ---- Building a patch --------------------------------------------------------------- */
 
-static Depth3Vertex vertex(Vec3 at, Vec3 n, Color c, float pattern)
+/* Sample 's' of the scratch as a vertex at 'at' (its glow its emissive). */
+static Depth3Vertex vertex(const Planet3Scratch *w, int s, Vec3 at, float pattern)
 {
     Depth3Vertex v;
-    SDL_memset(&v, 0, sizeof v);   /* no glow, solid */
+    SDL_memset(&v, 0, sizeof v);   /* solid */
     v.x = at.x; v.y = at.y; v.z = at.z;
-    v.nx = n.x; v.ny = n.y; v.nz = n.z;
-    v.r = c.r; v.g = c.g; v.b = c.b;
+    v.nx = w->normal[s].x; v.ny = w->normal[s].y; v.nz = w->normal[s].z;
+    v.r = w->color[s].r; v.g = w->color[s].g; v.b = w->color[s].b;
+    v.emissive = w->glow[s];
     v.pattern = pattern;
+    v.see_through = w->ground[s];   /* the kind of ground (depth3_ground_code): 0 or below, solid either way */
     return v;
 }
 
@@ -111,18 +114,19 @@ static Depth3Vertex vertex(Vec3 at, Vec3 n, Color c, float pattern)
 static void sample_patch(const Planet3Desc *desc, Planet3Scratch *w, int face, double u0, double v0, double side,
                          DVec3 centre)
 {
-    const double step = side / PLANET3_GRID;
+    const double step = side / (double)PLANET3_GRID;
     const double quad = desc->radius * (SDL_PI_D * 0.5) * step * 0.5;   /* metres a quad, roughly */
     for (int b = 0; b < SIDE; b++) {
         for (int a = 0; a < SIDE; a++) {
             const DVec3 dir = planet3_face_dir(face, u0 + step * (a - 1), v0 + step * (b - 1));
-            float h = 0.0f;
-            Color c = { 0.5f, 0.5f, 0.5f, 1.0f };
-            desc->surface(desc->ctx, dir, quad, &h, &c);
+            Planet3Sample got = { .height = 0.0f, .albedo = { 0.5f, 0.5f, 0.5f, 1.0f }, .glow = 0.0f, .ground = 0.0f };
+            desc->surface(desc->ctx, dir, quad, &got);
             const int s = b * SIDE + a;
-            w->pos[s] = dvec3_relative(dvec3_scale(dir, desc->radius + (double)h), centre);
+            w->pos[s] = dvec3_relative(dvec3_scale(dir, desc->radius + (double)got.height), centre);
             w->dir[s] = dvec3_to_vec3(dir);
-            w->color[s] = c;
+            w->color[s] = got.albedo;
+            w->glow[s] = SDL_max(got.glow, 0.0f);
+            w->ground[s] = SDL_min(got.ground, 0.0f);   /* a ground code is 0 or below: never a see-through */
         }
     }
     for (int b = 1; b < SIDE - 1; b++) {
@@ -177,14 +181,14 @@ void planet3_patch_numbers(Uint16 *out)
  * bulge under it). */
 static void add_skirt(const Planet3Desc *desc, const Planet3Scratch *w, double side, Depth3Vertex *out)
 {
-    const double quad = desc->radius * (SDL_PI_D * 0.5) * side * 0.5 / PLANET3_GRID;
+    const double quad = desc->radius * (SDL_PI_D * 0.5) * side * 0.5 / (double)PLANET3_GRID;
     const float depth = (float)(SDL_min(quad * 2.0, (double)desc->relief * 2.0) + quad * quad / desc->radius + 1.0);
     for (int e = 0; e < 4; e++) {
         for (int k2 = 0; k2 < POINTS; k2++) {
             const int g = edge_point(e, k2), a = g % POINTS, b = g / POINTS;
             const int s = (b + 1) * SIDE + (a + 1);
             const Vec3 foot = vec3_sub(w->pos[s], vec3_scale(w->dir[s], depth));
-            out[TOP + e * POINTS + k2] = vertex(foot, w->normal[s], w->color[s], desc->pattern);
+            out[TOP + e * POINTS + k2] = vertex(w, s, foot, desc->pattern);
         }
     }
 }
@@ -203,7 +207,7 @@ int planet3_build_patch(const Planet3Desc *desc, int face, int level, Uint32 i, 
     for (int b = 0; b < POINTS; b++) {
         for (int a = 0; a < POINTS; a++) {
             const int s = (b + 1) * SIDE + (a + 1);
-            out[b * POINTS + a] = vertex(scratch->pos[s], scratch->normal[s], scratch->color[s], desc->pattern);
+            out[b * POINTS + a] = vertex(scratch, s, scratch->pos[s], desc->pattern);
         }
     }
     if (!skirt) return PLANET3_GRID_VERTICES;

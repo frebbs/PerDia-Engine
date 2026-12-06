@@ -50,7 +50,7 @@ static bool open_window_and_gpu(App *app, const char *title)
      * from whatever the person at the computer is doing. */
     const bool focusable = !snap_requested() && !bench_in_window() && !startup_check_requested();
     HostWindow opened;
-    const HostOpenResult result = host_open_window_and_gpu(title, GAME_WIDTH / 2, GAME_HEIGHT / 2, focusable, &opened);
+    const HostOpenResult result = host_open_window_and_gpu(title, GAME_WIDTH / 2, GAME_HEIGHT / 2, focusable, 0, &opened);
     app->display = opened.display;
     app->window = opened.window;
     app->gpu = opened.gpu;

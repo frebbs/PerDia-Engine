@@ -66,7 +66,11 @@
  * THE CURVE: as the ground's (depth3_terrain_drop), the water drops by
  * distance^2 / (2 x curve_radius) from the eye when the radius is above 0;
  * give it the ground's radius so the shore stays put. The rules' height has
- * no curve (the world is flat to them).
+ * no curve (the world is flat to them). A planet's sea is a sphere about
+ * one fixed point of the world, its top, wherever the eye is: curve_fixed
+ * measures the distance from (curve_x, curve_z) instead of the eye, so an
+ * eye kilometres from the top still sees the water at the sea's level
+ * (render3d/depth3d_sea.h sets it).
  *
  * PRECISION: each wave's phase k c time is worked out on the CPU in double
  * and wrapped to one turn (and measured from a point near the eye), so the
@@ -144,16 +148,27 @@ typedef struct Depth3Water {
     float gloss;          /* how sharp the sun's glitter is (a specular power, 50 .. 2000) */
     float cell;           /* metres a cell of ring 0 (> 0) */
     float curve_radius;   /* metres: the water drops by distance^2 / (2 x this); 0: flat */
+    bool  curve_fixed;    /* the distance is from (curve_x, curve_z), where the water is at 'level'; false: from the eye */
+    float curve_x, curve_z;   /* world x, z of the curve's top (read with curve_fixed) */
     int   rings;          /* 1 .. DEPTH3_TERRAIN_MAX_RINGS */
     const Depth3Terrain *shore;   /* BORROWED, optional: the ground under the water (NULL: deep everywhere) */
     Depth3WaterRipple ripples[DEPTH3_WATER_MAX_RIPPLES];
     int   ripple_next;    /* where the next ripple goes (the oldest is replaced) */
+    /* SURFACE ONLY (a planet's sea, render3d/depth3d_sea.h): false (the
+     * default) draws the water whole, its body and its surface. True draws
+     * the surface alone (the sky's reflection, the sun's glitter, the crests'
+     * foam, as much of each as the Fresnel term says) over what is under it,
+     * which the lit pass shades as seen through water (the seabed, its
+     * depth's colour): the shore is then not read. */
+    bool  surface_only;
+    float fade_from;      /* metres from the eye: a surface-only water fades out from here ... */
+    float fade_to;        /* ... to here (0: no fade), for the lit pass's own sea shading to take over */
 } Depth3Water;
 
 /* Fills '*w' (out) with: level 0, a gentle sea (depth3_water_sea(w, 0.25,
  * 0)), a blue-green water, 4 m clarity, foam in the last 0.6 m over a
  * shore, gloss 600, 0.5 m cells, 10 rings (about 16 km to the outer
- * edge), flat, no shore, no ripples. */
+ * edge), flat, no shore, no ripples, drawn whole (not surface only, no fade). */
 void depth3_water_default(Depth3Water *w);
 
 /* Fills w->waves with eight natural waves for 'storm' (0 calm: lengths 0.3

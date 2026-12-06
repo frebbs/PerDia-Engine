@@ -276,7 +276,7 @@ static void draw_duct(Mech3Draw *m, float outer, float inner, float half, bool m
     enum { SIDES = 10 };
     const Paint in = mech3i_dark(m);
     for (int i = 0; i < SIDES; i++) {
-        const float a0 = 2.0f * SDL_PI_F * (float)i / SIDES, a1 = 2.0f * SDL_PI_F * (float)(i + 1) / SIDES, am = 0.5f * (a0 + a1);
+        const float a0 = 2.0f * SDL_PI_F * (float)i / (float)SIDES, a1 = 2.0f * SDL_PI_F * (float)(i + 1) / (float)SIDES, am = 0.5f * (a0 + a1);
         const Vec3 c0 = vec3(SDL_cosf(a0), 0, SDL_sinf(a0)), c1 = vec3(SDL_cosf(a1), 0, SDL_sinf(a1));
         const Vec3 inner_wall[4] = { frame3_point(m->part, vec3(c0.x * inner, -half, c0.z * inner)), frame3_point(m->part, vec3(c1.x * inner, -half, c1.z * inner)),
                                      frame3_point(m->part, vec3(c1.x * inner, half, c1.z * inner)),  frame3_point(m->part, vec3(c0.x * inner, half, c0.z * inner)) };
@@ -284,7 +284,7 @@ static void draw_duct(Mech3Draw *m, float outer, float inner, float half, bool m
     }
     const Paint wall = marked ? mech3i_accent(m) : mech3i_armour(m, 0.95f);   /* asked now: each paint sets the pass for its faces */
     for (int i = 0; i < SIDES; i++) {
-        const float a0 = 2.0f * SDL_PI_F * (float)i / SIDES, a1 = 2.0f * SDL_PI_F * (float)(i + 1) / SIDES, am = 0.5f * (a0 + a1);
+        const float a0 = 2.0f * SDL_PI_F * (float)i / (float)SIDES, a1 = 2.0f * SDL_PI_F * (float)(i + 1) / (float)SIDES, am = 0.5f * (a0 + a1);
         const Vec3 c0 = vec3(SDL_cosf(a0), 0, SDL_sinf(a0)), c1 = vec3(SDL_cosf(a1), 0, SDL_sinf(a1));
         const Vec3 p[4] = { frame3_point(m->part, vec3(c0.x * outer, -half, c0.z * outer)), frame3_point(m->part, vec3(c1.x * outer, -half, c1.z * outer)),
                             frame3_point(m->part, vec3(c1.x * outer, half, c1.z * outer)),  frame3_point(m->part, vec3(c0.x * outer, half, c0.z * outer)) };

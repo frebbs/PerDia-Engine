@@ -61,7 +61,7 @@ static void test_verlet_keeps_orbit(void)
     const double r = RADIUS, mu = kepler_mu_for_period(r, PERIOD);
     DVec3 pos = dvec3(0.0, r, 0.0), vel = dvec3(kepler_circular_speed(r, mu), 0.0, 0.0);
     const double e0 = orbit_energy(pos, vel, mu);
-    const int ticks = (int)(PERIOD * GAME_TICK_RATE) * 20;
+    const int ticks = (int)(PERIOD * (double)GAME_TICK_RATE) * 20;
     double worst_r = 0.0, worst_e = 0.0;
     for (int t = 0; t < ticks; t++) {
         orbit_step(&pos, &vel, dvec3(0.0, 0.0, 0.0), mu, (double)GAME_TICK_DT);
@@ -130,7 +130,7 @@ static void test_hill_drift(void)
     const DVec3 early = on_orbit(pos, vel, p);
     const double nt = 2.0 * SDL_PI_D * 10.0 / PERIOD;
     CHECK(SDL_fabs(early.x) < 1.0 && near_d(early.y, 100.0 + 300.0 * (1.0 - SDL_cos(nt)), 0.2));   /* slowly */
-    for (int t = GAME_TICK_RATE * 10; t < (int)(PERIOD * GAME_TICK_RATE); t++) {
+    for (int t = GAME_TICK_RATE * 10; t < (int)(PERIOD * (double)GAME_TICK_RATE); t++) {
         orbit_step(&pos, &vel, none, mu, dt);
         orbit_step(&p, &v, none, mu, dt);
     }

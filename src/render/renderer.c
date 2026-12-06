@@ -668,6 +668,16 @@ void renderer_textured_triangle(Renderer *r, const Texture *tex, Vec2 a, Vec2 b,
     push_vertex_uv(r, c, tc.x, tc.y, tint);
 }
 
+void renderer_set_bloom(Renderer *r, bool on)
+{
+    r->postfx.bloom_enabled = on;   /* read by postfx_apply at the frame's end */
+}
+
+void renderer_set_cap_1080(Renderer *r, bool on)
+{
+    r->cap_1080 = on;   /* read by renderer_end_frame when it sizes the scene */
+}
+
 void renderer_set_atlas(Renderer *r, const Texture *atlas, float white_u, float white_v)
 {
     const bool usable = atlas != NULL && atlas->gpu_texture != NULL;

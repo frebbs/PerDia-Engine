@@ -14,9 +14,10 @@ SDL_GPUShader *shader_load(SDL_GPUDevice *gpu, const char *filename, SDL_GPUShad
     return shader_load_storage(gpu, filename, stage, num_samplers, 0, num_uniform_buffers);
 }
 
-SDL_GPUShader *shader_load_storage(SDL_GPUDevice *gpu, const char *filename, SDL_GPUShaderStage stage,
-                                   Uint32 num_samplers, Uint32 num_storage_buffers, Uint32 num_uniform_buffers)
+void *shader_read(SDL_GPUDevice *gpu, const char *filename, size_t *out_size, bool *out_msl)
 {
+    *out_size = 0;
+    *out_msl = false;
     /* Which compiled form to read. Callers always name the SPIR-V file
      * ("x.spv"); a device that takes no SPIR-V but takes MSL (Metal, on
      * macOS) reads "x.msl" instead, made from the .spv by the build
@@ -43,20 +44,30 @@ SDL_GPUShader *shader_load_storage(SDL_GPUDevice *gpu, const char *filename, SDL
 
     /* SDL_LoadFile reads the whole file into memory that SDL allocates on
      * the HEAP. Unlike stack memory, heap memory isn't freed automatically,
-     * so WE must call SDL_free(code) once we're done with it, or it leaks. */
-    size_t size = 0;
-    void *code = SDL_LoadFile(path, &size);
+     * so the CALLER must SDL_free it once the GPU has its copy. */
+    void *code = SDL_LoadFile(path, out_size);
     if (code == NULL) {
         SDL_Log("Failed to load shader '%s': %s", path, SDL_GetError());
         startup_fail(STARTUP_FILES, path);
         return NULL;
     }
+    *out_msl = use_msl;
+    return code;
+}
+
+SDL_GPUShader *shader_load_storage(SDL_GPUDevice *gpu, const char *filename, SDL_GPUShaderStage stage,
+                                   Uint32 num_samplers, Uint32 num_storage_buffers, Uint32 num_uniform_buffers)
+{
+    size_t size = 0;
+    bool msl = false;
+    void *code = shader_read(gpu, filename, &size, &msl);   /* OWNED here: freed below */
+    if (code == NULL) return NULL;
 
     SDL_GPUShaderCreateInfo info = {
         .code                = code,
         .code_size           = size,
-        .entrypoint          = use_msl ? "main0" : "main",
-        .format              = use_msl ? SDL_GPU_SHADERFORMAT_MSL : SDL_GPU_SHADERFORMAT_SPIRV,
+        .entrypoint          = msl ? "main0" : "main",
+        .format              = msl ? SDL_GPU_SHADERFORMAT_MSL : SDL_GPU_SHADERFORMAT_SPIRV,
         .stage               = stage,
         .num_samplers        = num_samplers,
         .num_storage_buffers = num_storage_buffers,

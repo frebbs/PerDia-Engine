@@ -63,7 +63,7 @@ bool targets3_alive(const Targets3 *tg, int t);
 
 ### `targets3_kind`
 
-Its kind: a walker's (Walker3.kind) or a unit's (Unit3.kind); both count from 0 in their own pool, so a game that wants them apart numbers its unit kinds after its walker kinds (the shooter does). 0 out of range.
+Its kind: a walker's (Walker3.kind) or a unit's (Unit3.kind); both count from 0 in their own pool, so a game that wants them apart numbers its unit kinds after its walker kinds. 0 out of range.
 
 ```c
 int targets3_kind(const Targets3 *tg, int t);

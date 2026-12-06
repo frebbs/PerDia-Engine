@@ -19,7 +19,8 @@
  * scene's uniform rows that the sky reads (its colours, the sun, the planet,
  * the look, a black hole, a wormhole) is kept, and a frame whose hash is the
  * same draws nothing. The sky is a function of direction alone, so the
- * eye's moving never calls for a new one. On purpose: a black hole's disc
+ * eye's moving never calls for a new one (but with a planet's air,
+ * render3d/depth3d_air.h, its height does: in steps of 9 %). On purpose: a black hole's disc
  * turning (its clock) and a planet sky's clouds drifting (the time) are left
  * out of the hash: the reflection keeps the moment it was drawn.
  *
@@ -163,6 +164,15 @@ static Uint64 sky_key(const Depth3FragmentUniforms *u, Uint32 size)
     SDL_memset(k.terrain, 0, sizeof k.terrain);
     SDL_memset(k.reflect_info, 0, sizeof k.reflect_info);
     k.hole_frame[1] = 0.0f;
+    /* A planet's air (depth3d_air.h) is seen differently from each height:
+     * the eye's height counts, in steps of an eighth of a doubling (the sky
+     * drawn again every 9 % of height climbed, not every frame). */
+    if (u->air_centre[3] > 0.0f) {
+        const float dx = u->eye_time[0] - u->air_centre[0], dy = u->eye_time[1] - u->air_centre[1];
+        const float dz = u->eye_time[2] - u->air_centre[2];
+        const float height = SDL_max(SDL_sqrtf(dx * dx + dy * dy + dz * dz) - u->air_centre[3], 0.0f);
+        k.eye_time[0] = SDL_floorf(SDL_logf(height + 1.0f) * (8.0f / 0.6931472f));   /* log2 = ln / ln 2 */
+    }
     const Uint8 *bytes = (const Uint8 *)&k;
     Uint64 h = 1469598103934665603ull ^ size;
     for (size_t i = 0; i < sizeof k; i++) h = (h ^ bytes[i]) * 1099511628211ull;

@@ -204,7 +204,7 @@ static Seen look_at(const Planet3 *p, const Planet3View *v, Uint64 k)
         s.in_view = off < (double)v->cone + SDL_asin(bound / dist);
     }
     const double near = SDL_max(dist - bound, 1.0);
-    const double quad = R * (SDL_PI_D * 0.25) * side / PLANET3_GRID;
+    const double quad = R * (SDL_PI_D * 0.25) * side / (double)PLANET3_GRID;
     s.quad_px = (float)(quad / near * (double)v->pixels);
     return s;
 }
@@ -451,6 +451,9 @@ static DVec3 turned(const Planet3Turn *t, DVec3 v)
 void planet3_draw(const Planet3 *p, Depth3 *d, DVec3 centre, const Planet3Turn *t)
 {
     if (!p->made) return;
+    /* The glow's colour (0: the albedo's): one for every patch. */
+    const Depth3InstanceLook look = { .glow_color = p->desc.glow, .see_through = 0.0f };
+    depth3_ground_place(d, centre, t->x, t->y, t->z);   /* the ground's detail anchored to the planet (depth3d_ground.h) */
     for (int i = 0; i < p->draw_count; i++) {
         const Planet3Patch *q = &p->patch[p->draw[i]];
         /* In doubles until the sum is short: the patch's place from the eye. */
@@ -461,7 +464,7 @@ void planet3_draw(const Planet3 *p, Depth3 *d, DVec3 centre, const Planet3Turn *
             .tint = { 1.0f, 1.0f, 1.0f, 1.0f },
             .glow = 1.0f,
         };
-        depth3_mesh_draw(d, &q->mesh, &in);
+        depth3_mesh_draw_look(d, &q->mesh, &in, &look);
     }
 }
 

@@ -1,7 +1,7 @@
 /* =============================================================================
  * view/view_planet.c: the planet subject: perdia_gen's planet, live
  *
- * The same ground perdia_gen writes to a file (gen/planet_surface.h, from the
+ * The same ground perdia_gen writes to a file (render3d/planet_surface3d.h, from the
  * seed, the radius and the relief), drawn as a live planet
  * (render3d/planet3d.h): patches refine round the eye as the camera comes
  * down, built on the viewer's job queue.
@@ -22,7 +22,7 @@
 #include "view.h"
 
 #include <stdio.h>   /* snprintf */
-#include "planet_surface.h"
+#include "render3d/planet_surface3d.h"
 #include "render3d/planet3d.h"
 
 enum {
@@ -34,7 +34,7 @@ enum {
 static const float TARGET_PX = 8.0f;   /* a patch splits while one of its quads spans more pixels than this */
 
 static Planet3    g_planet;
-static GenSurface g_surface;   /* the planet's 'ctx': changed only while no planet is made */
+static PlanetSurface3 g_surface;   /* the planet's 'ctx': changed only while no planet is made */
 static bool       g_made;
 
 static void release_planet(Viewer *v)
@@ -47,9 +47,9 @@ static void release_planet(Viewer *v)
 static bool make_planet(Viewer *v)
 {
     release_planet(v);
-    gen_surface_init(&g_surface, v->params.seed, v->params.radius, v->params.relief);
+    planet_surface3_init(&g_surface, v->params.seed, v->params.radius, v->params.relief);
     const Planet3Desc desc = {
-        .radius = v->params.radius, .relief = (float)v->params.relief, .surface = gen_surface_sample, .ctx = &g_surface,
+        .radius = v->params.radius, .relief = (float)v->params.relief, .surface = planet_surface3_sample, .ctx = &g_surface,
         .slots = v->settle ? SLOTS_SETTLED : SLOTS, .pattern = depth3_material_code(DEPTH3_PATTERN_PLAIN, 0, 0.0f), .jobs = &v->jobs,
     };
     g_made = planet3_init(&g_planet, &v->depth, &desc);
@@ -74,10 +74,8 @@ static void draw_planet(Viewer *v, Depth3 *d, const ViewFrame *f)
 
 static double planet_ground(const Viewer *v, DVec3 dir)
 {
-    float height = 0.0f;
-    Color unused;
-    gen_surface_sample(&g_surface, dvec3_normalise(dir, dvec3(0.0, 1.0, 0.0)), 1.0, &height, &unused);
-    return v->params.radius + (double)height;
+    (void)v;   /* the surface holds the same radius */
+    return planet_surface3_ground_radius(&g_surface, dvec3_normalise(dir, dvec3(0.0, 1.0, 0.0)), 1.0);
 }
 
 /* The planet's rows of the readout: what is drawn and what is being built. */

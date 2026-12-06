@@ -1,0 +1,35 @@
+// =============================================================================
+// labs/shaders/lab_cloud_points.comp: moves the cloud's glowing points (the
+// COMPUTE lab, labs/game/lab_compute.c)
+//
+// Writes every point's place and size, then its colour, into a read-write
+// STORAGE BUFFER (set 1): two vec4s a point. Each point goes round a tilted
+// circle of its own, so the buffer changes every frame; the next shader
+// (lab_cloud_fill.comp) reads it as a read-only storage buffer.
+// =============================================================================
+#version 450
+layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
+
+layout(std430, set = 1, binding = 0) writeonly buffer Points {
+    vec4 points[];   // [2i]: x, y, z, size; [2i + 1]: r, g, b, brightness
+};
+layout(set = 2, binding = 0) uniform Params {
+    vec4 clock;   // x: seconds, y: how many points
+};
+
+void main()
+{
+    uint i = gl_GlobalInvocationID.x;
+    if (i >= uint(clock.y)) return;
+    float f = float(i);
+    float speed = 0.35 + 0.17 * mod(f * 1.618, 1.0);
+    float angle = clock.x * speed + f * 2.399;          // the golden angle apart
+    float tilt = f * 0.9;
+    float radius = 0.35 + 0.25 * mod(f * 0.618, 1.0);
+    vec3 flat_place = vec3(cos(angle), 0.0, sin(angle)) * radius;
+    vec3 place = vec3(flat_place.x, flat_place.z * sin(tilt), flat_place.z * cos(tilt));
+    float size = 0.16 + 0.08 * sin(clock.x * 0.7 + f);
+    vec3 colour = 0.55 + 0.45 * cos(vec3(0.0, 2.1, 4.2) + f * 0.8);
+    points[2u * i] = vec4(place, size);
+    points[2u * i + 1u] = vec4(colour, 1.0);
+}

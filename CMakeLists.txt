@@ -16,7 +16,7 @@ cmake_minimum_required(VERSION 3.26)
 # configure (perdia_add_game). CHANGELOG.md says what each version changed for
 # a game.
 project(PerDiaEngine
-        VERSION 0.79
+        VERSION 0.107
         DESCRIPTION "An engine for building worlds and games in code"
         LANGUAGES C)
 
@@ -80,6 +80,10 @@ else()
     endif()
     set(PERDIA_SHADER_COMPILER ${GLSLANG_VALIDATOR} -V)   # -V: compile to SPIR-V for Vulkan
 endif()
+# Kept where perdia_add_shader finds it when it is called from another
+# folder's CMakeLists (a host's project that includes the engine: a variable
+# belongs to the folder that set it, a GLOBAL property to the whole build).
+set_property(GLOBAL PROPERTY PERDIA_SHADER_COMPILER ${PERDIA_SHADER_COMPILER})
 
 # macOS has no Vulkan: SDL_GPU draws through Metal there, and Metal reads
 # Metal Shading Language (MSL), not SPIR-V. So on Apple every SPIR-V file is
@@ -97,7 +101,10 @@ endif()
 # perdia_add_shader(<GLSL source> <.spv output> <comment> <outputs var> [extra dependencies...])
 # One custom command that compiles <source> to SPIR-V and, on Apple, translates
 # that to MSL. Sets <outputs var> to the files made (the .spv, and the .msl on
-# Apple), for the caller's target to depend on and copy.
+# Apple), for the caller's target to depend on and copy. The stage comes from
+# the source's ending: .vert a vertex shader, .comp a compute shader (a GPU
+# program that draws nothing: render/gpu_compute.h), anything else (.frag) a
+# fragment shader.
 function(perdia_add_shader source spv comment outputs_var)
     set(outputs ${spv})
     set(msl_command "")
@@ -105,6 +112,8 @@ function(perdia_add_shader source spv comment outputs_var)
         string(REGEX REPLACE "\\.spv$" ".msl" msl ${spv})
         if(spv MATCHES "\\.vert\\.spv$")
             set(stage vertex)
+        elseif(spv MATCHES "\\.comp\\.spv$")
+            set(stage compute)
         else()
             set(stage fragment)
         endif()
@@ -112,12 +121,13 @@ function(perdia_add_shader source spv comment outputs_var)
         list(APPEND outputs ${msl})
     endif()
     get_filename_component(spv_dir ${spv} DIRECTORY)
+    get_property(compiler GLOBAL PROPERTY PERDIA_SHADER_COMPILER)
     # A custom command reruns only when its DEPENDS file changes, so editing
     # a shader triggers a recompile on the next build.
     add_custom_command(
             OUTPUT  ${outputs}
             COMMAND ${CMAKE_COMMAND} -E make_directory ${spv_dir}
-            COMMAND ${PERDIA_SHADER_COMPILER} ${source} -o ${spv}
+            COMMAND ${compiler} ${source} -o ${spv}
             ${msl_command}
             DEPENDS ${source} ${ARGN}
             COMMENT "${comment}"
@@ -211,6 +221,7 @@ set(PERDIA_ENGINE_PART_CORE
         src/core/app.c src/core/app_dev.c src/core/app_hooks.c src/core/rng.c src/core/snap.c src/core/bench.c src/core/events.c src/core/paths.c src/core/startup.c src/core/tuning.c src/core/game_mode.c src/core/difficulty.c src/core/noise.c src/core/noise3d.c src/core/pacing.c
         src/core/heapcount.c src/core/heapcount.h src/core/bench_soak.c src/core/sort.c src/core/sort.h
         src/core/host.c src/core/host_input.c src/core/host.h src/core/startup_fail.c
+        src/core/host_settings.c src/core/host_settings.h src/ui/ui_settings.c src/ui/ui_settings.h
         src/core/jobs.c src/core/jobs.h
         src/core/filewatch.c src/core/filewatch.h
         src/core/app.h src/core/bench.h src/core/config.h src/core/difficulty.h src/core/events.h src/core/game_mode.h src/core/hash.h src/core/math.h src/core/noise.h src/core/noise3d.h src/core/paths.h src/core/rng.h src/core/snap.h
@@ -218,7 +229,7 @@ set(PERDIA_ENGINE_PART_CORE
         src/input/input.c src/input/actions.c src/input/input.h
         src/audio/sfx.c src/audio/audio.c src/audio/music.c src/audio/music_stream.c src/audio/stb_vorbis_impl.c src/audio/wav.c src/audio/sound_events.c
         src/audio/audio.h src/audio/music.h src/audio/music_stream.h src/audio/sfx.h src/audio/sfx_internal.h src/audio/sound_events.h src/audio/wav.h
-        src/systems/kvfile.c src/systems/kvfile.h src/systems/save.c src/systems/save.h src/systems/rack.c src/systems/rack.h src/systems/worldchanges.c src/systems/worldchanges.h src/systems/run.c src/systems/run.h
+        src/systems/kvfile.c src/systems/kvfile_pref.c src/systems/kvfile.h src/systems/save.c src/systems/save.h src/systems/rack.c src/systems/rack.h src/systems/worldchanges.c src/systems/worldchanges.h src/systems/run.c src/systems/run.h
         src/systems/achievements.c src/systems/achievements.h src/systems/stats.c src/systems/stats.h src/systems/scores.c src/systems/scores.h src/systems/lineparse.c src/systems/lineparse.h
         src/states/state.c src/states/title.c src/states/launch.c src/states/name_entry.c src/states/hiscores.c src/states/slots.c src/states/howto.c src/states/play.c src/states/pause.c src/states/settings.c
         src/states/achievements.c src/states/controls.c src/states/access.c src/states/demo.c src/states/state.h src/states/screens.h src/states/howto.h
@@ -230,6 +241,7 @@ set(PERDIA_ENGINE_PART_CORE
         src/render/backdrop_lights.c src/render/particle.c src/render/shader.h src/render/texture.h src/render/renderer.h src/render/postfx.h src/render/neon.h src/render/font.h src/render/art.h
         src/render/shake.h src/render/backdrop_lights.h src/render/particle.h src/render/color.h
         src/render/gpu_ledger.c src/render/gpu_ledger.h src/render/gpu_staging.c src/render/gpu_staging.h
+        src/render/gpu_compute.c src/render/gpu_compute.h
         src/physics/wrap.h src/render3d/math3d.h src/render3d/dvec3.h
         src/render/uiview.c src/render/uiview.h
         src/render/renderer_scale.c src/render/layer.c src/render/layer.h src/render/renderer_capture.c
@@ -246,6 +258,8 @@ set(PERDIA_ENGINE_PART_CORE
         src/ui/screen_layout.c src/ui/screen_layout_draw.c src/ui/screen_layout.h src/ui/title_layout.c src/ui/title_layout.h
         src/systems/journal.c src/systems/journal.h src/ui/journal_draw.c src/ui/journal_draw.h
         src/systems/gltf_write.c src/systems/gltf_write.h
+        src/systems/cityplan.c src/systems/cityplan_roads.c src/systems/cityplan_lots.c src/systems/cityplan_graph.c src/systems/cityplan.h src/systems/cityplan_internal.h
+        src/systems/traffic.c src/systems/traffic_cars.c src/systems/traffic_people.c src/systems/traffic.h src/systems/traffic_internal.h
         src/core/png_write.c src/core/png_write.h
         src/render/sdffont.c src/render/sdffont_gpu.c src/render/sdffont.h src/render/sdffont_baked.h
         src/render/renderer_patch.c src/render/renderer_patch.h
@@ -253,6 +267,7 @@ set(PERDIA_ENGINE_PART_CORE
         src/ui/ui_style_file.c src/ui/ui_text.c src/ui/ui_pin.c src/render/sdffont_wrap.c
         src/ui/ui_backdrop.c src/ui/ui_backdrop.h src/ui/ui_screen.c src/ui/ui_screen.h
         src/ui/ui_keys.c src/ui/ui_keys.h
+        src/ui/ui_graph.c src/ui/ui_graph.h
 )
 # Two files of core are compiled into each PROGRAM (the game, each test, each
 # tool), not into the library: main.c (the game's main) and
@@ -295,6 +310,7 @@ set(PERDIA_ENGINE_PART_3D
         src/render3d/pick3d.c src/render3d/pick3d.h
         src/render3d/uiview3d.c src/render3d/uiview3d.h
         src/render3d/rig3d.c src/render3d/rig3d.h
+        src/render3d/planet_cam3d.c src/render3d/planet_cam3d.h
         src/render3d/speedfx3d.c src/render3d/speedfx3d.h
         src/render3d/flight3d.c src/render3d/flight3d.h
         src/physics/aim3d.c src/physics/aim3d.h src/physics/collide3d.c src/physics/collide3d.h src/physics/sdf3d.c src/physics/sdf3d.h src/physics/heightmap.c src/physics/heightmap.h src/physics/scatter.c src/physics/scatter.h
@@ -313,15 +329,29 @@ set(PERDIA_ENGINE_PART_3D
 # (systems/level3d_text.h).
 # Needs: core and 3d.
 set(PERDIA_ENGINE_PART_FPS
-        src/render3d/depth3d.c src/render3d/depth3d_defaults.c src/render3d/depth3d_blend.c src/render3d/depth3d_blend_gpu.c src/render3d/depth3d_reflect.c src/render3d/depth3d_shadow.c src/render3d/depth3d_detail.c src/render3d/depth3d_mesh.c src/render3d/depth3d_cull.c src/render3d/depth3d_lights.c src/render3d/depth3d_terrain.c src/render3d/depth3d_terrain_gpu.c src/render3d/depth3d_water.c src/render3d/depth3d_water_gpu.c src/render3d/depth3d_model.c src/render3d/depth3d_surface.c src/render3d/depth3d_surface_load.c src/render3d/depth3d_space.c src/render3d/shape3d.c src/render3d/props3d.c src/render3d/props3d_build.c src/render3d/props3d_skin.c src/render3d/props3d_fittings.c src/render3d/props3d_wreck.c src/render3d/mech3d.c src/render3d/mech3d_walker.c src/render3d/mech3d_crawler.c src/render3d/mech3d_turret.c src/render3d/mech3d_strider.c src/render3d/viewmodel3d.c src/render3d/props3d_rig.c
+        src/render3d/depth3d.c src/render3d/depth3d_defaults.c src/render3d/depth3d_blend.c src/render3d/depth3d_blend_gpu.c src/render3d/depth3d_volume.c src/render3d/depth3d_volume_gpu.c src/render3d/depth3d_reflect.c src/render3d/depth3d_shadow.c src/render3d/depth3d_detail.c src/render3d/depth3d_mesh.c src/render3d/depth3d_cull.c src/render3d/depth3d_lights.c src/render3d/depth3d_terrain.c src/render3d/depth3d_terrain_gpu.c src/render3d/depth3d_water.c src/render3d/depth3d_water_gpu.c src/render3d/depth3d_model.c src/render3d/depth3d_surface.c src/render3d/depth3d_surface_load.c src/render3d/depth3d_space.c src/render3d/depth3d_air.c src/render3d/depth3d_clouds.c src/render3d/shape3d.c src/render3d/props3d.c src/render3d/props3d_build.c src/render3d/props3d_skin.c src/render3d/props3d_fittings.c src/render3d/props3d_wreck.c src/render3d/mech3d.c src/render3d/mech3d_walker.c src/render3d/mech3d_crawler.c src/render3d/mech3d_turret.c src/render3d/mech3d_strider.c src/render3d/viewmodel3d.c src/render3d/props3d_rig.c
         src/render3d/lathe3d.c src/render3d/lathe3d.h
         src/render3d/facet3d.c src/render3d/facet3d.h
+        src/render3d/building3d.h src/render3d/building3d_internal.h src/render3d/building3d_plan.c src/render3d/building3d_homes.c
+        src/render3d/building3d_town.c src/render3d/building3d_works.c src/render3d/building3d_emit.c src/render3d/building3d_mesh.c
+        src/render3d/building3d_window.c src/render3d/building3d_roof.c src/render3d/building3d_parts.c src/render3d/building3d_site.c
+        src/render3d/town3d.h src/render3d/town3d_internal.h src/render3d/town3d.c src/render3d/town3d_join.c src/render3d/town3d_ground.c
+        src/render3d/town3d_build.c src/render3d/town3d_lod.c src/render3d/town3d_solids.c
+        src/render3d/traffic3d.h src/render3d/traffic3d.c src/render3d/traffic3d_mesh.c
         src/render3d/uiview_lit.c src/render3d/uiview_lit.h
         src/render3d/planet3d.c src/render3d/planet3d_build.c src/render3d/planet3d.h src/render3d/planet3d_internal.h
+        src/render3d/planet_surface3d.c src/render3d/planet_surface3d.h
+        src/render3d/depth3d_sea.c src/render3d/depth3d_sea.h src/render3d/depth3d_sea_internal.h
+        src/render3d/flora3d.h src/render3d/flora3d_internal.h src/render3d/flora3d.c src/render3d/flora3d_place.c src/render3d/flora3d_rule.c
+        src/render3d/flora3d_mesh.c src/render3d/flora3d_species.c src/render3d/flora3d_draw.c
         src/render3d/blackhole3d.c src/render3d/blackhole3d.h
         src/render3d/wormhole3d.c src/render3d/wormhole3d.h
         src/render3d/habitat3d.c src/render3d/habitat3d.h
-        src/render3d/depth3d.h src/render3d/depth3d_blend.h src/render3d/depth3d_blend_internal.h src/render3d/depth3d_shadow.h src/render3d/depth3d_detail.h src/render3d/depth3d_mesh.h src/render3d/depth3d_cull.h src/render3d/depth3d_lights.h src/render3d/depth3d_internal.h src/render3d/depth3d_terrain.h src/render3d/depth3d_terrain_internal.h src/render3d/depth3d_water.h src/render3d/depth3d_water_internal.h src/render3d/depth3d_model.h src/render3d/depth3d_surface.h src/render3d/depth3d_surface_internal.h src/render3d/depth3d_space.h src/render3d/shape3d.h src/render3d/props3d.h src/render3d/props3d_parts.h src/render3d/props3d_fittings.h src/render3d/mech3d.h src/render3d/mech3d_parts.h src/render3d/viewmodel3d.h
+        src/render3d/skin3d.c src/render3d/skin3d_gpu.c src/render3d/skin3d.h src/render3d/skin3d_internal.h
+        src/render3d/skin3d_build.c src/render3d/skin3d_human.c src/render3d/skin3d_animal.c src/render3d/skin3d_figure.h
+        src/render3d/skin3d_gait.c src/render3d/skin3d_gait.h
+        src/render3d/depth3d_ground.c src/render3d/depth3d_ground.h
+        src/render3d/depth3d.h src/render3d/depth3d_blend.h src/render3d/depth3d_blend_internal.h src/render3d/depth3d_volume.h src/render3d/depth3d_volume_internal.h src/render3d/depth3d_shadow.h src/render3d/depth3d_detail.h src/render3d/depth3d_mesh.h src/render3d/depth3d_cull.h src/render3d/depth3d_lights.h src/render3d/depth3d_internal.h src/render3d/depth3d_terrain.h src/render3d/depth3d_terrain_internal.h src/render3d/depth3d_water.h src/render3d/depth3d_water_internal.h src/render3d/depth3d_model.h src/render3d/depth3d_surface.h src/render3d/depth3d_surface_internal.h src/render3d/depth3d_space.h src/render3d/depth3d_air.h src/render3d/depth3d_clouds.h src/render3d/shape3d.h src/render3d/props3d.h src/render3d/props3d_parts.h src/render3d/props3d_fittings.h src/render3d/mech3d.h src/render3d/mech3d_parts.h src/render3d/viewmodel3d.h
         src/render/texture_array.c src/render/texture_array.h
         src/physics/brush3d.c src/physics/brush3d.h src/physics/mover3d.c src/physics/mover3d.h src/physics/brushgrid3d.c src/physics/brushgrid3d.h src/physics/pmove3d.c src/physics/pmove3d.h src/physics/repeat3d.c src/physics/repeat3d.h
         src/systems/nav3d.c src/systems/nav3d_flow.c src/systems/nav3d.h src/systems/doors3d.c src/systems/doors3d.h src/systems/pickups3d.c src/systems/pickups3d.h
@@ -359,13 +389,15 @@ set(PERDIA_ENGINE_TESTS_PER_GAME systems input achievements core launch front he
         title screens_menus screens_pages)
 set(PERDIA_ENGINE_TESTS systems achievements physics render3d run helpers parts world3d nav3d depth3d brush3d repeat3d
         props3d props3d_skin mech3d hud_parts viewmodel3d doors3d pickups3d hazards3d projectiles3d walker3d units3d events3d defaults land3d perf lights3d water3d names poly2d dvec3 kepler orbit3d eyeview input fog2d
-        sphere3d blackhole3d wormhole3d shine3d depth3d_blend
+        sphere3d blackhole3d wormhole3d shine3d depth3d_blend depth3d_volume
+        gpu_compute
         pick3d
-        uiview rig3d
+        uiview rig3d planet_cam3d
         tilemap_minimap
         route
         speedfx3d farscale3d flight3d sdf3d sfx
         habitat3d
+        skin3d
         launch
         cockpit slots slot_list snapshot effects
         places2d
@@ -374,10 +406,12 @@ set(PERDIA_ENGINE_TESTS systems achievements physics render3d run helpers parts 
         title screens_menus screens_pages screen_parts
         people2d
         journal pack
-        noise3d jobs lathe3d facet3d mesh_anchored depth3d_model depth3d_surface planet3d gltf_write png_write
+        noise3d jobs lathe3d facet3d building3d mesh_anchored depth3d_model depth3d_surface depth3d_air depth3d_sea depth3d_clouds planet3d planet_surface3d gltf_write png_write
         sdffont
-        ui ui_screen ui_backdrop ui_live
-        level3d_text level3d_format)
+        ui ui_screen ui_backdrop ui_live ui_graph ui_panel
+        level3d_text level3d_format
+        cityplan town3d traffic flora3d
+        depth3d_ground)
 
 # A Debug build optimises the engine's few heavy METHOD files (the lit 3D
 # pass and its shapes, which run over every vertex of a 3D frame, the PNG
@@ -390,6 +424,9 @@ if(PERDIA_ENGINE_FAST_DEBUG)
     set_source_files_properties(
             src/render3d/depth3d.c
             src/render3d/depth3d_blend.c
+            src/render3d/depth3d_volume.c
+            src/render3d/depth3d_mesh.c    # every instance a call (tens of thousands of points: a host's particles)
+            src/render3d/depth3d_cull.c    # and every instance culled
             src/render3d/depth3d_detail.c
             src/render3d/depth3d_surface.c
             src/render3d/depth3d_lights.c
@@ -506,10 +543,14 @@ set(PERDIA_SHADERS
         assets/shaders/engine_depth3d_water.frag
         assets/shaders/engine_depth3d_blend.vert   # blended quads: smoke, fire, beams, glass (render3d/depth3d_blend.h)
         assets/shaders/engine_depth3d_blend.frag
+        assets/shaders/engine_volume3d.vert   # volumes: ray-marched 3D textures in a box (render3d/depth3d_volume.h)
+        assets/shaders/engine_volume3d.frag
         assets/shaders/engine_depth3d_alpha.frag
         assets/shaders/engine_depth3d_model.vert   # textured models (render3d/depth3d_model.h)
         assets/shaders/engine_depth3d_model.frag
         assets/shaders/engine_shadow3d_model.vert
+        assets/shaders/engine_depth3d_skin.vert    # skinned copies: people and animals (render3d/skin3d.h)
+        assets/shaders/engine_shadow3d_skin.vert
 )
 # Files the shaders above #include (GL_GOOGLE_include_directive, found beside
 # the including file): not compiled alone, but a change to one recompiles all.
@@ -519,6 +560,14 @@ set(PERDIA_SHADER_INCLUDES
         assets/shaders/engine_water3d.glsl
         assets/shaders/engine_blackhole3d.glsl   # the black hole in the sky (render3d/blackhole3d.h)
         assets/shaders/engine_wormhole3d.glsl    # the wormhole in the sky (render3d/wormhole3d.h)
+        assets/shaders/engine_air3d.glsl         # a planet's air, ground to orbit (render3d/depth3d_air.h): the fragment side
+        assets/shaders/engine_air3d_walk.glsl    # ... and its walk, shared with the lit pass's vertex shaders
+        assets/shaders/engine_skin3d.glsl        # skinning, shared by the two skinned vertex shaders (render3d/skin3d.h)
+        assets/shaders/engine_sea3d.glsl         # a planet's sea seen through its water (render3d/depth3d_sea.h)
+        assets/shaders/engine_clouds3d.glsl      # a planet's cloud deck (render3d/depth3d_clouds.h): coverage, ...
+        assets/shaders/engine_clouds3d_walk.glsl # ... the walk along a pixel's ray, the shadow
+        assets/shaders/engine_clouds3d_sky.glsl  # ... in the sky's pixels, with the twilight's glow and the stars by night
+        assets/shaders/engine_ground3d.glsl      # close-up detail on natural ground (render3d/depth3d_ground.h)
 )
 list(TRANSFORM PERDIA_SHADER_INCLUDES PREPEND ${CMAKE_CURRENT_SOURCE_DIR}/ OUTPUT_VARIABLE PERDIA_SHADER_INCLUDE_PATHS)
 set(PERDIA_SHADER_OUTPUTS "")
@@ -656,7 +705,8 @@ target_include_directories(perdia PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 # 'm' is the C maths library (sin, pow, exp...), separate on Linux.
 target_link_libraries(perdia PUBLIC SDL3::SDL3 m)
 
-# perdia_add_host(<target> SOURCES <file>... [FOLDER <name>] [INCLUDES <folder>...] [SHADERS])
+# perdia_add_host(<target> SOURCES <file>... [FOLDER <name>] [INCLUDES <folder>...] [SHADERS]
+#                 [SHADER_SOURCES <file>...])
 # A host program (a viewer, a headless tool: anything that is not a game)
 # linked with perdia alone, built into <build>/<FOLDER>/ (default: the
 # target's name). SHADERS: it draws through the GPU, so the engine's compiled
@@ -664,10 +714,14 @@ target_link_libraries(perdia PUBLIC SDL3::SDL3 m)
 # <build>/<FOLDER>/shaders/, where render/shader.c looks beside the program,
 # as each game's folder gets them. Copied from the outputs the engine
 # compiled once (perdia_shaders), by name and only when one changed: never
-# compiled a second time. Relative SOURCES and INCLUDES are read from the
-# calling folder.
+# compiled a second time. SHADER_SOURCES: the host's OWN GLSL shaders (.vert,
+# .frag, .comp), compiled by perdia_add_shader into the same folder as
+# <name>.spv (and <name>.msl on Apple), so shader_load and gpu_compute_load
+# find them by that name; a name starting engine_, or an engine shader's
+# name, is refused (one would hide the other). Relative SOURCES, INCLUDES
+# and SHADER_SOURCES are read from the calling folder.
 function(perdia_add_host target)
-    cmake_parse_arguments(PARSE_ARGV 1 host "SHADERS" "FOLDER" "SOURCES;INCLUDES")
+    cmake_parse_arguments(PARSE_ARGV 1 host "SHADERS" "FOLDER" "SOURCES;INCLUDES;SHADER_SOURCES")
     if(NOT host_SOURCES)
         message(FATAL_ERROR "perdia_add_host(${target}): no SOURCES")
     endif()
@@ -682,8 +736,8 @@ function(perdia_add_host target)
     target_link_libraries(${target} PRIVATE perdia)
     set_target_properties(${target} PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${out})
     perdia_target_settings(${target})
+    get_property(shaders GLOBAL PROPERTY PERDIA_SHADER_OUTPUTS)
     if(host_SHADERS)
-        get_property(shaders GLOBAL PROPERTY PERDIA_SHADER_OUTPUTS)
         set(copied "")
         foreach(shader ${shaders})
             get_filename_component(shader_name ${shader} NAME)
@@ -696,7 +750,31 @@ function(perdia_add_host target)
             list(APPEND copied ${out}/shaders/${shader_name})
         endforeach()
         add_custom_target(${target}_shaders DEPENDS ${copied})
+        # The copies DEPEND on files the engine's folder compiles (perdia_shaders):
+        # from another folder (a host in a project of its own) a Makefile build has
+        # no rule for them here, so the copying target must wait for that one.
+        add_dependencies(${target}_shaders perdia_shaders)
         add_dependencies(${target} ${target}_shaders)
+    endif()
+    if(host_SHADER_SOURCES)
+        set(own "")
+        foreach(source ${host_SHADER_SOURCES})
+            get_filename_component(source "${source}" ABSOLUTE BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
+            get_filename_component(shader_name ${source} NAME)
+            if(shader_name MATCHES "^engine_")
+                message(FATAL_ERROR "perdia_add_host(${target}): SHADER_SOURCES: ${shader_name}: names starting engine_ are the engine's; choose another")
+            endif()
+            foreach(engine_shader ${shaders})
+                get_filename_component(engine_name ${engine_shader} NAME)
+                if(engine_name STREQUAL "${shader_name}.spv")
+                    message(FATAL_ERROR "perdia_add_host(${target}): SHADER_SOURCES: ${shader_name} is the name of an engine shader; choose another")
+                endif()
+            endforeach()
+            perdia_add_shader(${source} ${out}/shaders/${shader_name}.spv "Compiling ${target}'s shader ${shader_name}" made)
+            list(APPEND own ${made})
+        endforeach()
+        add_custom_target(${target}_own_shaders DEPENDS ${own})
+        add_dependencies(${target} ${target}_own_shaders)
     endif()
 endfunction()
 
@@ -895,6 +973,18 @@ function(perdia_add_game dir)
     if(TARGET test_${id}_ui_screen)
         target_compile_definitions(test_${id}_ui_screen PRIVATE PERDIA_STYLES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/assets/styles")
     endif()
+    # The cloud deck's test holds its CPU copy's constants to the shader's (both texts, from the source tree).
+    if(TARGET test_${id}_depth3d_clouds)
+        target_compile_definitions(test_${id}_depth3d_clouds PRIVATE PERDIA_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+    endif()
+    # The sea's test reads the lit pass's compiled pixel shader (its blocks
+    # against the pipelines' counts) and the shaders' sources (the lights' caps).
+    if(TARGET test_${id}_depth3d_sea)
+        target_compile_definitions(test_${id}_depth3d_sea PRIVATE
+                                   PERDIA_SHADER_BUILD_DIR="${CMAKE_BINARY_DIR}/shaders"
+                                   PERDIA_SHADER_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders")
+        add_dependencies(test_${id}_depth3d_sea perdia_shaders)
+    endif()
     list(TRANSFORM PERDIA_GAME_TEST_SOURCES PREPEND ${dir}/)
     foreach(t ${PERDIA_GAME_TESTS})
         add_executable(test_${id}_${t} ${dir}/tests/test_${t}.c ${PERDIA_GAME_TEST_SOURCES} ${PERDIA_TEST_COMMON})
@@ -1061,6 +1151,18 @@ if(PERDIA_ENGINE_CHECKS)
                  --generator ${CMAKE_GENERATOR} --make-program ${CMAKE_MAKE_PROGRAM} --cc ${CMAKE_C_COMPILER})
         set_tests_properties(engine.new_game PROPERTIES TIMEOUT 300)   # about a second: two configures side by side
     endif()
+    # A host OUTSIDE the engine (tests/data/outside_host: a project of its own
+    # that includes the engine with add_subdirectory, builds no game and
+    # compiles its own compute shader with perdia_add_host SHADER_SOURCES)
+    # configures and builds (tests/check_outside_host.cmake). It compiles the
+    # library once more: the slow tier.
+    if(PERDIA_SLOW_CHECKS AND CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+        add_test(NAME engine.outside_host COMMAND ${CMAKE_COMMAND} -DENGINE=${CMAKE_CURRENT_SOURCE_DIR}
+                 -DWORK=${CMAKE_CURRENT_BINARY_DIR}/outside_host_check -DGENERATOR=${CMAKE_GENERATOR}
+                 -DMAKE_PROGRAM=${CMAKE_MAKE_PROGRAM} -DCC=${CMAKE_C_COMPILER} -DBUILD_TYPE=${CMAKE_BUILD_TYPE}
+                 -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_outside_host.cmake)
+        set_tests_properties(engine.outside_host PROPERTIES TIMEOUT 600)
+    endif()
     # A game's optional list (game/sfx.def) added to a folder that was built
     # without it is picked up by the next build, and its removal too (the
     # wrappers in perdia_add_game; tests/check_optional_lists.py builds one object
@@ -1159,7 +1261,13 @@ foreach(game ${PERDIA_GAMES})
 endforeach()
 get_property(PERDIA_GAME_IDS GLOBAL PROPERTY PERDIA_GAME_IDS)
 get_property(PERDIA_GAME_FOLDERS GLOBAL PROPERTY PERDIA_GAME_FOLDERS)
-list(GET PERDIA_GAME_IDS 0 PERDIA_FIRST_GAME)
+# A project that includes the engine only for its hosts builds no game
+# (PERDIA_GAMES empty: tests/data/outside_host); then there is no first game
+# and nothing below that needs one is made.
+set(PERDIA_FIRST_GAME "")
+if(PERDIA_GAME_IDS)
+    list(GET PERDIA_GAME_IDS 0 PERDIA_FIRST_GAME)
+endif()
 
 # --- The hosts: perdia_gen (gen/) and perdia_view (view/) -------------------------------
 # Programs with their own main() that link the engine's library and no game
@@ -1169,7 +1277,7 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     # perdia_gen opens no window and needs no GPU: it runs a generator from a
     # seed and writes the result to a file (gen/README.md). <build>/gen/perdia_gen.
     perdia_add_host(perdia_gen FOLDER gen INCLUDES gen
-                  SOURCES gen/main.c gen/gen_planet.c gen/gen_planet_cli.c gen/planet_surface.c)
+                  SOURCES gen/main.c gen/gen_planet.c gen/gen_planet_cli.c)
     # A level-2 planet written and read back by tests/check_glb.py (the file's
     # structure, its counts against the summary line, every vertex on the planet),
     # and the bad arguments refused; then the same seed with 0 and 4 workers gives
@@ -1181,11 +1289,12 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
                  same $<TARGET_FILE:perdia_gen> ${CMAKE_BINARY_DIR}/gen_check)
     endif()
     # perdia_view: a window onto the generated planet, live (view/README.md); the
-    # planet's ground and its export are gen/'s, compiled into it too.
+    # planet's ground is the library's (render3d/planet_surface3d.h), its export
+    # gen/'s, compiled into it too.
     # <build>/view/perdia_view, its shaders beside it.
     perdia_add_host(perdia_view FOLDER view SHADERS INCLUDES view gen
                   SOURCES view/main.c view/view_camera.c view/view_planet.c view/view_export.c view/view_hud.c view/view_tour.c
-                          gen/gen_planet.c gen/planet_surface.c)
+                          gen/gen_planet.c)
     # The host runtime's input, ticks and loop, headless (tests/test_host.c),
     # linked with perdia alone: a host needs no game.
     if(PERDIA_ENGINE_CHECKS)
@@ -1193,14 +1302,22 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
         target_link_libraries(test_engine_host PRIVATE perdia)
         perdia_target_settings(test_engine_host)
         add_test(NAME engine.host COMMAND test_engine_host)
+        # A host's options (core/host_settings.h), their pages (ui/ui_settings.h)
+        # and the lit pass's quality presets, linked with perdia alone too.
+        add_executable(test_engine_host_settings tests/test_host_settings.c src/core/sanitizer_suppressions.c)
+        target_link_libraries(test_engine_host_settings PRIVATE perdia)
+        perdia_target_settings(test_engine_host_settings)
+        add_test(NAME engine.host_settings COMMAND test_engine_host_settings)
     endif()
 endif()
 
 # The engine's synth sounds as WAV files, to listen to. Not built by default:
 # cmake --build build --target perdia_sfx_dump
-add_executable(perdia_sfx_dump EXCLUDE_FROM_ALL tools/sfx_dump.c src/core/sanitizer_suppressions.c)
-target_link_libraries(perdia_sfx_dump PRIVATE perdia_core_${PERDIA_FIRST_GAME})
-perdia_target_settings(perdia_sfx_dump)
+if(PERDIA_FIRST_GAME)
+    add_executable(perdia_sfx_dump EXCLUDE_FROM_ALL tools/sfx_dump.c src/core/sanitizer_suppressions.c)
+    target_link_libraries(perdia_sfx_dump PRIVATE perdia_core_${PERDIA_FIRST_GAME})
+    perdia_target_settings(perdia_sfx_dump)
+endif()
 
 # --- Static analysis -----------------------------------------------------------
 # clang-tidy with the project's .clang-tidy (not part of the normal build: it
@@ -1367,7 +1484,7 @@ endif()
 # files and projects configured or built on the side. Only those that exist in
 # this build (the full tier adds some) are labelled.
 foreach(t engine.docs engine.api_reference engine.release_files engine.capture_media engine.gen_planet engine.gen_planet_same
-          engine.new_game engine.optional_lists engine.needs_engine_refuses engine.bake_text)
+          engine.new_game engine.optional_lists engine.needs_engine_refuses engine.bake_text engine.outside_host)
     if(TEST ${t})
         set_tests_properties(${t} PROPERTIES LABELS slow)
     endif()

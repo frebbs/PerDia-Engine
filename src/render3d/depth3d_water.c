@@ -41,6 +41,8 @@ void depth3_water_default(Depth3Water *w)
     w->gloss = 600.0f;
     w->cell = 0.5f;
     w->curve_radius = 0.0f;
+    w->curve_fixed = false;
+    w->curve_x = w->curve_z = 0.0f;
     w->rings = 10;
     for (int i = 0; i < DEPTH3_WATER_MAX_RIPPLES; i++) w->ripples[i].start = -1e9;   /* long gone */
     depth3_water_sea(w, 0.25f, 0.0f);
@@ -249,6 +251,11 @@ static void wave_reach(const Depth3Water *w, float *up, float *side)
     }
 }
 
+Vec2 depth3_water_curve_top(const Depth3Water *w, Vec3 eye)
+{
+    return w->curve_fixed ? vec2(w->curve_x, w->curve_z) : vec2(eye.x, eye.z);
+}
+
 void depth3_water_block_box(const Depth3Water *w, Vec3 eye, const Depth3TerrainRing *ring, int bx, int bz, Vec3 *lo, Vec3 *hi)
 {
     float up, side;
@@ -256,9 +263,10 @@ void depth3_water_block_box(const Depth3Water *w, Vec3 eye, const Depth3TerrainR
     const float cells = (float)DEPTH3_TERRAIN_BLOCK_CELLS * ring->spacing;   /* metres a block a side */
     const float x0 = (float)ring->corner_x * ring->spacing + (float)bx * cells;
     const float z0 = (float)ring->corner_z * ring->spacing + (float)bz * cells;
-    /* The curve drops the farthest corner most: (its distance)^2 / 2R. */
-    const float fx = SDL_max(SDL_fabsf(x0 - eye.x), SDL_fabsf(x0 + cells - eye.x));
-    const float fz = SDL_max(SDL_fabsf(z0 - eye.z), SDL_fabsf(z0 + cells - eye.z));
+    /* The curve drops the farthest corner most: (its distance from the curve's top)^2 / 2R. */
+    const Vec2 top = depth3_water_curve_top(w, eye);
+    const float fx = SDL_max(SDL_fabsf(x0 - top.x), SDL_fabsf(x0 + cells - top.x));
+    const float fz = SDL_max(SDL_fabsf(z0 - top.y), SDL_fabsf(z0 + cells - top.y));
     const float drop = w->curve_radius > 0.0f ? (fx * fx + fz * fz) * 0.5f / w->curve_radius : 0.0f;
     const float wide = side + ring->spacing;   /* a morphed edge vertex is a cell's middle: up to one cell out */
     *lo = vec3(x0 - wide, w->level - up - drop, z0 - wide);
@@ -272,6 +280,7 @@ typedef struct WaterVertexMath {
     float spacing;       /* the ring's cell */
     float cell, level, curve;
     Vec3  eye;
+    Vec2  top;           /* where the curve drops from (world x, z) */
 } WaterVertexMath;
 
 /* The surface point of lattice point (gx, gz): rested there, moved by the
@@ -280,7 +289,7 @@ static Vec3 own_point(const WaterVertexMath *m, int gx, int gz)
 {
     const float px = (float)gx * m->spacing, pz = (float)gz * m->spacing;
     const Vec3 d = displace(m->waves, m->n, m->ox, m->oz, px, pz, m->cell, m->eye);
-    const float ex = px - m->eye.x, ez = pz - m->eye.z;
+    const float ex = px - m->top.x, ez = pz - m->top.y;
     return vec3(px + d.x, m->level + d.y - m->curve * (ex * ex + ez * ez), pz + d.z);
 }
 
@@ -300,7 +309,7 @@ Vec3 depth3_water_vertex(const Depth3Water *w, Vec3 eye, const Depth3TerrainRing
     const float ox = depth3_water_origin(eye.x), oz = depth3_water_origin(eye.z);
     const WaterVertexMath m = {
         waves, depth3_water_waves_now(w, time, ox, oz, waves), ox, oz, ring->spacing, SDL_max(w->cell, 1e-3f), w->level,
-        w->curve_radius > 0.0f ? 0.5f / w->curve_radius : 0.0f, eye,
+        w->curve_radius > 0.0f ? 0.5f / w->curve_radius : 0.0f, eye, depth3_water_curve_top(w, eye),
     };
     const int gx = ring->corner_x + i, gz = ring->corner_z + j;
     float morph = 0.0f;

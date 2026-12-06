@@ -41,6 +41,8 @@ layout(location = 5) in vec3 v_shadow_far; // ... and on the FAR one
 layout(location = 6) in vec3 v_glow;       // a glow of its own colour, added unlit (an instance's glow colour; else 0)
 layout(location = 7) in vec4 v_pattern;    // xyz: where patterns are placed (v_world, or an anchored mesh's own point), w: 1 anchored
 layout(location = 8) in vec3 v_pattern_normal;   // the normal in that space: picks the pattern's axes
+layout(location = 9) in vec3 v_air_in;        // a planet's air between the eye and here: its light (the vertices' walks) ...
+layout(location = 10) in vec3 v_air_through;  // ... and the share of the face seen through it (engine_air3d_walk.glsl)
 
 // The detail pictures, one per layer (render3d/depth3d_detail.c): r the grey (0.5:
 // no change), g and b its slope across and down (0.5: flat). Sampler 1, after the
@@ -76,6 +78,14 @@ layout(set = 3, binding = 1) uniform Surfaces {
     vec4 surface_glow[8];     // their glow's strength, four to a row
 };
 
+// A PLANET'S SEA (render3d/depth3d_sea.h): the block Sea, the fragment
+// shader's third, and what is below the sea seen through the water.
+#include "engine_sea3d.glsl"
+
+// Natural ground's close-up detail (render3d/depth3d_ground.h): the block
+// 'Ground' (the fourth) and ground_detail, called from main below.
+#include "engine_ground3d.glsl"
+
 
 const float PATTERN_PLAIN   = 0.0;
 const float PATTERN_PANELS  = 1.0;
@@ -91,13 +101,15 @@ const float PATTERN_GLASS   = 9.0;
 // A vertex's material code (depth3_material_code): pattern + 16 x detail
 // + 256 x the detail's strength step (63 steps to 2.0) + 16384 x the SHINE
 // (depth3_material_shine: its strength 0..7, plus 8 x its gloss 0..7); or,
-// in the shine's place, 64 + a SURFACE's number 1..32 (depth3_material_surface).
+// in the shine's place, 64 + a SURFACE's number 1..32 (depth3_material_surface); and + 2^21
+// for the NIGHT flag (depth3_material_night, render3d/depth3d_air.h).
 const float CODE_DETAIL   = 16.0;
 const float CODE_STRENGTH = 256.0;
 const float STRENGTH_STEP = 2.0 / 63.0;
 const float CODE_SHINE    = 16384.0;
 const float SURFACE_FLAG  = 64.0;   // DEPTH3_CODE_SURFACE / DEPTH3_CODE_SHINE
 const float MAX_SURFACES  = 32.0;   // DEPTH3_MAX_SURFACES
+const float CODE_NIGHT    = 2097152.0;   // DEPTH3_CODE_NIGHT: + 2^21, the glow by night only
 
 const float VEIL = 2.0;   // DEPTH3_VEIL: a veil's see-through is stored as VEIL + 0..1
 
@@ -513,9 +525,11 @@ vec3 sky_atmosphere(vec3 dir, HoleImage im)
     // The clouds: where the ray meets the cloud layer's plane. Lit by the
     // sun on top, darker where the layer is thick towards the sun, with a
     // bright rim looking towards it; thinning into the haze at the horizon.
-    if (dir.y > 0.0 && atmos.y > 0.0) {
+    // An eye above the layer sees none of it overhead (they fade over its last 100 m).
+    float below_layer = 1.0 - smoothstep(look_cloud.x - 100.0, look_cloud.x, eye_time.y);
+    if (dir.y > 0.0 && atmos.y > 0.0 && below_layer > 0.0) {
         vec2 xz = eye_time.xz + dir.xz / max(dir.y, 0.03) * (look_cloud.x - eye_time.y);
-        float c = cloud_density(xz) * smoothstep(0.02, 0.25, dir.y);
+        float c = cloud_density(xz) * smoothstep(0.02, 0.25, dir.y) * below_layer;
         float thick = cloud_density(xz + sun.xz * 60.0);
         vec3 shade = fog.rgb * 0.75 + sky_kind.rgb * 0.25;
         vec3 cloud = shade + sun_color.rgb * (0.30 * (1.0 - 0.6 * thick) + pow(to_sun, 8.0) * 0.9 * (1.0 - c));
@@ -525,6 +539,9 @@ vec3 sky_atmosphere(vec3 dir, HoleImage im)
     color = mix(horizon, color, smoothstep(-0.01, 0.12, dir.y));
     return color;
 }
+
+// A planet's cloud deck in the sky, the twilight's glow, the stars by night (render3d/depth3d_clouds.h).
+#include "engine_clouds3d_sky.glsl"
 
 // THE SHINE of a face (depth3_material_shine): how much of it is a mirror
 // ('shine' 0..1) and how sharp the mirror is ('gloss' 0..1: 0 satin, 1
@@ -586,6 +603,9 @@ void main()
         float threshold = terrain.z + (bayer4(gl_FragCoord.xy) - 0.5) * terrain.w;
         code = floor((n.y < threshold ? terrain.y : terrain.x) + 0.5);
     }
+    // The NIGHT flag (depth3_material_night): the glow only where the sun is down.
+    bool by_night = code >= CODE_NIGHT;
+    if (by_night) code -= CODE_NIGHT;
     float shine_code = floor(code / CODE_SHINE);   // depth3_material_shine's part, then the rest
     code -= shine_code * CODE_SHINE;
     float surface_index = 0.0;                     // a textured surface's number in the shine's place: 1..32
@@ -607,7 +627,22 @@ void main()
         float pix = max(length(fwidth(dir)), 1e-6);
         HoleImage im = hole_image(dir, pix);
         WormImage wi = worm_image(im.bent, pix);   // (it takes no derivative either)
-        out_color = vec4(sky_kind.a > 0.5 ? sky_atmosphere(dir, im) : sky(dir, im, wi), opaque_alpha());
+        // A planet's air (engine_air3d.glsl): as the eye climbs, the ground's
+        // sky gives way to space's seen through the shell (the air's light
+        // added, what is beyond dimmed by it; a ray into the ground, where a
+        // patch is still missing, shows the air before it alone).
+        float space = air_on() ? air_mix.x : 0.0;
+        vec3 color = space < 1.0 ? (sky_kind.a > 0.5 ? sky_atmosphere(dir, im) : sky(dir, im, wi)) : vec3(0.0);
+        if (space > 0.0) {
+            vec3 o = eye_time.xyz - air_centre.xyz;
+            vec2 ground = air_sphere(o, dir, air_centre.w);
+            vec3 far = ground.x <= ground.y && ground.x > 0.0 ? vec3(0.0) : sky(dir, im, wi);
+            vec3 through;
+            vec3 seen = air_walk(o, dir, 1e30, bayer4(gl_FragCoord.xy), through);
+            color = mix(color, far * through + seen, space);
+        }
+        color = clouds_sky_pixel(color, dir, im, wi);   // a planet's cloud deck (engine_clouds3d_sky.glsl)
+        out_color = vec4(color, opaque_alpha());
         return;
     }
 
@@ -699,6 +734,9 @@ void main()
         }
     }
 
+    // Natural ground (render3d/depth3d_ground.h): a see-through below 0 names its kind.
+    if (v_material.z < 0.0) albedo = ground_detail(albedo, -v_material.z, n, v_world, dwx, dwy, dist);
+
     // The lit normal's steps to the next pixel (specular anti-aliasing: shiny),
     // taken here, outside the branches below, where every pixel runs.
     vec3 dnx = dFdx(n), dny = dFdy(n);
@@ -714,7 +752,8 @@ void main()
             vec2 above = v_world.xz + sun_dir.xz / max(sun_dir.y, 0.1) * (look_cloud.x - v_world.y);
             sun_in *= 1.0 - look_cloud2.x * cloud_density(above);
         }
-        light += sun_color.rgb * sun_facing * sun_in;
+        sun_in *= clouds_shadow(v_world);   // a planet's cloud deck's shadow (engine_clouds3d.glsl)
+        light += sun_color.rgb * air_sunlight(v_world) * (sun_facing * sun_in);   // through a planet's air: red when low
     }
     vec3 color;
     if (shine > 0.0) {   // a mirror in part: its reflections and highlights (shiny, above)
@@ -722,11 +761,15 @@ void main()
     } else {
         color = albedo * (light + lamps_light(n));
     }
-    color += albedo * (emissive * glow_mod + surface_glows) + v_glow * glow_mod;
+    float night = by_night ? air_night(v_world) : 1.0;   // a night glow: none by day
+    color += (albedo * (emissive * glow_mod + surface_glows) + v_glow * glow_mod) * night;
 
+    // A planet's sea (engine_sea3d.glsl): what lies below it seen through the water.
+    if (sea_on()) color = sea_shade(color, to_eye, dist, sun_in, max(length(dwx), length(dwy)));
     // Fog: what is far away fades into the fog's colour, thicker low down,
-    // glowing with the sun's colour looking towards it.
-    float clear = fog_clear(dist, eye_time.y, v_world.y);
-    color = mix(fog_tint(-to_eye / max(dist, 1e-4)), color, clear);
+    // glowing with the sun's colour looking towards it; from high up, a
+    // planet's air in its place (engine_air3d.glsl).
+    color = air_fog(color, to_eye, dist, v_air_in, v_air_through);
+    color = clouds_over_face(color, dist);   // a planet's cloud deck between the eye and here
     out_color = vec4(color, opaque_alpha());
 }

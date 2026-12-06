@@ -31,6 +31,8 @@ layout(location = 3) in vec2 v_uv;
 layout(location = 4) in vec3 v_shadow;      // the point on the sun's NEAR shadow map
 layout(location = 5) in vec3 v_shadow_far;  // ... and on the FAR one
 layout(location = 6) in vec4 v_tangent;     // xyz: the way u grows (world), w: the bitangent's side
+layout(location = 7) in vec3 v_air_in;      // a planet's air between the eye and here (engine_air3d_walk.glsl) ...
+layout(location = 8) in vec3 v_air_through; // ... and the share of the surface seen through it
 
 // Samplers 1 and 2, after the shadow map (engine_lit3d.glsl's sampler 0).
 layout(set = 2, binding = 1) uniform sampler2D colour_map;
@@ -86,8 +88,9 @@ void main()
             vec2 above = v_world.xz + sun_dir.xz / max(sun_dir.y, 0.1) * (look_cloud.x - v_world.y);
             sun_in *= 1.0 - look_cloud2.x * cloud_density(above);
         }
-        light += sun_color.rgb * sun_facing * sun_in;
-        spec += sun_color.rgb * (sun_in * highlight(n, sun_dir.xyz, view, gloss));
+        vec3 sun = sun_color.rgb * air_sunlight(v_world);   // through a planet's air (engine_air3d.glsl)
+        light += sun * (sun_facing * sun_in);
+        spec += sun * (sun_in * highlight(n, sun_dir.xyz, view, gloss));
     }
     vec3 lamp_diffuse, lamp_spec;
     lamps_shine(n, view, gloss, lamp_diffuse, lamp_spec);
@@ -95,7 +98,6 @@ void main()
     spec += lamp_spec;
     vec3 color = albedo * light + spec * (surface.b * shine.x) + albedo * (surface.a * shine.z);
 
-    float clear = fog_clear(dist, eye_time.y, v_world.y);
-    color = mix(fog_tint(-view), color, clear);
+    color = air_fog(color, to_eye, dist, v_air_in, v_air_through);   // the fog, or a planet's air from high up (engine_air3d.glsl)
     out_color = vec4(color, opaque_alpha());
 }

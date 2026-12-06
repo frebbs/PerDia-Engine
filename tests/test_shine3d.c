@@ -25,12 +25,12 @@ typedef struct Parts { int pattern, detail, strength, shine, gloss; } Parts;
 static Parts take_apart(float code_f)
 {
     const double code = SDL_floor((double)code_f + 0.5);
-    const double shine_code = SDL_floor(code / DEPTH3_CODE_SHINE);
-    const double rest = code - shine_code * DEPTH3_CODE_SHINE;
+    const double shine_code = SDL_floor(code / (double)DEPTH3_CODE_SHINE);
+    const double rest = code - shine_code * (double)DEPTH3_CODE_SHINE;
     return (Parts){
         .pattern = (int)SDL_fmod(rest, DEPTH3_CODE_DETAIL),
-        .detail = (int)SDL_fmod(SDL_floor(rest / DEPTH3_CODE_DETAIL), DEPTH3_CODE_DETAIL),
-        .strength = (int)SDL_floor(rest / DEPTH3_CODE_STRENGTH),
+        .detail = (int)SDL_fmod(SDL_floor(rest / (double)DEPTH3_CODE_DETAIL), (double)DEPTH3_CODE_DETAIL),
+        .strength = (int)SDL_floor(rest / (double)DEPTH3_CODE_STRENGTH),
         .shine = (int)SDL_fmod(shine_code, DEPTH3_SHINE_STEPS + 1),
         .gloss = (int)SDL_floor(shine_code / (DEPTH3_SHINE_STEPS + 1)),
     };

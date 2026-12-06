@@ -92,8 +92,8 @@ void depth3_light_grid(Depth3LightGrid *g, const Depth3Scene *s, float aspect)
         g->slice_z[k] = DEPTH3_CLUSTER_NEAR * SDL_expf((float)(k - 1) / g->slice_scale);
     }
     g->slice_z[DEPTH3_CLUSTER_SLICES] = 1e9f;   /* the last slice reaches on */
-    for (int i = 0; i <= DEPTH3_CLUSTER_X; i++) g->tile_x[i] = (-1.0f + 2.0f * (float)i / DEPTH3_CLUSTER_X) * g->tan_x;
-    for (int j = 0; j <= DEPTH3_CLUSTER_Y; j++) g->tile_y[j] = (1.0f - 2.0f * (float)j / DEPTH3_CLUSTER_Y) * g->tan_y;
+    for (int i = 0; i <= DEPTH3_CLUSTER_X; i++) g->tile_x[i] = (-1.0f + 2.0f * (float)i / (float)DEPTH3_CLUSTER_X) * g->tan_x;
+    for (int j = 0; j <= DEPTH3_CLUSTER_Y; j++) g->tile_y[j] = (1.0f - 2.0f * (float)j / (float)DEPTH3_CLUSTER_Y) * g->tan_y;
     /* The largest box of each slice, by its half-diagonal: the widest
      * tile is the outermost one (its far end spreads most). */
     for (int k = 0; k < DEPTH3_CLUSTER_SLICES; k++) {

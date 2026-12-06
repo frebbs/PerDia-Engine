@@ -1,8 +1,9 @@
 /* =============================================================================
  * render3d/depth3d_water_internal.h: what the water's two files share
  *
- * PRIVATE to render3d/depth3d_water.c (the CPU side) and
- * depth3d_water_gpu.c (the GPU side): the waves as one frame uses them
+ * PRIVATE to render3d/depth3d_water.c (the CPU side),
+ * depth3d_water_gpu.c (the GPU side) and depth3d_sea.c (a planet's sea, whose
+ * pixel shading uses the same waves): the waves as one frame uses them
  * (each wave's phase worked out now, in double, and wrapped), the point
  * phases are measured from, and how a wave fades with distance. A game uses
  * render3d/depth3d_water.h only.
@@ -39,6 +40,10 @@ typedef struct Depth3WaterWaveNow {
 /* The point phases are measured from, for an eye at 'eye' (x or z): the
  * eye rounded to DEPTH3_WATER_ORIGIN_STEP metres. */
 float depth3_water_origin(float eye);
+
+/* The world (x, z) the curve of 'w' drops from, for an eye at 'eye': the
+ * eye's, or the water's fixed top (Depth3Water.curve_fixed). */
+Vec2 depth3_water_curve_top(const Depth3Water *w, Vec3 eye);
 
 /* The waves of 'w' at 'time', their phases measured from (ox, oz), into
  * 'out' (room for DEPTH3_WATER_MAX_WAVES); returns how many. Waves with no

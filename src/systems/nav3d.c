@@ -532,8 +532,10 @@ Nav3dWhy nav3d_why_stand(const Nav3d *n, const Nav3dWorld *w, Vec3 feet, Nav3dRe
     Nav3dReason local;   /* so the code below always has somewhere to write */
     if (out == NULL) out = &local;
     *out = (Nav3dReason){ .why = NAV3D_WHY_OUTSIDE, .at = feet, .towards = feet };
+    /* An unbuilt map has no grid (its cell is 0, and 0 / 0 makes no column), so it is asked first. */
+    if (!n->built) return out->why;
     const int cx = column_x(n, feet.x), cz = column_z(n, feet.z);
-    if (!n->built || !column_inside(n, cx, cz)) return out->why;
+    if (!column_inside(n, cx, cz)) return out->why;
     const float x = n->x0 + (float)cx * n->cell, z = n->z0 + (float)cz * n->cell;
     out->at = out->towards = vec3(x, feet.y, z);
     why_region(n, w, out->at, out->at);

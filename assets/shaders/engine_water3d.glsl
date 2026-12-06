@@ -40,11 +40,12 @@ layout(set = 3, binding = 0) uniform Water {
     vec4 sun_color;      // rgb, a: the shadow's strength (0: none)
     vec4 ambient;        // rgb
     vec4 sky_up;         // rgb, a: one shadow-map texel (uv)
-    vec4 zenith;         // rgb: the sky straight up
-    vec4 air;            // x: the fog's falloff with height, y: the sun's scatter in it
+    vec4 zenith;         // rgb: the sky straight up, a: 1 drawn surface only (Depth3Water.surface_only)
+    vec4 air;            // x: the fog's falloff with height, y: the sun's scatter in it, z, w: a surface-only water's fade (metres)
     vec4 ripples[WATER_MAX_RIPPLES];      // xy: where (world x, z), z: age (seconds), w: strength
     vec4 light_grid;     // the main pass's (engine_depth3d.frag): x, y pixels a tile, z slices per log of distance, w lights shaded
     vec4 light_depth;    // x: the near plane, y: the first slice's far end (metres)
+    vec4 curve_top;      // xy: the world (x, z) the curve drops from: the eye's, or a planet's top (Depth3Water.curve_fixed)
 };
 
 // How much of a wave 'len' metres long a ring keeps 'dist' metres (the

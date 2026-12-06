@@ -7,7 +7,7 @@
 - [About](#about) · [Example](#example)
 - Types: [`KvCallback`](#kvcallback)
 - Constants: [`KV_MAX_KEY`](#kv_max_key-kv_max_value), [`KV_MAX_VALUE`](#kv_max_key-kv_max_value)
-- Functions: [`kv_parse`](#kv_parse), [`kv_parse_int`](#kv_parse_int), [`kv_parse_file`](#kv_parse_file), [`kv_write_file`](#kv_write_file), [`kv_pref_path`](#kv_pref_path), [`kv_appendf`](#kv_appendf)
+- Functions: [`kv_parse`](#kv_parse), [`kv_parse_int`](#kv_parse_int), [`kv_parse_file`](#kv_parse_file), [`kv_write_file`](#kv_write_file), [`kv_pref_path`](#kv_pref_path), [`kv_pref_path_in`](#kv_pref_path_in), [`kv_appendf`](#kv_appendf)
 
 ## About
 
@@ -110,8 +110,18 @@ Builds the full path of 'file_name' in the game's save folder into 'out' ('size'
   profile can do the same (PERDIA_SAVE_DIR=/tmp/try ./perdia_sample).
 ```
 
+Per game (systems/kvfile_pref.c reads game/game_info.h): not in the library a host links; a host calls kv_pref_path_in.
+
 ```c
 bool kv_pref_path(const char *file_name, char *out, size_t size);
+```
+
+### `kv_pref_path_in`
+
+kv_pref_path with the folder's organisation 'org' and application 'app' named by the caller (both BORROWED, only read): the same folder rules, PERDIA_SAVE_DIR included, for a program that is not a game (a host: core/host_settings.h). Depends on no game.
+
+```c
+bool kv_pref_path_in(const char *org, const char *app, const char *file_name, char *out, size_t size);
 ```
 
 ### `kv_appendf`

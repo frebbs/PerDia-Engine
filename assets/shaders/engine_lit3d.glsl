@@ -6,7 +6,8 @@
 // render3d/depth3d_internal.h), noise, the clouds' shadow, the fog, the
 // sun's shadow, the screen-door dither, the lamps' light and the highlights
 // of the sun and the lamps (Blinn-Phong: highlight, lamps_shine), widened
-// where the normal changes within a pixel (antialiased_gloss).
+// where the normal changes within a pixel (antialiased_gloss); and, at its
+// end, a planet's air (engine_air3d.glsl) and its cloud deck (engine_clouds3d.glsl).
 // THE INCLUDING FILE, before the #include line:
 //   - declares the inputs v_world, v_shadow and v_shadow_far (read here);
 //   - defines LIT3D_LAMPS and LIT3D_CLUSTERS, the bindings of the two
@@ -85,7 +86,21 @@ layout(set = 3, binding = 0) uniform Scene {
     vec4 worm_far_axis;    // xyz: the pole of its plane, w: the far stars' brightness
     vec4 worm_far_core;    // xyz: the way to its core
     vec4 worm_nebula;      // rgb: the far nebulae's colour, a: how much of the far sky they cover
+    // A PLANET'S AIR (Depth3Air in render3d/depth3d_air.h; engine_air3d.glsl), all zero with none:
+    vec4 air_centre;       // xyz: the planet's centre, w: the ground's radius (0: no air)
+    vec4 air_shell;        // x: the air's top (a radius), y: Rayleigh's scale height, z: the haze's, w: the haze's g
+    vec4 air_scatter;      // rgb: Rayleigh scattering per metre at the ground, a: the haze's
+    vec4 air_mix;          // x: how much of the shell's look (by the eye's height), y: brightness, z: the haze's dimming over its scattering
     vec4 worm_bend[64];    // the bending table, four to a row (WORMHOLE3_TABLE = 256: render3d/wormhole3d.h)
+    // A PLANET'S CLOUD DECK (Depth3Clouds in render3d/depth3d_clouds.h; engine_clouds3d.glsl), all zero with none:
+    vec4 clouds_shape;     // x: the cover 0..1, y: the deck's base (a radius), z: its top (a radius), w: density a metre
+    vec4 clouds_noise;     // x: noise cells across the planet's radius, y: a first cell (metres), z: the finest, w: the seed
+    vec4 clouds_drift;     // xyz: the wind's slide (noise cells), w: one pixel's angle (radians)
+    vec4 clouds_light;     // rgb: the sunlight on the clouds above the air, w: the shadow's strength
+    vec4 clouds_sky;       // x: the stars by night, y: the twilight's glow, z: 1 with a deck
+    vec4 clouds_axis_x;    // xyz: the planet's own axes in the world
+    vec4 clouds_axis_y;
+    vec4 clouds_axis_z;
 };
 
 const float SKY_SPACE      = 0.0;   // Depth3Sky in render3d/depth3d.h
@@ -215,6 +230,37 @@ float bayer4(vec2 pixel)
     return (M[p.y * 4 + p.x] + 0.5) / 16.0;
 }
 
+// HARD CAPS on the lights' lists (read from a buffer, so never trusted to
+// bound a loop): a list is at most LAMP_MAX long and never runs past the
+// end of the buffer, a light's number is below LAMP_MAX, and the box is
+// worked out in floats clamped before they become integers (a NaN or an
+// infinity turned into an int is undefined: it could pick a box anywhere).
+// A wrong list then shades wrongly for a frame; it can never keep the GPU
+// looping or reading outside its buffers (a lost device).
+const uint LAMP_MAX = 1024u;   // DEPTH3_MAX_SHADED_LIGHTS (render3d/depth3d_lights.h)
+
+// This pixel's box of the view (its tile on the screen, its slice of
+// distance: the same arithmetic as depth3_light_slice): where its list of
+// lights starts in 'cluster' ('first') and how many it holds, capped.
+uint lamp_list(out uint first)
+{
+    first = 0u;
+    float ahead = light_depth.x / max(gl_FragCoord.z, 1e-9);   // reversed depth: depth = near / distance
+    float s = ahead < light_depth.y ? 0.0 : 1.0 + floor(log(ahead / light_depth.y) * light_grid.z);
+    if (!(s >= 0.0)) s = 0.0;   // also a NaN
+    int slice = int(min(s, float(CLUSTER_SLICES - 1)));
+    vec2 t = gl_FragCoord.xy / max(light_grid.xy, vec2(1.0));
+    t = clamp(t, vec2(0.0), vec2(float(CLUSTER_X - 1), float(CLUSTER_Y - 1)));
+    if (!(t.x >= 0.0) || !(t.y >= 0.0)) t = vec2(0.0);
+    ivec2 tile = ivec2(t);
+    uint box = uint((slice * CLUSTER_Y + tile.y) * CLUSTER_X + tile.x);
+    uint total = uint(cluster.length());
+    if (box * 2u + 1u >= total) return 0u;
+    first = cluster[box * 2u];
+    if (first >= total) return 0u;
+    return min(min(cluster[box * 2u + 1u], LAMP_MAX), total - first);
+}
+
 // The point and spot lights reaching this pixel: those listed for its box
 // of the view (its tile on the screen, its slice of distance: the same
 // arithmetic as depth3_light_slice), each falling smoothly to 0 at its
@@ -223,13 +269,10 @@ vec3 lamps_light(vec3 n)
 {
     vec3 sum = vec3(0.0);
     if (light_grid.w < 0.5) return sum;   // no lights this frame: nothing to read
-    float ahead = light_depth.x / max(gl_FragCoord.z, 1e-9);   // reversed depth: depth = near / distance
-    int slice = ahead < light_depth.y ? 0 : min(1 + int(log(ahead / light_depth.y) * light_grid.z), CLUSTER_SLICES - 1);
-    ivec2 tile = min(ivec2(gl_FragCoord.xy / light_grid.xy), ivec2(CLUSTER_X - 1, CLUSTER_Y - 1));
-    uint box = uint((slice * CLUSTER_Y + tile.y) * CLUSTER_X + tile.x);
-    uint first = cluster[box * 2u], count = cluster[box * 2u + 1u];
+    uint first;
+    uint count = lamp_list(first);   // capped: see LAMP_MAX
     for (uint k = 0u; k < count; k++) {
-        uint i = cluster[first + k] * 3u;
+        uint i = min(cluster[first + k], LAMP_MAX - 1u) * 3u;
         vec4 place = lamp[i], color = lamp[i + 1u], cone = lamp[i + 2u];
         vec3 d = place.xyz - v_world;
         float len = length(d);
@@ -282,13 +325,10 @@ void lamps_shine(vec3 n, vec3 view, float gloss, out vec3 diffuse, out vec3 spec
     diffuse = vec3(0.0);
     spec = vec3(0.0);
     if (light_grid.w < 0.5) return;
-    float ahead = light_depth.x / max(gl_FragCoord.z, 1e-9);
-    int slice = ahead < light_depth.y ? 0 : min(1 + int(log(ahead / light_depth.y) * light_grid.z), CLUSTER_SLICES - 1);
-    ivec2 tile = min(ivec2(gl_FragCoord.xy / light_grid.xy), ivec2(CLUSTER_X - 1, CLUSTER_Y - 1));
-    uint box = uint((slice * CLUSTER_Y + tile.y) * CLUSTER_X + tile.x);
-    uint first = cluster[box * 2u], count = cluster[box * 2u + 1u];
+    uint first;
+    uint count = lamp_list(first);   // capped: see LAMP_MAX
     for (uint k = 0u; k < count; k++) {
-        uint i = cluster[first + k] * 3u;
+        uint i = min(cluster[first + k], LAMP_MAX - 1u) * 3u;
         vec4 place = lamp[i], color = lamp[i + 1u], cone = lamp[i + 2u];
         vec3 d = place.xyz - v_world;
         float len = length(d);
@@ -301,3 +341,11 @@ void lamps_shine(vec3 n, vec3 view, float gloss, out vec3 diffuse, out vec3 spec
         if (facing > 0.0) spec += reach * highlight(n, to_light, view, gloss);
     }
 }
+
+// A PLANET'S AIR (render3d/depth3d_air.h): the shell's scattering, the fog's
+// height over a planet, the sunlight through the air, the night glow's share.
+#include "engine_air3d.glsl"
+
+// A PLANET'S CLOUD DECK (render3d/depth3d_clouds.h): its coverage, the walk
+// through it, its shadow on the ground.
+#include "engine_clouds3d.glsl"

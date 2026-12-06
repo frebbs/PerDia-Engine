@@ -391,6 +391,15 @@ const char *renderer_capture_format(const Renderer *r);
  * this undoes that; a point over a bar comes out below 0 or beyond the size. */
 Vec2 renderer_window_to_game(const Renderer *r, float window_x, float window_y);
 
+/* THE PICTURE'S OPTIONS, as a person's settings choose them (the App's
+ * from its save, a host's from core/host_settings.h). Both last across
+ * frames until changed. Bloom: the glow round bright things
+ * (render/postfx.h), on in a new renderer. Cap 1080: the scene drawn at
+ * most 1920 x 1080 and scaled up to a bigger window (cheaper on a big
+ * screen), or (false, a new renderer's) at the window's own pixels. */
+void renderer_set_bloom(Renderer *r, bool on);
+void renderer_set_cap_1080(Renderer *r, bool on);
+
 /* Shifts everything drawn AFTER this call by 'offset' logical units, until
  * changed again or the frame ends. Used for screen shake: the game world is
  * drawn shaken, then the offset is set back to zero for the HUD. */

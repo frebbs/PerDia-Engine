@@ -1,9 +1,12 @@
 /* =============================================================================
  * systems/kvfile.c: the "key = value" format (see kvfile.h)
+ *
+ * Depends on no game, so it is in the library 'perdia' a host links. The
+ * one function that reads the game's save folder's name, kv_pref_path, is
+ * in kvfile_pref.c, compiled for each game.
  * ============================================================================= */
 
 #include "systems/kvfile.h"
-#include "game/game_info.h"   /* the game's name and save folder */
 
 #include <stdarg.h>   /* va_list */
 
@@ -116,7 +119,7 @@ bool kv_write_file(const char *path, const char *text, size_t len)
     return true;
 }
 
-bool kv_pref_path(const char *file_name, char *out, size_t size)
+bool kv_pref_path_in(const char *org, const char *app, const char *file_name, char *out, size_t size)
 {
     /* PERDIA_SAVE_DIR first (kvfile.h): the save folder is then
      * <PERDIA_SAVE_DIR>/<org>/<app>/ on every system. SDL_getenv returns a
@@ -126,17 +129,17 @@ bool kv_pref_path(const char *file_name, char *out, size_t size)
      * if it is there already), then for the whole path. */
     const char *base = SDL_getenv("PERDIA_SAVE_DIR");
     if (base != NULL && base[0] != '\0') {
-        int n = SDL_snprintf(out, size, "%s/%s/%s", base, GAME_SAVE_ORG, GAME_SAVE_APP);
+        int n = SDL_snprintf(out, size, "%s/%s/%s", base, org, app);
         if (n <= 0 || (size_t)n >= size) return false;
         if (!SDL_CreateDirectory(out)) {
             SDL_Log("No save folder (PERDIA_SAVE_DIR: %s): %s", out, SDL_GetError());
             return false;
         }
-        n = SDL_snprintf(out, size, "%s/%s/%s/%s", base, GAME_SAVE_ORG, GAME_SAVE_APP, file_name);
+        n = SDL_snprintf(out, size, "%s/%s/%s/%s", base, org, app, file_name);
         return n > 0 && (size_t)n < size;
     }
     /* SDL creates the folder if needed and returns a string WE OWN. */
-    char *dir = SDL_GetPrefPath(GAME_SAVE_ORG, GAME_SAVE_APP);
+    char *dir = SDL_GetPrefPath(org, app);
     if (dir == NULL) {
         SDL_Log("No save folder: %s", SDL_GetError());
         return false;

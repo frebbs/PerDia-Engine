@@ -6,8 +6,8 @@
 
 - [About](#about) · [Example](#example)
 - Types: [`Depth3VertexUniforms`](#depth3vertexuniforms), [`Depth3FragmentUniforms`](#depth3fragmentuniforms)
-- Constants: [`DEPTH3_SHADOW_MIN_TEXELS`](#depth3_shadow_min_texels-depth3_shadow_max_texels), [`DEPTH3_SHADOW_MAX_TEXELS`](#depth3_shadow_min_texels-depth3_shadow_max_texels)
-- Functions: [`depth3_make_lit_pipeline`](#depth3_make_lit_pipeline), [`depth3_make_shadow_pipeline`](#depth3_make_shadow_pipeline), [`depth3_shadow_texels`](#depth3_shadow_texels), [`depth3_make_sky_cube_pipeline`](#depth3_make_sky_cube_pipeline), [`depth3_reflect_init`](#depth3_reflect_init), [`depth3_reflect_release`](#depth3_reflect_release), [`depth3_reflect_bound`](#depth3_reflect_bound), [`depth3_reflect_bake`](#depth3_reflect_bake), [`depth3_surface_init`](#depth3_surface_init), [`depth3_surface_release`](#depth3_surface_release), [`depth3_surface_bind`](#depth3_surface_bind), [`depth3_surface_poll`](#depth3_surface_poll), [`depth3_bind_lit`](#depth3_bind_lit), [`depth3_upload_buffer`](#depth3_upload_buffer), [`depth3_space_begin_frame`](#depth3_space_begin_frame), [`depth3_space_end_frame`](#depth3_space_end_frame), [`depth3_space_shutdown`](#depth3_space_shutdown), [`depth3_space_push_world`](#depth3_space_push_world), [`depth3_space_draw`](#depth3_space_draw), [`depth3_cull_prepare`](#depth3_cull_prepare), [`depth3_cull_sphere`](#depth3_cull_sphere-depth3_cull_box), [`depth3_cull_box`](#depth3_cull_sphere-depth3_cull_box), [`depth3_cull_reach`](#depth3_cull_reach), [`depth3_mesh_upload`](#depth3_mesh_upload), [`depth3_mesh_draw_shadow`](#depth3_mesh_draw_shadow), [`depth3_mesh_draw_lit`](#depth3_mesh_draw_lit), [`depth3_mesh_order`](#depth3_mesh_order), [`depth3_mesh_shadow_init`](#depth3_mesh_shadow_init), [`depth3_mesh_shutdown`](#depth3_mesh_shutdown), [`depth3_terrain_draw_shadow`](#depth3_terrain_draw_shadow), [`depth3_terrain_draw_lit`](#depth3_terrain_draw_lit), [`depth3_terrain_shadow_init`](#depth3_terrain_shadow_init), [`depth3_terrain_shutdown`](#depth3_terrain_shutdown), [`depth3_model_prepare`](#depth3_model_prepare), [`depth3_model_draw_shadow`](#depth3_model_draw_shadow), [`depth3_model_draw_lit`](#depth3_model_draw_lit), [`depth3_model_shadow_init`](#depth3_model_shadow_init), [`depth3_model_shadow_release`](#depth3_model_shadow_release), [`depth3_model_shutdown`](#depth3_model_shutdown), [`depth3_lights_init`](#depth3_lights_init), [`depth3_lights_shutdown`](#depth3_lights_shutdown), [`depth3_lights_begin`](#depth3_lights_begin), [`depth3_lights_prepare`](#depth3_lights_prepare), [`depth3_lights_pending`](#depth3_lights_pending), [`depth3_lights_upload`](#depth3_lights_upload), [`depth3_lights_uniforms`](#depth3_lights_uniforms), [`depth3_lights_bind`](#depth3_lights_bind), [`depth3_water_draw_lit`](#depth3_water_draw_lit), [`depth3_water_shutdown`](#depth3_water_shutdown)
+- Constants: [`DEPTH3_CLOUD_ROWS`](#depth3_cloud_rows), [`DEPTH3_LIT_FRAGMENT_SAMPLERS`](#depth3_lit_fragment_samplers-depth3_lit_fragment_storage-depth3_lit_fragment_blocks), [`DEPTH3_LIT_FRAGMENT_STORAGE`](#depth3_lit_fragment_samplers-depth3_lit_fragment_storage-depth3_lit_fragment_blocks), [`DEPTH3_LIT_FRAGMENT_BLOCKS`](#depth3_lit_fragment_samplers-depth3_lit_fragment_storage-depth3_lit_fragment_blocks), [`DEPTH3_SHADOW_MIN_TEXELS`](#depth3_shadow_min_texels-depth3_shadow_max_texels), [`DEPTH3_SHADOW_MAX_TEXELS`](#depth3_shadow_min_texels-depth3_shadow_max_texels)
+- Functions: [`depth3_load_lit_fragment`](#depth3_load_lit_fragment), [`depth3_make_lit_pipeline`](#depth3_make_lit_pipeline), [`depth3_make_shadow_pipeline`](#depth3_make_shadow_pipeline), [`depth3_shadow_texels`](#depth3_shadow_texels), [`depth3_make_sky_cube_pipeline`](#depth3_make_sky_cube_pipeline), [`depth3_reflect_init`](#depth3_reflect_init), [`depth3_reflect_release`](#depth3_reflect_release), [`depth3_reflect_bound`](#depth3_reflect_bound), [`depth3_reflect_bake`](#depth3_reflect_bake), [`depth3_surface_init`](#depth3_surface_init), [`depth3_surface_release`](#depth3_surface_release), [`depth3_surface_bind`](#depth3_surface_bind), [`depth3_surface_poll`](#depth3_surface_poll), [`depth3_bind_lit`](#depth3_bind_lit), [`depth3_upload_buffer`](#depth3_upload_buffer), [`depth3_space_begin_frame`](#depth3_space_begin_frame), [`depth3_space_end_frame`](#depth3_space_end_frame), [`depth3_space_shutdown`](#depth3_space_shutdown), [`depth3_space_push_world`](#depth3_space_push_world), [`depth3_space_draw`](#depth3_space_draw), [`depth3_ground_prepare`](#depth3_ground_prepare), [`depth3_ground_push`](#depth3_ground_push), [`depth3_cull_prepare`](#depth3_cull_prepare), [`depth3_cull_sphere`](#depth3_cull_sphere-depth3_cull_box), [`depth3_cull_box`](#depth3_cull_sphere-depth3_cull_box), [`depth3_cull_reach`](#depth3_cull_reach), [`depth3_mesh_upload`](#depth3_mesh_upload), [`depth3_mesh_draw_shadow`](#depth3_mesh_draw_shadow), [`depth3_mesh_draw_lit`](#depth3_mesh_draw_lit), [`depth3_mesh_order`](#depth3_mesh_order), [`depth3_mesh_shadow_init`](#depth3_mesh_shadow_init), [`depth3_mesh_shutdown`](#depth3_mesh_shutdown), [`depth3_terrain_draw_shadow`](#depth3_terrain_draw_shadow), [`depth3_terrain_draw_lit`](#depth3_terrain_draw_lit), [`depth3_terrain_shadow_init`](#depth3_terrain_shadow_init), [`depth3_terrain_shutdown`](#depth3_terrain_shutdown), [`depth3_model_prepare`](#depth3_model_prepare), [`depth3_model_draw_shadow`](#depth3_model_draw_shadow), [`depth3_model_draw_lit`](#depth3_model_draw_lit), [`depth3_model_shadow_init`](#depth3_model_shadow_init), [`depth3_model_shadow_release`](#depth3_model_shadow_release), [`depth3_model_shutdown`](#depth3_model_shutdown), [`depth3_lights_init`](#depth3_lights_init), [`depth3_lights_shutdown`](#depth3_lights_shutdown), [`depth3_lights_begin`](#depth3_lights_begin), [`depth3_lights_prepare`](#depth3_lights_prepare), [`depth3_lights_pending`](#depth3_lights_pending), [`depth3_lights_upload`](#depth3_lights_upload), [`depth3_lights_uniforms`](#depth3_lights_uniforms), [`depth3_lights_bind`](#depth3_lights_bind), [`depth3_water_draw_lit`](#depth3_water_draw_lit), [`depth3_water_shutdown`](#depth3_water_shutdown), [`depth3_air_fit`](#depth3_air_fit), [`depth3_air_uniforms`](#depth3_air_uniforms), [`depth3_air_vertex_uniforms`](#depth3_air_vertex_uniforms), [`depth3_clouds_uniforms`](#depth3_clouds_uniforms)
 
 ## About
 
@@ -36,7 +36,23 @@ typedef struct Depth3VertexUniforms {
     float view_projection[16];   /* the camera: world to clip space */
     float sun_matrix[DEPTH3_SHADOW_CASCADES][16];   /* the sun: world to each shadow map (depth3_shadow_matrix) */
     float shadow_bias[4];        /* x, y: metres out along the normal before the near, far shadow test */
+    /* A PLANET'S AIR (depth3d_air.h), for each vertex's walk (engine_air3d_walk.glsl): the fragment block's rows of the same names, copied (depth3_air_vertex_uniforms). */
+    float eye_time[4];
+    float sun_dir[4];
+    float sun_color[4];
+    float air_centre[4];
+    float air_shell[4];
+    float air_scatter[4];
+    float air_mix[4];
 } Depth3VertexUniforms;
+```
+
+### `DEPTH3_CLOUD_ROWS`
+
+The rows of the cloud deck at the block's end (clouds_shape .. clouds_axis_z).
+
+```c
+enum { DEPTH3_CLOUD_ROWS = 8 };
 ```
 
 ### `Depth3FragmentUniforms`
@@ -93,8 +109,42 @@ typedef struct Depth3FragmentUniforms {
     float worm_far_axis[4];   /* xyz: the pole of its plane, w: its stars' brightness */
     float worm_far_core[4];   /* xyz: the way to its core (square to the pole), w: unused */
     float worm_nebula[4];  /* rgb: the far nebulae's colour, a: how much they cover */
+    /* A PLANET'S AIR (Depth3Air, depth3d_air.h; engine_air3d.glsl), all zero with none: */
+    float air_centre[4];   /* xyz: the planet's centre, w: the ground's radius (0: no air) */
+    float air_shell[4];    /* x: the air's top (a radius), y: Rayleigh's scale height, z: the haze's, w: the haze's g */
+    float air_scatter[4];  /* rgb: Rayleigh scattering per metre at the ground, a: the haze's */
+    float air_mix[4];      /* x: how much of the shell's look (depth3_air_space), y: brightness, z: the haze's dimming over its scattering */
     float worm_bend[WORMHOLE3_TABLE / 4][4];   /* the bending table (wormhole3_table), four to a row */
+    /* A PLANET'S CLOUD DECK (Depth3Clouds, depth3d_clouds.h; engine_clouds3d.glsl), all zero with none: */
+    float clouds_shape[4];   /* x: the cover 0..1, y: the deck's base (a radius), z: its top (a radius), w: density a metre */
+    float clouds_noise[4];   /* x: noise cells across the planet's radius, y: a first cell (metres), z: the finest, w: the seed */
+    float clouds_drift[4];   /* xyz: the wind's slide (noise cells), w: one pixel's angle (radians) */
+    float clouds_light[4];   /* rgb: the sunlight on the clouds above the air, w: the shadow's strength */
+    float clouds_sky[4];     /* x: the stars by night, y: the twilight's glow, z: 1 with a deck */
+    float clouds_axis_x[4];  /* xyz: the planet's own x axis in the world */
+    float clouds_axis_y[4];  /* ... its y */
+    float clouds_axis_z[4];  /* ... its z */
 } Depth3FragmentUniforms;
+```
+
+### `DEPTH3_LIT_FRAGMENT_SAMPLERS`, `DEPTH3_LIT_FRAGMENT_STORAGE`, `DEPTH3_LIT_FRAGMENT_BLOCKS`
+
+What engine_depth3d.frag declares, the lit pass's pixel shader that every kind of lit geometry shares: its samplers (shadow_map, detail_map, sky_cube, surface_colour, surface_map), its storage buffers (Lamps, Clusters) and its uniform blocks (Scene, Surfaces, Sea, Ground). A pipeline made with FEWER than the shader reads has no place for the rest: on Vulkan the shader then reads a descriptor that was never written, which can fault the GPU (VK_ERROR_DEVICE_LOST). So every pipeline gets the shader from depth3_load_lit_fragment, never from its own numbers; tests/test_depth3d_sea.c reads the compiled shader and checks these.
+
+```c
+enum {
+    DEPTH3_LIT_FRAGMENT_SAMPLERS = 5,
+    DEPTH3_LIT_FRAGMENT_STORAGE  = 2,
+    DEPTH3_LIT_FRAGMENT_BLOCKS   = 4,
+};
+```
+
+### `depth3_load_lit_fragment`
+
+Loads engine_depth3d.frag with the counts above (the caller releases it once its pipeline is made). NULL (logged by shader_load_storage) on failure.
+
+```c
+SDL_GPUShader *depth3_load_lit_fragment(Depth3 *d);
 ```
 
 ### `depth3_make_lit_pipeline`
@@ -259,6 +309,24 @@ Draws the frame's streamed vertices (the pipeline and the vertex buffer bound, d
 
 ```c
 void depth3_space_draw(Depth3 *d, SDL_GPURenderPass *pass, SDL_GPUCommandBuffer *cmd);
+```
+
+**Natural ground's detail (depth3d_ground.c)**
+
+### `depth3_ground_prepare`
+
+Works out this frame's block 'Ground' into d->ground.rows for 'scene' (its eye and its look): depth3_end, once a frame.
+
+```c
+void depth3_ground_prepare(Depth3 *d, const Depth3Scene *scene);
+```
+
+### `depth3_ground_push`
+
+Pushes the block 'Ground' as the fragment shader's fourth (depth3_bind_lit's).
+
+```c
+void depth3_ground_push(const Depth3 *d, SDL_GPUCommandBuffer *cmd);
 ```
 
 **Culling (depth3d_cull.c)**
@@ -504,4 +572,36 @@ Releases what depth3d_water_gpu.c made on the pass (safe if nothing).
 
 ```c
 void depth3_water_shutdown(Depth3 *d);
+```
+
+### `depth3_air_fit`
+
+A PLANET'S AIR (depth3d_air.c). The scene the pass draws, fitted to the eye's height in the air: 'scene' itself when nothing changes, else '\*fitted' (written: a copy) with the sun's shadows off above the air's shadow_height and the sky box pushed out beyond the planet's far side.
+
+```c
+const Depth3Scene *depth3_air_fit(const Depth3Scene *scene, Depth3Scene *fitted);
+```
+
+### `depth3_air_uniforms`
+
+The air's rows of the block Scene (air_centre .. air_mix) from scene->air; left zero with no air.
+
+```c
+void depth3_air_uniforms(const Depth3Scene *s, Depth3FragmentUniforms *u);
+```
+
+### `depth3_air_vertex_uniforms`
+
+The vertex block's air rows (eye_time .. air_mix) copied from the fragment block 'fu' (filled first: fill_uniforms in depth3d.c), so each vertex walks the same air as the sky's pixels.
+
+```c
+void depth3_air_vertex_uniforms(const Depth3FragmentUniforms *fu, Depth3VertexUniforms *vu);
+```
+
+### `depth3_clouds_uniforms`
+
+A PLANET'S CLOUD DECK (depth3d_clouds.c). The deck's rows of the block Scene (clouds_shape .. clouds_axis_z) from scene->air.clouds, left zero with no air or no deck; with one, the ground sky's own flat cloud layer (the row 'air''s cover) is turned off. Called after depth3_air_uniforms.
+
+```c
+void depth3_clouds_uniforms(const Depth3Scene *s, Depth3FragmentUniforms *u);
 ```

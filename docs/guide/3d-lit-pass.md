@@ -173,8 +173,8 @@ up. The LATHE 3D lab (`labs/game/lab_lathe3d.c`, `PERDIA_LAB=lathe3d`) shows a t
 pylon, each kept as a refilled mesh; FIRE changes the segments.
 
 **A whole planet, finer where the eye is** (`render3d/planet3d.h`, engine 0.50). A sphere whose surface is the
-game's own function: for a direction from the centre, the height above the radius and the colour
-(`Planet3Surface`; it must be pure and continuous, since it runs on worker threads). The planet is a cube sphere,
+game's own function: for a direction from the centre, the height above the radius, the colour and a glow
+(`Planet3Surface` filling a `Planet3Sample`; it must be pure and continuous, since it runs on worker threads). The planet is a cube sphere,
 each face the root of a quadtree of patches, every patch the same grid; a patch splits while one of its quads would
 span more than `target` pixels from the eye and while it can be seen (in front of the horizon, inside a cone round
 the view), and only when its four children are built, so the planet never has a hole and a place refines a level
@@ -218,6 +218,39 @@ run: tests and collecting passes use that. `planet3_settle` builds the first vie
 patch with no `Depth3` and no GPU, which is how `perdia_gen` writes a planet to a file. The surface is usually
 `core/noise3d.h` sampled at the direction times the radius. The PLANET 3D lab (`labs/game/lab_planet3d.c`,
 `PERDIA_LAB=planet3d`) is a globe of that noise, FIRE changing the queue's workers; `view/view_planet.c` is a host's.
+
+**A planet's air, from orbit to the street** (`render3d/depth3d_air.h`). `scene.air` is a shell of air round a
+planet (its centre in the scene's world, its radius, an Earth-like air from `depth3_air_default`): the pass then
+draws single scattering through it, the faces' share worked out at their vertices and the sky's at its pixels: the
+thin bright limb against space, the day side hazed blue, sunlight reddened by a long way through the air near the
+terminator, the sky turning black as the eye climbs. The ground's own sky and fog (`scene.sky`, `scene.fog`) are
+what is seen below `blend_low` (2 km) and give way to the shell's look by `blend_high` (25 km), so a game keeps
+the ground look it tuned; the fog's height is measured from the planet's surface. The pass fits itself to the
+eye's height each frame: no sun shadows above `shadow_height` (3 km), the sky box beyond the planet. A planet's
+night lights: a surface's `Planet3Sample.glow`, the desc's `glow` colour, and `depth3_material_night` on its
+pattern, so they show only where the sun is down (any face can take the flag: windows lit at dusk).
+<!-- from: labs/game/lab_planet_air.c -->
+```c
+    const Planet3Desc desc = {
+        .radius = RADIUS, .relief = RELIEF, .surface = lab_planet_air_surface, .ctx = NULL, .slots = SLOTS,
+        .pattern = depth3_material_night(depth3_material_code(DEPTH3_PATTERN_PLAIN, 0, 0.0f)),   /* towns glow by night */
+        .glow = CITY_LIGHT, .jobs = &g_jobs,
+    };
+    ...
+    const double eye_y = (double)ground_below() + height;
+    scene->eye = vec3(0.0f, (float)eye_y, 0.0f);
+    ...
+    depth3_air_default(&scene->air, vec3(0.0f, -(float)RADIUS, 0.0f), (float)RADIUS);
+    ...
+    const Planet3Turn turn = planet3_turn_below(LAT, LON);
+    const DVec3 centre = dvec3(0.0, -RADIUS, 0.0);
+    ...
+    planet3_draw(&g_planet, d, centre, &turn);
+```
+The world is placed so the point under the eye is straight down with sea level at y = 0 there (`planet3_turn_below`):
+the ground's sky, clouds and fog, which take y as up, are then right where the eye is. A game's ground look by day
+and night stays its own: the PLANET AIR lab (`labs/game/lab_planet_air.c`, `PERDIA_LAB=planet_air`) darkens and
+reddens its fog, zenith and sun by `depth3_air_sunlight` at the eye. FIRE there moves the sun: day, dusk, night.
 
 ## The sky
 The pass draws its own sky: `depth3_scene_default` sets `sky_box` (10,000 km) and `depth3_end` draws a box that far

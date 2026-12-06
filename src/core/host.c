@@ -35,7 +35,16 @@
  * and serial number, e.g. "H4ZM812544"). Useful for test runs that
  * shouldn't pop up on the screen you're working on. All monitors are logged
  * so you can see the names and numbers. */
-SDL_DisplayID host_pick_display(void)
+SDL_DisplayID host_display_id(int number)
+{
+    int count = 0;
+    SDL_DisplayID *displays = SDL_GetDisplays(&count);   /* a NEW array, OWNED here: freed below */
+    const SDL_DisplayID id = displays != NULL && number >= 1 && number <= count ? displays[number - 1] : 0;
+    SDL_free(displays);   /* safe on NULL */
+    return id;
+}
+
+SDL_DisplayID host_pick_display(int number)
 {
     int count = 0;
     /* SDL_GetDisplays returns a NEW array that WE own: free it with SDL_free. */
@@ -62,16 +71,21 @@ SDL_DisplayID host_pick_display(void)
     if (want != NULL) {
         SDL_Log(chosen ? "PERDIA_DISPLAY=%s: using it" : "PERDIA_DISPLAY=%s: no such display, ignored", want);
     }
+    if (chosen == 0 && number > 0) {   /* no PERDIA_DISPLAY: the caller's (a saved setting) */
+        chosen = host_display_id(number);
+        if (chosen == 0) SDL_Log("Display %d: no such display, the desktop decides", number);
+    }
     return chosen;
 }
 
-HostOpenResult host_open_window_and_gpu(const char *title, int width, int height, bool focusable, HostWindow *out)
+HostOpenResult host_open_window_and_gpu(const char *title, int width, int height, bool focusable, int display,
+                                        HostWindow *out)
 {
     *out = (HostWindow){ 0 };
     /* HIGH_PIXEL_DENSITY asks for full-resolution pixels on HiDPI screens.
      * The window is created from a property set (SDL's "named arguments") so
      * it can be placed on a chosen monitor: see host_pick_display(). */
-    out->display = host_pick_display();
+    out->display = host_pick_display(display);
     SDL_PropertiesID props = SDL_CreateProperties();
     SDL_SetStringProperty(props, SDL_PROP_WINDOW_CREATE_TITLE_STRING, title);
     SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_WIDTH_NUMBER, width);
@@ -143,10 +157,11 @@ bool host_init(Host *h, const HostDesc *desc)
     HostWindow opened;
     const bool unattended = h->desc.frames > 0;   /* plays by itself: never takes the keyboard */
     const HostOpenResult result = host_open_window_and_gpu(h->desc.title ? h->desc.title : "PerDia Engine", w, ht, !unattended,
-                                                           &opened);
+                                                           h->desc.display, &opened);
     h->window = opened.window;   /* kept even on a failure: host_shutdown releases them */
     h->gpu = opened.gpu;
     h->display = opened.display;
+    h->present = SDL_GPU_PRESENTMODE_VSYNC;   /* what SDL_ClaimWindowForGPUDevice sets */
     if (result != HOST_OPEN_OK || !renderer_init(&h->renderer, h->gpu, h->window)) {
         host_shutdown(h, NULL, NULL);
         return false;
@@ -185,6 +200,50 @@ void host_set_fullscreen(Host *h, bool on)
     } else {
         SDL_Log("SDL_SetWindowFullscreen failed: %s", SDL_GetError());
     }
+}
+
+SDL_GPUPresentMode host_present_mode(int vsync, bool mailbox_ok, bool immediate_ok)
+{
+    switch (vsync) {
+    case HOST_VSYNC_OFF:
+        if (immediate_ok) return SDL_GPU_PRESENTMODE_IMMEDIATE;
+        return mailbox_ok ? SDL_GPU_PRESENTMODE_MAILBOX : SDL_GPU_PRESENTMODE_VSYNC;
+    case HOST_VSYNC_MAILBOX:
+        return mailbox_ok ? SDL_GPU_PRESENTMODE_MAILBOX : SDL_GPU_PRESENTMODE_VSYNC;
+    default:
+        return SDL_GPU_PRESENTMODE_VSYNC;   /* HOST_VSYNC_ON, and anything out of range */
+    }
+}
+
+void host_set_vsync(Host *h, int vsync)
+{
+    if (h->window == NULL || h->gpu == NULL) return;
+    const bool mailbox_ok = SDL_WindowSupportsGPUPresentMode(h->gpu, h->window, SDL_GPU_PRESENTMODE_MAILBOX);
+    const bool immediate_ok = SDL_WindowSupportsGPUPresentMode(h->gpu, h->window, SDL_GPU_PRESENTMODE_IMMEDIATE);
+    const SDL_GPUPresentMode mode = host_present_mode(vsync, mailbox_ok, immediate_ok);
+    if (mode == h->present) return;
+    /* SDR: the window's ordinary 8-bit colours, as the swapchain was made. */
+    if (SDL_SetGPUSwapchainParameters(h->gpu, h->window, SDL_GPU_SWAPCHAINCOMPOSITION_SDR, mode)) {
+        h->present = mode;
+    } else {
+        SDL_Log("host: present mode %d refused: %s", (int)mode, SDL_GetError());
+    }
+}
+
+void host_set_display(Host *h, int number)
+{
+    if (h->window == NULL) return;
+    const SDL_DisplayID id = host_display_id(number);
+    if (id == 0) {   /* the desktop's choice: the window stays where it is */
+        if (number <= 0) h->display = 0;
+        return;
+    }
+    if (id == h->display && SDL_GetDisplayForWindow(h->window) == id) return;
+    h->display = id;
+    const bool full = h->fullscreen;
+    if (full) host_set_fullscreen(h, false);   /* a fullscreen window moves by leaving, moving and going back */
+    SDL_SetWindowPosition(h->window, SDL_WINDOWPOS_CENTERED_DISPLAY(id), SDL_WINDOWPOS_CENTERED_DISPLAY(id));
+    if (full) host_set_fullscreen(h, true);
 }
 
 /* The frame just drawn, from the renderer's capture to the .bmp file

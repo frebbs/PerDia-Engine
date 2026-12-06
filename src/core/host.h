@@ -57,8 +57,9 @@
  * interface. A host with a show HUD passes RENDER_LAYERS_SHOW.
  *
  * KNOWN LIMITS (on purpose: the frame pacing of core/pacing.h reads a
- * game's tuning, so it is per-game): vsync on, no frame-rate cap, no
- * smoothing of the frame's length to whole ticks. A hidden or minimised
+ * game's tuning, so it is per-game): vsync on unless the host asks
+ * otherwise (host_set_vsync; a host's saved settings: core/host_settings.h),
+ * no frame-rate cap, no smoothing of the frame's length to whole ticks. A hidden or minimised
  * window draws nothing and sleeps a tick a frame instead. The logical size
  * is the renderer's, 1920 x 1080 (core/config.h): HostDesc chooses the
  * window's size, not the picture's.
@@ -109,17 +110,25 @@ typedef enum HostOpenResult {
     HOST_OPEN_NO_SWAPCHAIN,   /* a device, but it cannot draw into the window */
 } HostOpenResult;
 
-/* The monitor to open on: 0 (the desktop decides), or the one the
- * environment variable PERDIA_DISPLAY names, by number (1 = the first SDL
- * lists) or by part of its name. Logs every monitor. Needs SDL's video. */
-SDL_DisplayID host_pick_display(void);
+/* The monitor to open on. The environment variable PERDIA_DISPLAY wins (a
+ * test run kept off the screen being worked on): the monitor it names, by
+ * number (1 = the first SDL lists) or by part of its name. Otherwise
+ * monitor 'number' (1 = the first; HostDesc.display, a saved setting), and
+ * 0 when 'number' is 0 or names no monitor: the desktop decides. Logs every
+ * monitor. Needs SDL's video. */
+SDL_DisplayID host_pick_display(int number);
+
+/* Monitor 'number' (1 = the first SDL lists), or 0 when 'number' is 0 or
+ * below, or there is no such monitor (or no video). Logs nothing. */
+SDL_DisplayID host_display_id(int number);
 
 /* Opens a resizable, high-density window of 'width' x 'height' on the
- * monitor host_pick_display chooses, a GPU device (SPIR-V or MSL shaders;
+ * monitor host_pick_display(display) chooses (0: the desktop's choice), a GPU device (SPIR-V or MSL shaders;
  * the debug layer on in a Debug build) and joins them. 'focusable' false:
  * the window never takes the keyboard (an unattended run). Each failure is
  * logged with SDL's reason, which SDL_GetError still holds on return. */
-HostOpenResult host_open_window_and_gpu(const char *title, int width, int height, bool focusable, HostWindow *out);
+HostOpenResult host_open_window_and_gpu(const char *title, int width, int height, bool focusable, int display,
+                                        HostWindow *out);
 
 /* ---- Raw input -------------------------------------------------------------- */
 
@@ -201,6 +210,8 @@ typedef struct HostDesc {
     int         window_width;    /* the window, in window units; 0: half the logical size (960 x 540) */
     int         window_height;
     bool        fullscreen;      /* start fullscreen */
+    int         display;         /* the monitor to open on: 0 the desktop's choice, N the Nth SDL lists (1 = the
+                                  * first); PERDIA_DISPLAY wins over it (host_pick_display) */
     int         tick_rate;       /* updates a second; 0: 60 */
     int         frames;          /* 0: run until host_quit or the window closes; N: draw N frames and quit */
     const char *snap_path;       /* BORROWED (must outlive the Host): a .bmp to save one frame into; NULL: none */
@@ -235,6 +246,7 @@ typedef struct Host {
     HostInput      input;       /* this tick's input */
     bool           running;     /* host_run goes on while true */
     bool           fullscreen;  /* the window's state as last set */
+    SDL_GPUPresentMode present; /* the swapchain's present mode as last set: VSYNC from the start (host_set_vsync) */
     double         tick_seconds;
     Uint64         ticks;       /* updates run so far */
     Uint64         frames;      /* frames drawn so far */
@@ -269,6 +281,35 @@ void host_quit(Host *h);
 
 /* Fullscreen on or off (a no-op without a window). */
 void host_set_fullscreen(Host *h, bool on);
+
+/* How frames are handed to the display (HostSettings.vsync, core/host_settings.h). */
+typedef enum HostVsync {
+    HOST_VSYNC_ON,        /* wait for the display's refresh: no tearing, no frame wasted (the default) */
+    HOST_VSYNC_OFF,       /* do not wait: IMMEDIATE (may tear), else MAILBOX, else VSYNC */
+    HOST_VSYNC_MAILBOX,   /* draw as fast as it goes, show the newest finished frame: no tearing; else VSYNC */
+    HOST_VSYNC_COUNT
+} HostVsync;
+
+/* The present mode for 'vsync' (a HostVsync; out of range: ON) on a window
+ * that supports MAILBOX ('mailbox_ok') and IMMEDIATE ('immediate_ok');
+ * VSYNC is always supported. Pure. */
+SDL_GPUPresentMode host_present_mode(int vsync, bool mailbox_ok, bool immediate_ok);
+
+/* Sets the swapchain's present mode for 'vsync' (host_present_mode, asked of
+ * the window), into h->present. Call it outside the draw (from the update,
+ * or before host_run): the swapchain must not be holding a frame. A no-op
+ * without a window or a device; a mode the swapchain refuses is logged and
+ * VSYNC stays. */
+void host_set_vsync(Host *h, int vsync);
+
+/* Moves the window to monitor 'number' (host_display_id; 0: stays where it
+ * is, and the desktop decides from then on): centred on it, or fullscreen
+ * on it when the window is fullscreen (it leaves fullscreen, moves and goes
+ * back). Into h->display. A no-op without a window, for a monitor that is
+ * not there, or for the one it is already on. On purpose: some desktops
+ * (Wayland's) do not let a program place its window; there only the
+ * fullscreen window follows. */
+void host_set_display(Host *h, int number);
 
 /* Waits for the GPU to finish, calls cb->gpu_shutdown (the caller's GPU
  * objects go while the device lives), releases the renderer, logs any GPU

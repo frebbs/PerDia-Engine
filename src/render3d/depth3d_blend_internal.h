@@ -49,8 +49,8 @@ struct Depth3BlendPass {
 /* A new frame: no quads, the state back to its defaults (depth3_begin). */
 void depth3_blend_begin_frame(Depth3 *d);
 /* Before the frame's copy pass: makes the GPU objects if this is the first
- * frame with quads, sorts the quads for the scene's eye and writes them
- * into the transfer buffer. True when the second pass must run this frame
+ * frame with quads or volumes, sorts the quads for the scene's eye and writes them
+ * into the transfer buffer, readies the volumes (depth3_volume_prepare). True when the second pass must run this frame
  * (the main pass then keeps its colour and depth, writes each pixel's
  * depth into the picture's alpha and resolves into depth3_blend_scene). */
 bool depth3_blend_prepare(Depth3 *d, const Depth3Scene *scene);

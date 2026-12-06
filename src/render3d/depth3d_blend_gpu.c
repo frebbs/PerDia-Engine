@@ -27,9 +27,16 @@
  * render pass on the same targets (loaded, not cleared), draws, and
  * resolves into the pass's picture. Without multisampling the main pass
  * draws straight into the picture, which is copied (a blit) for reading.
+ *
+ * VOLUMES (render3d/depth3d_volume.h) are drawn in this same pass and need
+ * the same scene copy: a frame with a volume and no quad runs it too. The
+ * volumes and the quads go far to near by their centres: the quads are one
+ * sorted run, drawn in pieces, each volume between the quads farther and
+ * nearer than it.
  * ============================================================================= */
 #include "render3d/depth3d_blend.h"
 #include "render3d/depth3d_blend_internal.h"
+#include "render3d/depth3d_volume_internal.h"   /* the volumes, drawn in this same pass (depth3d_volume.h) */
 
 #include "render/gpu_ledger.h"   /* gpu_create_... / gpu_release_...: every GPU object counted */
 #include "render/postfx.h"       /* POSTFX_HDR_FORMAT */
@@ -203,10 +210,14 @@ void depth3_blend_shutdown(Depth3 *d)
 
 bool depth3_blend_prepare(Depth3 *d, const Depth3Scene *scene)
 {
+    const bool volumes = depth3_volume_prepare(d);   /* volumes to draw: this pass runs for them too */
+    if (d->blend == NULL && volumes) d->blend = SDL_calloc(1, sizeof *d->blend);   /* zeroed: no GPU object yet */
     struct Depth3BlendPass *p = d->blend;
     if (p == NULL) return false;
     p->draw_count = 0;
-    if (d->blend_count == 0 || d->gpu == NULL || !ensure_objects(d) || !ensure_scene(d)) return false;
+    if ((d->blend_count == 0 && !volumes) || d->gpu == NULL || !ensure_objects(d) || !ensure_scene(d)) return false;
+    p->near = SDL_max(scene->near, 1e-6f);
+    if (d->blend_count == 0) return true;   /* volumes alone */
     depth3_blend_order(p->quads, d->blend_count, scene->eye, p->keys);
     /* cycle = true: last frame's instances may still be read by the GPU. */
     Depth3BlendInstance *dst = SDL_MapGPUTransferBuffer(d->gpu, p->transfer, true);
@@ -219,7 +230,6 @@ bool depth3_blend_prepare(Depth3 *d, const Depth3Scene *scene)
     }
     SDL_UnmapGPUTransferBuffer(d->gpu, p->transfer);
     p->draw_count = d->blend_count;
-    p->near = SDL_max(scene->near, 1e-6f);
     return true;
 }
 
@@ -237,10 +247,54 @@ SDL_GPUTexture *depth3_blend_scene(const Depth3 *d)
     return d->blend != NULL ? d->blend->scene : NULL;
 }
 
+/* Quads 'first' .. 'first' + 'count' - 1 of the frame's sorted run, with
+ * everything they read bound again (a volume drawn between two pieces
+ * binds its own pipeline, samplers and second block). */
+static void draw_quads(Depth3 *d, SDL_GPURenderPass *pass, SDL_GPUCommandBuffer *cmd, const Depth3VertexUniforms *vu,
+                       const Depth3FragmentUniforms *fu, Uint32 first, Uint32 count)
+{
+    const struct Depth3BlendPass *p = d->blend;
+    if (count == 0) return;
+    SDL_BindGPUGraphicsPipeline(pass, p->pipeline);
+    const SDL_GPUBufferBinding binding = { .buffer = p->buffer, .offset = 0 };
+    SDL_BindGPUVertexBuffers(pass, 0, &binding, 1);
+    const SDL_GPUTextureSamplerBinding samplers[2] = {
+        { .texture = d->shadow_map, .sampler = d->shadow_sampler },
+        { .texture = p->scene, .sampler = p->nearest },
+    };
+    SDL_BindGPUFragmentSamplers(pass, 0, samplers, 2);
+    depth3_lights_bind(d, pass);   /* the main pass's light lists (storage buffers after the two samplers) */
+    const BlendUniforms bu = { .fade = { p->near, d->look.veil_near, d->look.veil_near_fade, 0.0f } };
+    SDL_PushGPUVertexUniformData(cmd, 0, vu, sizeof *vu);
+    SDL_PushGPUFragmentUniformData(cmd, 0, fu, sizeof *fu);
+    SDL_PushGPUFragmentUniformData(cmd, 1, &bu, sizeof bu);
+    SDL_DrawGPUPrimitives(pass, 6, count, 0, first);   /* six corners a quad, one instance each, from 'first' on */
+}
+
+/* The quads and the volumes, far to near: each volume after the quads
+ * farther than it (the quads' keys are sorted far to near too). */
+static void draw_all(Depth3 *d, SDL_GPURenderPass *pass, SDL_GPUCommandBuffer *cmd, const Depth3VertexUniforms *vu,
+                     const Depth3FragmentUniforms *fu)
+{
+    const struct Depth3BlendPass *p = d->blend;
+    Depth3BlendKey volumes[DEPTH3_MAX_VOLUMES];
+    const Vec3 eye = vec3(fu->eye_time[0], fu->eye_time[1], fu->eye_time[2]);
+    depth3_volume_order(d, eye, volumes);   /* nothing written when there is none */
+    Uint32 next = 0;                        /* the first quad not drawn yet */
+    for (Uint32 i = 0; i < d->volume_count && depth3_volumes(d) != NULL; i++) {
+        Uint32 end = next;
+        while (end < p->draw_count && p->keys[end].distance2 >= volumes[i].distance2) end++;
+        draw_quads(d, pass, cmd, vu, fu, next, end - next);
+        next = end;
+        depth3_volume_draw(d, pass, cmd, vu, fu, volumes[i].index, p->scene, p->nearest);
+    }
+    draw_quads(d, pass, cmd, vu, fu, next, p->draw_count - next);
+}
+
 void depth3_blend_pass(Depth3 *d, SDL_GPUCommandBuffer *cmd, const Depth3VertexUniforms *vu, const Depth3FragmentUniforms *fu)
 {
     const struct Depth3BlendPass *p = d->blend;
-    if (p == NULL || p->draw_count == 0) return;
+    if (p == NULL || (p->draw_count == 0 && depth3_volumes(d) == NULL)) return;
     const bool msaa = d->color_msaa != NULL;
     if (!msaa) {
         /* No multisampling: the main pass drew straight into the picture,
@@ -271,20 +325,7 @@ void depth3_blend_pass(Depth3 *d, SDL_GPUCommandBuffer *cmd, const Depth3VertexU
         SDL_Log("depth3: the blended pass could not begin: %s", SDL_GetError());
         return;
     }
-    SDL_BindGPUGraphicsPipeline(pass, p->pipeline);
-    const SDL_GPUBufferBinding binding = { .buffer = p->buffer, .offset = 0 };
-    SDL_BindGPUVertexBuffers(pass, 0, &binding, 1);
-    const SDL_GPUTextureSamplerBinding samplers[2] = {
-        { .texture = d->shadow_map, .sampler = d->shadow_sampler },
-        { .texture = p->scene, .sampler = p->nearest },
-    };
-    SDL_BindGPUFragmentSamplers(pass, 0, samplers, 2);
-    depth3_lights_bind(d, pass);   /* the main pass's light lists (storage buffers after the two samplers) */
-    const BlendUniforms bu = { .fade = { p->near, d->look.veil_near, d->look.veil_near_fade, 0.0f } };
-    SDL_PushGPUVertexUniformData(cmd, 0, vu, sizeof *vu);
-    SDL_PushGPUFragmentUniformData(cmd, 0, fu, sizeof *fu);
-    SDL_PushGPUFragmentUniformData(cmd, 1, &bu, sizeof bu);
-    SDL_DrawGPUPrimitives(pass, 6, p->draw_count, 0, 0);   /* six corners a quad, one instance each */
+    draw_all(d, pass, cmd, vu, fu);   /* the quads and the volumes, far to near */
     /* The picture's alpha back to 1: it goes into the 2D batch as an opaque picture. */
     SDL_BindGPUGraphicsPipeline(pass, p->alpha_pipeline);
     SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);

@@ -43,13 +43,29 @@ typedef struct Depth3VertexUniforms {
     float view_projection[16];   /* the camera: world to clip space */
     float sun_matrix[DEPTH3_SHADOW_CASCADES][16];   /* the sun: world to each shadow map (depth3_shadow_matrix) */
     float shadow_bias[4];        /* x, y: metres out along the normal before the near, far shadow test */
+    /* A PLANET'S AIR (depth3d_air.h), for each vertex's walk (engine_air3d_walk.glsl): the
+     * fragment block's rows of the same names, copied (depth3_air_vertex_uniforms). */
+    float eye_time[4];
+    float sun_dir[4];
+    float sun_color[4];
+    float air_centre[4];
+    float air_shell[4];
+    float air_scatter[4];
+    float air_mix[4];
 } Depth3VertexUniforms;
 /* The block 'Uniforms' (set 1, binding 0) of engine_depth3d.vert, engine_depth3d_mesh.vert,
- * engine_depth3d_terrain.vert and engine_depth3d_water.vert: 3 mat4 and a vec4 = 13 rows of 16 bytes. */
-_Static_assert(sizeof(Depth3VertexUniforms) == 208, "engine_depth3d*.vert, block Uniforms: 208 bytes");
+ * engine_depth3d_terrain.vert and engine_depth3d_model.vert: 3 mat4 and 8 vec4 = 20 rows of 16 bytes
+ * (engine_depth3d_water.vert and engine_depth3d_blend.vert declare the first 13 rows only: what
+ * follows is pushed and not read). */
+_Static_assert(sizeof(Depth3VertexUniforms) == 320, "engine_depth3d*.vert, block Uniforms: 320 bytes");
+_Static_assert(offsetof(Depth3VertexUniforms, eye_time) == 208, "engine_depth3d*.vert, block Uniforms: eye_time");
+_Static_assert(offsetof(Depth3VertexUniforms, air_mix) == 304, "engine_depth3d*.vert, block Uniforms: air_mix");
 _Static_assert(offsetof(Depth3VertexUniforms, view_projection) == 0, "engine_depth3d*.vert, block Uniforms: view_projection");
 _Static_assert(offsetof(Depth3VertexUniforms, sun_matrix) == 64, "engine_depth3d*.vert, block Uniforms: sun_matrix[2]");
 _Static_assert(offsetof(Depth3VertexUniforms, shadow_bias) == 192, "engine_depth3d*.vert, block Uniforms: shadow_bias");
+
+/* The rows of the cloud deck at the block's end (clouds_shape .. clouds_axis_z). */
+enum { DEPTH3_CLOUD_ROWS = 8 };
 
 /* The fragment shader's uniform block (engine_depth3d.frag), member for member
  * (std140: every member a vec4, so a C array of floats matches it with no
@@ -106,15 +122,30 @@ typedef struct Depth3FragmentUniforms {
     float worm_far_axis[4];   /* xyz: the pole of its plane, w: its stars' brightness */
     float worm_far_core[4];   /* xyz: the way to its core (square to the pole), w: unused */
     float worm_nebula[4];  /* rgb: the far nebulae's colour, a: how much they cover */
+    /* A PLANET'S AIR (Depth3Air, depth3d_air.h; engine_air3d.glsl), all zero with none: */
+    float air_centre[4];   /* xyz: the planet's centre, w: the ground's radius (0: no air) */
+    float air_shell[4];    /* x: the air's top (a radius), y: Rayleigh's scale height, z: the haze's, w: the haze's g */
+    float air_scatter[4];  /* rgb: Rayleigh scattering per metre at the ground, a: the haze's */
+    float air_mix[4];      /* x: how much of the shell's look (depth3_air_space), y: brightness, z: the haze's dimming over its scattering */
     float worm_bend[WORMHOLE3_TABLE / 4][4];   /* the bending table (wormhole3_table), four to a row */
+    /* A PLANET'S CLOUD DECK (Depth3Clouds, depth3d_clouds.h; engine_clouds3d.glsl), all zero with none: */
+    float clouds_shape[4];   /* x: the cover 0..1, y: the deck's base (a radius), z: its top (a radius), w: density a metre */
+    float clouds_noise[4];   /* x: noise cells across the planet's radius, y: a first cell (metres), z: the finest, w: the seed */
+    float clouds_drift[4];   /* xyz: the wind's slide (noise cells), w: one pixel's angle (radians) */
+    float clouds_light[4];   /* rgb: the sunlight on the clouds above the air, w: the shadow's strength */
+    float clouds_sky[4];     /* x: the stars by night, y: the twilight's glow, z: 1 with a deck */
+    float clouds_axis_x[4];  /* xyz: the planet's own x axis in the world */
+    float clouds_axis_y[4];  /* ... its y */
+    float clouds_axis_z[4];  /* ... its z */
 } Depth3FragmentUniforms;
-/* The block 'Scene' (set 3, binding 0) of engine_depth3d.frag: 44 vec4 rows and the table's. A
+/* The block 'Scene' (set 3, binding 0) of engine_depth3d.frag: 48 vec4 rows, the table's and the cloud deck's. A
  * helper macro writes one check per member: 'row' is the member's vec4 row
  * in the block (its offset over 16), '#member' turns the name into a string,
  * and the adjacent string literals join into one message. */
 #define DEPTH3_SCENE_ROW(member, row) \
     _Static_assert(offsetof(Depth3FragmentUniforms, member) == (row) * 16, "engine_depth3d.frag, block Scene: " #member)
-_Static_assert(sizeof(Depth3FragmentUniforms) == (44 + WORMHOLE3_TABLE / 4) * 16, "engine_depth3d.frag, block Scene: 1728 bytes");
+_Static_assert(sizeof(Depth3FragmentUniforms) == (48 + WORMHOLE3_TABLE / 4 + DEPTH3_CLOUD_ROWS) * 16,
+               "engine_depth3d.frag, block Scene: 1920 bytes");
 DEPTH3_SCENE_ROW(eye_time, 0);          DEPTH3_SCENE_ROW(fog, 1);               DEPTH3_SCENE_ROW(sun_dir, 2);
 DEPTH3_SCENE_ROW(sun_color, 3);         DEPTH3_SCENE_ROW(ambient, 4);           DEPTH3_SCENE_ROW(sky_up, 5);
 DEPTH3_SCENE_ROW(planet, 6);            DEPTH3_SCENE_ROW(planet_color, 7);      DEPTH3_SCENE_ROW(sky, 8);
@@ -130,8 +161,34 @@ DEPTH3_SCENE_ROW(hole, 34);             DEPTH3_SCENE_ROW(hole_disc, 35);        
 DEPTH3_SCENE_ROW(reflect_info, 37);
 DEPTH3_SCENE_ROW(worm, 38);             DEPTH3_SCENE_ROW(worm_glow, 39);        DEPTH3_SCENE_ROW(worm_far, 40);
 DEPTH3_SCENE_ROW(worm_far_axis, 41);    DEPTH3_SCENE_ROW(worm_far_core, 42);    DEPTH3_SCENE_ROW(worm_nebula, 43);
-DEPTH3_SCENE_ROW(worm_bend, 44);
+DEPTH3_SCENE_ROW(air_centre, 44);       DEPTH3_SCENE_ROW(air_shell, 45);        DEPTH3_SCENE_ROW(air_scatter, 46);
+DEPTH3_SCENE_ROW(air_mix, 47);
+DEPTH3_SCENE_ROW(worm_bend, 48);
+/* The cloud deck's rows, after the bending table's 64 (depth3d_clouds.c). */
+DEPTH3_SCENE_ROW(clouds_shape, 112);    DEPTH3_SCENE_ROW(clouds_noise, 113);    DEPTH3_SCENE_ROW(clouds_drift, 114);
+DEPTH3_SCENE_ROW(clouds_light, 115);    DEPTH3_SCENE_ROW(clouds_sky, 116);      DEPTH3_SCENE_ROW(clouds_axis_x, 117);
+DEPTH3_SCENE_ROW(clouds_axis_y, 118);   DEPTH3_SCENE_ROW(clouds_axis_z, 119);
 #undef DEPTH3_SCENE_ROW
+
+/* What engine_depth3d.frag declares, the lit pass's pixel shader that every
+ * kind of lit geometry shares: its samplers (shadow_map, detail_map,
+ * sky_cube, surface_colour, surface_map), its storage buffers (Lamps,
+ * Clusters) and its uniform blocks (Scene, Surfaces, Sea, Ground). A pipeline made
+ * with FEWER than the shader reads has no place for the rest: on Vulkan the
+ * shader then reads a descriptor that was never written, which can fault the
+ * GPU (VK_ERROR_DEVICE_LOST). So every pipeline gets the shader from
+ * depth3_load_lit_fragment, never from its own numbers;
+ * tests/test_depth3d_sea.c reads the compiled shader and checks these. */
+enum {
+    DEPTH3_LIT_FRAGMENT_SAMPLERS = 5,
+    DEPTH3_LIT_FRAGMENT_STORAGE  = 2,
+    DEPTH3_LIT_FRAGMENT_BLOCKS   = 4,
+};
+
+/* Loads engine_depth3d.frag with the counts above (the caller releases it
+ * once its pipeline is made). NULL (logged by shader_load_storage) on
+ * failure. */
+SDL_GPUShader *depth3_load_lit_fragment(Depth3 *d);
 
 /* A pipeline of the main pass: 'vertex_shader' (a file in shaders/, with
  * that many vertex samplers and uniform blocks) feeding engine_depth3d.frag,
@@ -219,6 +276,14 @@ void depth3_space_push_world(SDL_GPUCommandBuffer *cmd);
  * bound, depth3_bind_lit done): each run after its own space, the plain
  * stretches between them after the world's. One draw when there is no run. */
 void depth3_space_draw(Depth3 *d, SDL_GPURenderPass *pass, SDL_GPUCommandBuffer *cmd);
+
+/* ---- Natural ground's detail (depth3d_ground.c) --------------------------------- */
+
+/* Works out this frame's block 'Ground' into d->ground.rows for 'scene'
+ * (its eye and its look): depth3_end, once a frame. */
+void depth3_ground_prepare(Depth3 *d, const Depth3Scene *scene);
+/* Pushes the block 'Ground' as the fragment shader's fourth (depth3_bind_lit's). */
+void depth3_ground_push(const Depth3 *d, SDL_GPUCommandBuffer *cmd);
 
 /* ---- Culling (depth3d_cull.c) ------------------------------------------------- */
 
@@ -326,3 +391,24 @@ void depth3_water_draw_lit(Depth3 *d, SDL_GPURenderPass *pass, SDL_GPUCommandBuf
                            const Depth3VertexUniforms *vu, const Depth3FragmentUniforms *fu);
 /* Releases what depth3d_water_gpu.c made on the pass (safe if nothing). */
 void depth3_water_shutdown(Depth3 *d);
+
+/* A PLANET'S AIR (depth3d_air.c). The scene the pass draws, fitted to the
+ * eye's height in the air: 'scene' itself when nothing changes, else
+ * '*fitted' (written: a copy) with the sun's shadows off above the air's
+ * shadow_height and the sky box pushed out beyond the planet's far side. */
+const Depth3Scene *depth3_air_fit(const Depth3Scene *scene, Depth3Scene *fitted);
+
+/* The air's rows of the block Scene (air_centre .. air_mix) from
+ * scene->air; left zero with no air. */
+void depth3_air_uniforms(const Depth3Scene *s, Depth3FragmentUniforms *u);
+
+/* The vertex block's air rows (eye_time .. air_mix) copied from the
+ * fragment block 'fu' (filled first: fill_uniforms in depth3d.c), so each
+ * vertex walks the same air as the sky's pixels. */
+void depth3_air_vertex_uniforms(const Depth3FragmentUniforms *fu, Depth3VertexUniforms *vu);
+
+/* A PLANET'S CLOUD DECK (depth3d_clouds.c). The deck's rows of the block
+ * Scene (clouds_shape .. clouds_axis_z) from scene->air.clouds, left zero
+ * with no air or no deck; with one, the ground sky's own flat cloud layer
+ * (the row 'air''s cover) is turned off. Called after depth3_air_uniforms. */
+void depth3_clouds_uniforms(const Depth3Scene *s, Depth3FragmentUniforms *u);

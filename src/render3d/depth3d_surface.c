@@ -58,16 +58,21 @@ static const Uint8 FLAT_SURFACE[4] = { 128, 128, 0, 0 };       /* no lean, no sh
 float depth3_material_surface(float code, int surface)
 {
     if (surface < 1 || surface > DEPTH3_MAX_SURFACES || code < 0.0f) return code;
-    /* In doubles: a code is a whole number up to 2^21, exact in either, and
+    /* In doubles: a code is a whole number below 2^22, exact in either, and
      * floor of a double has no rounding to think about. */
     const double whole = SDL_floor((double)code + 0.5);
-    const double rest = whole - SDL_floor(whole / DEPTH3_CODE_SHINE) * DEPTH3_CODE_SHINE;   /* the shine's part taken off */
-    return (float)(rest + (double)DEPTH3_CODE_SURFACE + (double)DEPTH3_CODE_SHINE * surface);
+    const double shine = (double)DEPTH3_CODE_SHINE, night_flag = (double)DEPTH3_CODE_NIGHT;
+    const double night = whole >= night_flag ? night_flag : 0.0;   /* the night flag is kept */
+    const double rest = whole - SDL_floor(whole / shine) * shine;   /* the shine's part taken off */
+    return (float)(rest + night + (double)DEPTH3_CODE_SURFACE + shine * surface);
 }
 
 int depth3_material_surface_of(float code)
 {
-    const double top = SDL_floor(SDL_floor((double)code + 0.5) / DEPTH3_CODE_SHINE);
+    double whole = SDL_floor((double)code + 0.5);
+    const double night_flag = (double)DEPTH3_CODE_NIGHT;
+    if (whole >= night_flag) whole -= night_flag;   /* the night flag (depth3d_air.h) is not the surface's */
+    const double top = SDL_floor(whole / (double)DEPTH3_CODE_SHINE);
     const double flag = (double)DEPTH3_CODE_SURFACE / (double)DEPTH3_CODE_SHINE;   /* 64 exactly: past every shine and gloss */
     if (top < flag + 1.0 || top > flag + (double)DEPTH3_MAX_SURFACES) return 0;
     return (int)(top - flag);

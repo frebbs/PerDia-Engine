@@ -123,10 +123,35 @@ project that includes the engine with `add_subdirectory`):
 ```cmake
     perdia_add_host(perdia_view FOLDER view SHADERS INCLUDES view gen
                   SOURCES view/main.c view/view_camera.c view/view_planet.c view/view_export.c view/view_hud.c view/view_tour.c
-                          gen/gen_planet.c gen/planet_surface.c)
+                          gen/gen_planet.c)
 ```
 The program lands in `<build>/<FOLDER>/`. `SHADERS` copies the engine's compiled shaders beside it, for a host that
-draws; a headless tool leaves it out. A windowed host runs on `core/host.h` instead of the arcade App: `host_init(&host, &desc)` opens the window
+draws; a headless tool leaves it out. `SHADER_SOURCES <file>...` compiles the host's OWN GLSL shaders (`.vert`, `.frag`,
+`.comp`; read from the calling folder) into the same `<build>/<FOLDER>/shaders/` as `<name>.spv` (and `.msl` on
+macOS), where `shader_load` and `gpu_compute_load` find them by that name; a name starting `engine_`, or one of the
+engine's, is refused.
+
+**A host in a project of its own.** A project outside this repository pulls the engine in with `add_subdirectory` and
+builds no game: it sets `PERDIA_GAMES` to an empty list before including it, then calls `perdia_add_host`. The engine's
+own hosts and tests are not made, and the library is built only for the hosts that link it.
+`tests/data/outside_host/` is a whole one (the `engine.outside_host` test, slow tier, configures and builds it):
+```cmake
+cmake_minimum_required(VERSION 3.26)
+project(my_host C)
+set(PERDIA_GAMES "" CACHE STRING "No game: this project is a host")
+add_subdirectory(../perdia-engine perdia-engine)
+perdia_add_host(my_host FOLDER my_host SHADERS SOURCES main.c SHADER_SOURCES shaders/my_step.comp)
+```
+
+**Compute shaders** (`render/gpu_compute.h`): a `GpuCompute` is made from a compiled `.comp` file with the counts of what
+it binds (`GpuComputeDesc`: samplers, read-only and read-write storage textures and buffers, uniform buffers, the
+group's size); `gpu_compute_dispatch(renderer_frame_commands(r), ...)` runs it in a pass of its own on the frame's
+command buffer, in the draw, before anything that reads its results draws (before `depth3_begin`; the 2D batch
+records its passes at the end of the frame); with no GPU it returns false and does nothing, so the same draw runs in
+the tests. `gpu_compute_texture_2d` / `_3d` make textures compute shaders write and any shader samples (a 2D one
+drawn as a sprite through `gpu_compute_texture_sprite`), `gpu_compute_buffer` a storage buffer; all made and released
+through the GPU ledger. The COMPUTE lab (`labs/game/lab_compute.c`) and `tests/data/outside_host/main.c` are the
+worked examples. A windowed host runs on `core/host.h` instead of the arcade App: `host_init(&host, &desc)` opens the window
 and the GPU and makes the 2D `Renderer`; `host_run(&host, &callbacks, ctx)` is the fixed-step loop, calling the
 host's `update(ctx, host, dt)` once for every tick due and its `draw(ctx, host, alpha)` once a frame, between
 `renderer_begin_frame` and `renderer_end_frame`; `host_shutdown` releases the host's GPU objects through its
@@ -136,11 +161,84 @@ bindings, no gamepad. No menus, saves, scores, tuning file or game lists come wi
 picture is made of the interface's pieces ([screens and HUD](05-screens-and-hud.md)), filled from the raw input by
 `ui_input_from_host`.
 
+**A host's options.** A host gets the options screen a person expects of a game or a simulator from the library:
+`core/host_settings.h` keeps a `HostSettings` (fullscreen, vsync ON / OFF / MAILBOX, the monitor, the scene at most
+1080p, bloom, a quality preset LOW to ULTRA, large text, reduced flashing) as `settings.cfg` in the program's own
+folder (`SDL_GetPrefPath(org, app)`, or under `PERDIA_SAVE_DIR`), and `host_settings_apply` puts it into force: the
+window (fullscreen, the monitor; never in an unattended run), the swapchain's present mode, the renderer's bloom,
+1080p cap and `RenderStyle`, and the `Ui`'s access options. `ui/ui_settings.h` gives three ready-made pages for a
+`UiScreen` (DISPLAY, GRAPHICS, ACCESS) whose words are a `UiSettingsWords` table (NULL: the engine's English set; a
+host may hand its own). The quality is the lit pass's: `depth3_scene_quality(&scene, settings.quality)` before
+`depth3_end` (HIGH is the engine's look; LOW a smaller shadow map and cube map and less ground detail; ULTRA bigger
+maps). The whole of it in a host (the HOST SETTINGS lab shows the pages over a lit scene):
+```c
+static const char ORG[] = "my-org", APP[] = "my-host";   /* the program's own folder */
+static const UiScreenPage PAGES[] = { { "DISPLAY", ui_settings_display_page },
+                                      { "GRAPHICS", ui_settings_graphics_page },
+                                      { "ACCESS", ui_settings_access_page } };
+typedef struct My { Ui ui; UiScreen options; HostSettings settings; } My;
+
+static void my_pieces(My *m, Host *h)        /* both passes: h NULL in the frame's */
+{
+    const UiScreenDesc desc = { .title = "OPTIONS", .pages = PAGES, .page_count = 3 };
+    UiSettingsPages pages = { .settings = &m->settings, .words = NULL };   /* NULL: English */
+    ui_screen(&m->options, &m->ui, &desc, &pages);
+    if (pages.changed && h != NULL) {         /* only a tick's pass changes anything */
+        host_settings_apply(h, &m->settings, &m->ui);
+        host_settings_save(&m->settings, ORG, APP);
+    }
+}
+
+static void my_update(void *ctx, Host *h, float dt)
+{
+    My *m = ctx;
+    if (host_pressed(&h->input, SDL_SCANCODE_ESCAPE) && !ui_screen_is_open(&m->options)) ui_screen_open(&m->options, -1);
+    UiInput in;
+    ui_input_from_host(&in, &h->input, false);
+    ui_begin(&m->ui, NULL, &in, dt);
+    my_pieces(m, h);
+    ui_end(&m->ui);
+}
+
+static void my_draw(void *ctx, Host *h, float alpha)
+{
+    My *m = ctx;
+    Depth3Scene scene;
+    depth3_scene_default(&scene);             /* ... the host's own scene ... */
+    depth3_scene_quality(&scene, m->settings.quality);
+    /* ... depth3_begin, the world, depth3_end(d, &h->renderer, &scene) ... */
+    ui_begin(&m->ui, &h->renderer, NULL, 0.0f);
+    my_pieces(m, NULL);
+    ui_end(&m->ui);
+    (void)alpha;
+}
+
+int main(int argc, char **argv)
+{
+    static Host host;
+    static My my;
+    host_settings_load(&my.settings, ORG, APP);   /* the defaults when there is no file yet */
+    HostDesc desc = { .title = "My host" };       /* and --frames / --snap from argv */
+    host_settings_desc(&my.settings, &desc);      /* the monitor, and fullscreen unless unattended */
+    if (!host_init(&host, &desc)) return 1;
+    ui_init(&my.ui, NULL);
+    host_settings_apply(&host, &my.settings, &my.ui);   /* vsync, bloom, 1080p, the access options */
+    const HostCallbacks cb = { .update = my_update, .draw = my_draw };
+    host_run(&host, &cb, &my);
+    host_shutdown(&host, &cb, &my);
+    return 0;
+}
+```
+Escape opens the screen here, and the screen's own back (Esc too) shuts it: a screen ignores the back of the very
+press that opened it, and the check that it is shut keeps an Escape that shuts it from opening it again. `host_settings_apply` changes only what
+differs from the Host's window state, so it may be called on every change; call it from the update, never the draw.
+
 `HostDesc.frames` makes a run unattended (that many frames, an unfocusable window) and `snap_path` saves one of them
 as a `.bmp`. `rec_path` records a run of frames as `<rec_path>_00000.bmp` and on, on a FIXED clock: every frame is
 exactly 1 / `rec_fps` seconds of ticks whatever it took to draw and write, so a recording is the same on every run
 and a slow machine records as smoothly as a fast one. `capture_layers` says which of the interface's layers a saved
-frame takes (none by default: the world alone). Limits, on purpose: vsync only, no frame-rate cap, and the picture's
+frame takes (none by default: the world alone). Limits, on purpose: vsync unless the host asks otherwise
+(`host_set_vsync`, or its saved options above), no frame-rate cap, and the picture's
 logical size is the renderer's 1920 x 1080. A host that writes a mesh uses `systems/gltf_write.h`, a streaming
 writer of glTF 2.0 binary files (`gltf_begin` with the counts, `gltf_vertices` and `gltf_indices` in pieces,
 `gltf_end`; a temporary file renamed when complete; the same calls give the same bytes). The two hosts here are

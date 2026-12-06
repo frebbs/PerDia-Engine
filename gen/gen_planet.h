@@ -8,7 +8,7 @@
  *
  * Builds a whole planet at ONE level of the cube sphere (render3d/planet3d.h:
  * 6 x 4^level patches of PLANET3_GRID x PLANET3_GRID quads), its ground from
- * gen/planet_surface.h, and writes it as one glTF mesh (systems/gltf_write.h):
+ * render3d/planet_surface3d.h, and writes it as one glTF mesh (systems/gltf_write.h):
  * positions in the planet's frame, metres, centre at the origin, +y through
  * the north pole. No skirts (every patch is the same level, so edges meet);
  * the edges' vertices are left as duplicates, one copy in each patch.

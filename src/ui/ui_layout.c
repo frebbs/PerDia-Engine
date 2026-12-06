@@ -25,8 +25,17 @@
  * pass share a slot, and need a salt as two pieces would. When all the
  * slots are taken, the one used longest ago is given away.
  *
+ * A PANEL THE PERSON ARRANGES (ui_panel_begin_movable) hangs from its
+ * anchor like any other, moved by the caller's UiPanelPlace. Its title row
+ * is a handle: pressed, the Ui holds it (Ui.active, as a slider is held)
+ * and remembers where on the panel it was taken (grab_x, grab_y); while it
+ * is held, each tick's pass puts the panel under the pointer again BEFORE
+ * laying it out, so the panel never trails the pointer by a tick. Its
+ * fold mark is an ordinary acting piece. ui_panel_end hands the place back,
+ * kept inside the picture, in a tick's pass only.
+ *
  * Everything is in the picture's logical units (core/config.h: 1920 x
- * 1080), times ui_internal_scale for the large HUD.
+ * 1080), times ui_internal_scale (the Ui's own size and the large HUD's).
  * ============================================================================= */
 
 #include "ui/ui_internal.h"
@@ -61,9 +70,10 @@ float ui_internal_depth(const Ui *ui)
     return ui->panel.open ? ui->panel.cursor - ui->panel.y : 0.0f;
 }
 
-/* The panel's top-left corner for a height of 'h': hung from its anchor,
- * or at its own point, and in both cases kept inside the picture. */
-static Vec2 panel_corner(const UiPanel *p, float h)
+/* The panel's top-left corner for a height of 'h' before it is kept inside
+ * the picture: hung from its anchor, or at its own point, and moved by as
+ * much as the person moved it. */
+static Vec2 panel_corner_free(const UiPanel *p, float h)
 {
     Vec2 c = vec2(p->at_x, p->at_y);
     if (p->anchor >= 0) {
@@ -74,9 +84,30 @@ static Vec2 panel_corner(const UiPanel *p, float h)
         c.x = at.x - p->w * 0.5f * (float)hud_column(anchor);
         c.y = at.y - h * 0.5f * (float)hud_row(anchor);
     }
+    return vec2(c.x + p->dx, c.y + p->dy);
+}
+
+/* ...and kept inside the picture: the corner it is drawn at. */
+static Vec2 panel_corner(const UiPanel *p, float h)
+{
+    Vec2 c = panel_corner_free(p, h);
     c.x = SDL_clamp(c.x, 0.0f, SDL_max((float)GAME_WIDTH - p->w, 0.0f));
     c.y = SDL_clamp(c.y, 0.0f, SDL_max((float)GAME_HEIGHT - h, 0.0f));
     return c;
+}
+
+/* The ids of a movable panel's handle and of its fold mark: the panel's
+ * own id scrambled two ways (never 0, which means "no piece"). */
+static Uint32 handle_id(Uint32 panel)
+{
+    const Uint32 h = hash_mix_u32(panel ^ 0x51ED270Bu);
+    return h != 0u ? h : 1u;
+}
+
+static Uint32 fold_id(Uint32 panel)
+{
+    const Uint32 h = hash_mix_u32(panel ^ 0xF01DF01Du);
+    return h != 0u ? h : 1u;
 }
 
 /* The number a panel is known by. With a title: the title's id. Without:
@@ -133,6 +164,50 @@ static void keep_height(Ui *ui, Uint32 id, float height)
     slot->used = ui->panel_clock;
 }
 
+/* A movable panel's title row: the words, the fold mark at the right end
+ * (an acting piece), and the rest of the panel's top as the handle. */
+static void title_bar(Ui *ui, const char *title)
+{
+    UiPanel *p = &ui->panel;
+    const float s = ui_internal_scale(ui);
+    const float size = ui->style.text_heading * s;
+    ui_internal_count(ui);
+    const UiRect bar = ui_internal_place(ui, ui_internal_line(ui, ui->style.text_heading));
+    if (bar.w <= 0.0f) return;
+    const float side = bar.h;
+    const UiRect mark = { bar.x + bar.w - side, bar.y, side, bar.h };
+    /* The handle: from the panel's top edge to the title's foot, all but the mark. */
+    const UiRect handle = { p->x, p->y, mark.x - p->x, bar.y + bar.h - p->y };
+
+    const UiTouch t = ui_internal_touch(ui, fold_id(p->id), mark);
+    if (ui->acting && t.clicked) p->folded = !p->folded;
+    const Uint32 grip = handle_id(p->id);
+    if (ui->acting && ui->pointer_live && ui_internal_inside(handle, ui->in.pointer_x, ui->in.pointer_y)) {
+        ui->next_hot = grip;
+        if (ui->in.pressed && ui->active == 0u) {   /* taken here: the panel keeps this point under the pointer */
+            ui->active = grip;
+            ui->grab_x = ui->in.pointer_x - p->dx;
+            ui->grab_y = ui->in.pointer_y - p->dy;
+        }
+    }
+
+    /* Drawn: a faint band while the handle is pointed at or held, the
+     * words, and the mark (a minus; a plus when folded). */
+    if (!ui->disabled && (ui->hot == grip || ui->active == grip)) {
+        Color band = ui->style.bar_back;
+        band.a *= ui->active == grip ? 1.0f : 0.6f;
+        ui_internal_box(ui, (UiRect){ bar.x, bar.y, mark.x - bar.x, bar.h }, band);
+    }
+    ui_internal_text(ui, title, vec2(bar.x, ui_internal_text_y(bar, size)), size, FONT_ALIGN_LEFT, ui->style.heading,
+                     mark.x - bar.x - size * 0.3f);
+    ui_internal_back(ui, mark, &t);
+    const Color ink = ui->disabled ? ui->style.dim : ui->style.text;
+    const float arm = side * 0.22f, line = SDL_max(ui->style.edge_width, 1.0f) * s * 1.5f;
+    const float cx = mark.x + side * 0.5f, cy = mark.y + side * 0.5f;
+    ui_internal_box(ui, (UiRect){ cx - arm, cy - line * 0.5f, arm * 2.0f, line }, ink);
+    if (p->folded) ui_internal_box(ui, (UiRect){ cx - line * 0.5f, cy - arm, line, arm * 2.0f }, ink);
+}
+
 /* The shared part of the two ways to open a panel: 'p' has its anchor or
  * point; this gives it its place, its placeholders and its title. */
 static void open_panel(Ui *ui, float width, const char *title)
@@ -165,9 +240,12 @@ static void open_panel(Ui *ui, float width, const char *title)
         p->marked = renderer_mark(ui->r) == mark + round + (Uint32)PANEL_RECTS * 6u;   /* false: the batch was full */
     }
     if (title != NULL && title[0] != '\0') {
-        ui_heading(ui, title);
-        const UiRect rule = ui_internal_place(ui, SDL_max(ui->style.edge_width, 1.0f) * s);
-        ui_internal_box(ui, rule, ui->style.panel_edge);
+        if (p->movable) title_bar(ui, title);
+        else ui_heading(ui, title);
+        if (!p->folded) {
+            const UiRect rule = ui_internal_place(ui, SDL_max(ui->style.edge_width, 1.0f) * s);
+            ui_internal_box(ui, rule, ui->style.panel_edge);
+        }
     }
 }
 
@@ -180,6 +258,30 @@ void ui_panel_begin(Ui *ui, HudAnchor anchor, float margin_x, float margin_y, fl
     p->margin_x = margin_x;
     p->margin_y = margin_y;
     open_panel(ui, width, title);
+}
+
+bool ui_panel_begin_movable(Ui *ui, UiPanelPlace *place, HudAnchor anchor, float margin_x, float margin_y, float width,
+                            const char *title)
+{
+    if (ui->panel.open) ui_panel_end(ui);
+    UiPanel *p = &ui->panel;
+    SDL_zerop(p);
+    p->anchor = (anchor >= 0 && anchor < HUD_ANCHOR_COUNT) ? (int)anchor : (int)HUD_TOP_LEFT;
+    p->margin_x = margin_x;
+    p->margin_y = margin_y;
+    p->place = place;
+    p->dx = place->dx;
+    p->dy = place->dy;
+    p->movable = title != NULL && title[0] != '\0';
+    p->folded = p->movable && place->folded;
+    /* Held by its title: under the pointer again, before it is laid out. */
+    if (p->movable && ui->acting && !ui->disabled && ui->in.held && ui->in.pointer_valid &&
+        ui->active == handle_id(panel_id(ui, p, title))) {
+        p->dx = ui->in.pointer_x - ui->grab_x;
+        p->dy = ui->in.pointer_y - ui->grab_y;
+    }
+    open_panel(ui, width, title);
+    return !p->folded;
 }
 
 void ui_panel_begin_at(Ui *ui, Vec2 top_left, float width, const char *title)
@@ -234,6 +336,18 @@ void ui_panel_end(Ui *ui)
         renderer_rewrite_rect(ui->r, rects + 12u, vec2(cx, corner.y + h - e * 0.5f), p->w, e, edge);        /* bottom */
         renderer_rewrite_rect(ui->r, rects + 18u, vec2(corner.x + e * 0.5f, cy), e, h - 2.0f * e, edge);    /* left */
         renderer_rewrite_rect(ui->r, rects + 24u, vec2(corner.x + p->w - e * 0.5f, cy), e, h - 2.0f * e, edge);   /* right */
+    }
+    /* A panel the person arranges: its place handed back, kept inside the
+     * picture (a tick's pass only, and only what changed). */
+    if (p->place != NULL) {
+        if (ui->acting) {
+            const Vec2 free = panel_corner_free(p, h);
+            const float dx = p->dx + (corner.x - free.x), dy = p->dy + (corner.y - free.y);
+            if (dx != p->place->dx) p->place->dx = dx;
+            if (dy != p->place->dy) p->place->dy = dy;
+            if (p->movable && p->folded != p->place->folded) p->place->folded = p->folded;
+        }
+        p->place = NULL;   /* borrowed until here: no pointer is kept between passes */
     }
     /* Parked or not, a pointer over the panel is over the interface. */
     const UiRect box = { corner.x, corner.y, p->w, h };

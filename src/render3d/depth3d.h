@@ -26,8 +26,10 @@
  *      whole textured SURFACES where a face names one (depth3d_surface.h:
  *      colour, relief, shine and glow from pictures);
  *   4. only in a frame with BLENDED quads (depth3d_blend.h: smoke, fire,
- *      beams, glass): a second render pass on the same targets, the quads
- *      sorted far to near, depth-tested and blended over the picture;
+ *      beams, glass) or VOLUMES (depth3d_volume.h: glowing clouds in a box,
+ *      ray-marched through a 3D texture): a second render pass on the same
+ *      targets, the quads and volumes sorted far to near, tested against
+ *      the opaque depth and blended over the picture;
  * then it hands that colour texture to the 2D batch as ONE picture covering
  * the screen (renderer_sprite). So the engine's bloom and tone mapping still
  * apply to the 3D scene, and everything drawn after (the HUD) lies on top.
@@ -106,6 +108,8 @@
 #include "render3d/orient3d.h"       /* Basis3: the camera's orientation (Depth3Scene.view) */
 #include "render3d/depth3d_cull.h"   /* Depth3Cull: what depth3_end leaves out of each pass */
 #include "render3d/wormhole3d.h"     /* WORMHOLE3_TABLE: the wormhole's bending, kept in Depth3 */
+#include "render3d/depth3d_air.h"    /* Depth3Air: a planet's air seen from the ground to orbit (Depth3Scene.air) */
+#include "render3d/depth3d_ground.h" /* Depth3Ground: close-up detail on natural ground (Depth3Scene.ground) */
 
 /* One vertex as the GPU sees it (engine_depth3d.vert's inputs, in this order). */
 typedef struct Depth3Vertex {
@@ -165,6 +169,8 @@ enum {
     DEPTH3_STRENGTH_STEPS = 63,      /* strength 0..DEPTH3_STRENGTH_MAX in this many steps */
     DEPTH3_CODE_SHINE = 16384,       /* + 16384 * (shine step + 8 * gloss step): depth3_material_shine */
     DEPTH3_SHINE_STEPS = 7,          /* shine and gloss 0..1 in this many steps each */
+    DEPTH3_CODE_NIGHT = 2097152,     /* + 2^21: the glow shows only where the sun is down (depth3_material_night,
+                                      * render3d/depth3d_air.h); above every shine and surface number */
 };
 #define DEPTH3_STRENGTH_MAX 2.0f
 
@@ -318,6 +324,14 @@ typedef struct Depth3Scene {
      * fading over the last fifth (0: they never fade; a Depth3Lamp may have
      * its own). It also sets how deep the light clusters reach (depth3d_lights.h). */
     float light_fade_distance;
+    /* A PLANET'S AIR seen from anywhere, the ground to orbit (render3d/depth3d_air.h): a shell
+     * of scattering air round a planet, taking over from the sky and fog above as the eye
+     * climbs. radius 0 (depth3_scene_default's): none, the sky and fog as above. */
+    Depth3Air air;
+    /* CLOSE-UP DETAIL ON NATURAL GROUND (render3d/depth3d_ground.h): faces whose vertices
+     * name a kind of ground (a planet's, planet_surface3d.h) get grass, fields, sand, rock
+     * and snow drawn per pixel. depth3_scene_default's: depth3_ground_default; strength 0: none. */
+    Depth3Ground ground;
 } Depth3Scene;
 
 /* THE LOOK: the numbers the shaders draw with inside a pattern and the sky,
@@ -421,6 +435,9 @@ typedef struct Depth3 {
     bool                     sky_cube_baking;   /* drawing into it now: the stand-in is bound in its place */
     /* The game's look (depth3_set_look): the engine's until it gives one. */
     Depth3Look               look;
+    /* Where natural ground's frame is (depth3_ground_place, render3d/depth3d_ground.h) and
+     * this frame's block of the ground's detail: kept until placed again. */
+    Depth3GroundState        ground;
     /* OWNED objects for RETAINED MESHES (render3d/depth3d_mesh.h), made by
      * the first depth3_mesh_init on this pass (NULL until then, so a game
      * with no meshes pays nothing): their pipelines (the shadow one made
@@ -465,12 +482,23 @@ typedef struct Depth3 {
      * frame's queue (DEPTH3_MAX_WATERS), in a struct private to depth3d_water_gpu.c. */
     struct Depth3WaterPass    *water;
     int                        water_count;         /* water draws this frame */
+    /* OWNED: a planet's SEA (render3d/depth3d_sea.h), made by depth3_sea_init
+     * (NULL until then): the frame's copy of its numbers, in a struct
+     * private to depth3d_sea.c. */
+    struct Depth3SeaPass      *sea;
+    int                        sea_count;           /* sea draws this frame (0 or 1) */
+    Uint32                     sea_refused;         /* near sea meshes refused as out of bounds since depth3_init (logged once) */
     /* OWNED objects for TEXTURED MODELS (render3d/depth3d_model.h), made by
      * the first depth3_model_init or depth3_material_init on this pass (NULL
      * until then): their pipelines, sampler and the frame's list
      * (DEPTH3_MAX_MODEL_DRAWS), in a struct private to depth3d_model.c. */
     struct Depth3ModelPass    *model;
     Uint32                     model_count;         /* model copies this frame */
+    /* OWNED objects for SKINNED COPIES (render3d/skin3d.h), made by the
+     * first skinned mesh or pose put on this pass (NULL until then), in a
+     * struct private to render3d/skin3d_internal.h. */
+    struct Skin3Pass          *skin;
+    Uint32                     skin_count;          /* skinned copies this frame */
     /* OWNED textured SURFACES (render3d/depth3d_surface.h), made by
      * depth3_init: two array textures (1 x 1 until depth3_load_surfaces)
      * and each surface's look, in a struct private to depth3d_surface.c. */
@@ -488,6 +516,13 @@ typedef struct Depth3 {
     int                        blend_mode;
     float                      blend_soft;
     bool                       blend_lamps;
+    /* OWNED objects for VOLUMES (render3d/depth3d_volume.h), made by the
+     * first volume (NULL until then): the frame's list and the pipeline, in
+     * a struct private to depth3d_volume.c and depth3d_volume_gpu.c. Then
+     * this frame's count and how many were refused (should stay 0). */
+    struct Depth3VolumePass   *volume;
+    Uint32                     volume_count;
+    Uint32                     volume_dropped;
 
     /* This frame's vertices: the mapped transfer buffer, or the caller's array (collecting). */
     Depth3Vertex *vertices;
@@ -546,7 +581,8 @@ void depth3_shutdown(Depth3 *d);
  * sun's colour; a ringed planet low in the north-west; clouds over 0.4 of
  * the sky drifting at 6 m/s; shadows from a 2048 map, sharp to 30 m and soft
  * to 90, 150 m deep, biases 0.03 and 1.5, strength 0.85; detail pictures at
- * strength 1 with a bump of 0.4, each over 2 m; specular anti-aliasing on; no point lights. A filled
+ * strength 1 with a bump of 0.4, each over 2 m; specular anti-aliasing on; no point lights; natural
+ * ground's detail as depth3_ground_default (render3d/depth3d_ground.h). A filled
  * pointer rather than a returned value, as depth3_look_default: the struct
  * is large (its lights array). Each frame:
  *     Depth3Scene scene;
@@ -555,6 +591,24 @@ void depth3_shutdown(Depth3 *d);
  *     scene.view = basis3_from_yaw_pitch_roll(yaw, pitch, 0.0f);   // or quat_to_basis(q)
  *     scene.time = time; */
 void depth3_scene_default(Depth3Scene *scene);
+
+/* A QUALITY PRESET (a HostQuality of core/host_settings.h: 0 LOW, 1 MEDIUM,
+ * 2 HIGH, 3 ULTRA; out of range counts as HIGH) laid over a scene the
+ * caller has filled, just before depth3_end. HIGH changes nothing: the
+ * engine's look, and the caller's own numbers. The others only LIMIT or
+ * RAISE, so calling it twice is calling it once:
+ *   shadow map (shadow_map_size, when shadows are on): LOW at most 1024
+ *     texels a side (a quarter of HIGH's GPU memory and fill), MEDIUM at
+ *     most 1536, ULTRA at least 4096 (sharper edges, four times HIGH's);
+ *   the far shadow map's reach (shadow_far_range): LOW at most twice the
+ *     near one's (less drawn into it; farther away, no shadow);
+ *   the sky's cube map for reflections (sky_cube, when on): LOW at most
+ *     64 a side, MEDIUM at most 128, ULTRA at least 512;
+ *   natural ground's close-up detail (ground.reach): LOW at most 1.5 km,
+ *     MEDIUM at most 2.5 km (fewer pixels run its shader).
+ * Pure: only the scene's numbers change; the pass makes its maps again at
+ * the new sizes when it next draws. */
+void depth3_scene_quality(Depth3Scene *scene, int quality);
 
 /* Puts the scene's camera at 'eye', looking at 'target', with 'up' as the
  * way up as near as it can be: sets scene->eye and scene->view (an

@@ -65,7 +65,7 @@ pole (a glTF viewer's up).
   written in a fixed order (cube face, then column, then row), never in the order the threads finish: `--workers 0`
   and `--workers 8` write the same file (the `engine.gen_planet_same` test checks).
 
-The ground (`planet_surface.h`) is noise in doubles (core/noise3d.h): continents of fBm noise, ridged mountains
+The ground (the library's `render3d/planet_surface3d.h`, which a game can use too) is noise in doubles (core/noise3d.h): continents of fBm noise, ridged mountains
 inland, a flat sea at the radius, and colours by height and slope (deep and shallow sea, a sandy shore, green
 lowland, brown highland, bare rock where it is steep, snow on high ground, lower towards the poles). The seed also
 chooses the continents' size and how much is land.

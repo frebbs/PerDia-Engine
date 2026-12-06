@@ -10,6 +10,7 @@
 // two and reads the pictures at v_uv. depth3_model_vertex_placed
 // (render3d/depth3d_model.c) is this arithmetic on the CPU.
 #version 450
+#extension GL_GOOGLE_include_directive : require
 
 layout(location = 0) in vec3 in_position;   // Depth3ModelVertex.x/y/z, in the model's own space
 layout(location = 1) in vec3 in_normal;     // .nx/ny/nz
@@ -23,14 +24,26 @@ layout(location = 3) out vec2 v_uv;
 layout(location = 4) out vec3 v_shadow;
 layout(location = 5) out vec3 v_shadow_far;
 layout(location = 6) out vec4 v_tangent;
+layout(location = 7) out vec3 v_air_in;        // the air between the eye and this vertex: its light (engine_air3d_walk.glsl) ...
+layout(location = 8) out vec3 v_air_through;   // ... and the share of the face still seen through it
 
 // SDL_GPU's rule for SPIR-V: vertex-shader uniforms live in set 1.
 // Depth3VertexUniforms in render3d/depth3d_internal.h, member for member.
 layout(set = 1, binding = 0) uniform Uniforms {
     mat4 view_projection;
-    mat4 sun_matrix[2];
-    vec4 shadow_bias;
+    mat4 sun_matrix[2];   // the near and the far shadow map (DEPTH3_SHADOW_CASCADES)
+    vec4 shadow_bias;     // x, y: metres out along the normal, for the near and the far map
+    // A PLANET'S AIR (render3d/depth3d_air.h), for each vertex's walk (engine_air3d_walk.glsl):
+    vec4 eye_time;        // xyz: the eye
+    vec4 sun_dir;         // xyz: towards the sun (length 1)
+    vec4 sun_color;       // rgb
+    vec4 air_centre;      // as the fragment block's rows of the same names (engine_lit3d.glsl); all zero: no air
+    vec4 air_shell;
+    vec4 air_scatter;
+    vec4 air_mix;
 };
+
+#include "engine_air3d_walk.glsl"
 
 // The copy being drawn (Depth3ModelPlaceUniforms in render3d/depth3d_model.c).
 layout(set = 1, binding = 1) uniform Model {
@@ -57,5 +70,6 @@ void main()
     v_uv = in_uv;
     v_shadow = (sun_matrix[0] * vec4(world + n * shadow_bias.x, 1.0)).xyz;
     v_shadow_far = (sun_matrix[1] * vec4(world + n * shadow_bias.y, 1.0)).xyz;
+    v_air_in = air_to(world, v_air_through);
     gl_Position = view_projection * vec4(world, 1.0);
 }

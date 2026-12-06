@@ -45,15 +45,15 @@ static bool near(float a, float b)
 static int pattern_of(float code_f)
 {
     const double code = SDL_floor((double)code_f + 0.5);
-    const double rest = code - SDL_floor(code / DEPTH3_CODE_SHINE) * DEPTH3_CODE_SHINE;
+    const double rest = code - SDL_floor(code / (double)DEPTH3_CODE_SHINE) * (double)DEPTH3_CODE_SHINE;
     return (int)SDL_fmod(rest, DEPTH3_CODE_DETAIL);
 }
 
 static int detail_of(float code_f)
 {
     const double code = SDL_floor((double)code_f + 0.5);
-    const double rest = code - SDL_floor(code / DEPTH3_CODE_SHINE) * DEPTH3_CODE_SHINE;
-    return (int)SDL_fmod(SDL_floor(rest / DEPTH3_CODE_DETAIL), DEPTH3_CODE_DETAIL);
+    const double rest = code - SDL_floor(code / (double)DEPTH3_CODE_SHINE) * (double)DEPTH3_CODE_SHINE;
+    return (int)SDL_fmod(SDL_floor(rest / (double)DEPTH3_CODE_DETAIL), (double)DEPTH3_CODE_DETAIL);
 }
 
 static void test_code(void)

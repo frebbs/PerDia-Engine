@@ -70,9 +70,20 @@ void ui_set_access(Ui *ui, bool large, bool reduce_flashing)
     ui->reduce_flashing = reduce_flashing;
 }
 
+void ui_set_scale(Ui *ui, float scale)
+{
+    ui->scale = SDL_clamp(scale, 0.5f, 2.0f);
+}
+
+float ui_scale(const Ui *ui)
+{
+    return ui->scale > 0.0f ? ui->scale : 1.0f;   /* kept as 0 by a zeroed Ui: that is 1 */
+}
+
 float ui_internal_scale(const Ui *ui)
 {
-    return (ui->large && ui->style.large_scale > 0.0f) ? ui->style.large_scale : 1.0f;
+    const float large = (ui->large && ui->style.large_scale > 0.0f) ? ui->style.large_scale : 1.0f;
+    return ui_scale(ui) * large;
 }
 
 void ui_internal_count(Ui *ui)

@@ -17,6 +17,7 @@
 // is one per mesh, so it is a uniform block pushed before each mesh's
 // instanced draw, not an instance input (all five instance rows are full).
 #version 450
+#extension GL_GOOGLE_include_directive : require
 
 layout(location = 0) in vec3 in_position;   // Depth3Vertex.x/y/z, in the mesh's own space
 layout(location = 1) in vec3 in_normal;     // Depth3Vertex.nx/ny/nz
@@ -37,14 +38,26 @@ layout(location = 5) out vec3 v_shadow_far;
 layout(location = 6) out vec3 v_glow;
 layout(location = 7) out vec4 v_pattern;          // where the patterns are placed: xyz, w 1 in the mesh's own space
 layout(location = 8) out vec3 v_pattern_normal;   // the normal in that space (picks the pattern's axes)
+layout(location = 9) out vec3 v_air_in;        // the air between the eye and this vertex: its light (engine_air3d_walk.glsl) ...
+layout(location = 10) out vec3 v_air_through;   // ... and the share of the face still seen through it
 
 // SDL_GPU's rule for SPIR-V: vertex-shader uniforms live in set 1.
 // Depth3VertexUniforms in render3d/depth3d_internal.h, member for member.
 layout(set = 1, binding = 0) uniform Uniforms {
     mat4 view_projection;
-    mat4 sun_matrix[2];
-    vec4 shadow_bias;
+    mat4 sun_matrix[2];   // the near and the far shadow map (DEPTH3_SHADOW_CASCADES)
+    vec4 shadow_bias;     // x, y: metres out along the normal, for the near and the far map
+    // A PLANET'S AIR (render3d/depth3d_air.h), for each vertex's walk (engine_air3d_walk.glsl):
+    vec4 eye_time;        // xyz: the eye
+    vec4 sun_dir;         // xyz: towards the sun (length 1)
+    vec4 sun_color;       // rgb
+    vec4 air_centre;      // as the fragment block's rows of the same names (engine_lit3d.glsl); all zero: no air
+    vec4 air_shell;
+    vec4 air_scatter;
+    vec4 air_mix;
 };
+
+#include "engine_air3d_walk.glsl"
 
 // The mesh being drawn (Depth3MeshUniforms in render3d/depth3d_mesh.c),
 // pushed before each mesh's draw: x 1 if it is anchored, else 0.
@@ -86,5 +99,6 @@ void main()
     v_glow = coloured ? inst_glow.rgb * glow : vec3(0.0);
     v_shadow = (sun_matrix[0] * vec4(world + n * shadow_bias.x, 1.0)).xyz;
     v_shadow_far = (sun_matrix[1] * vec4(world + n * shadow_bias.y, 1.0)).xyz;
+    v_air_in = air_to(world, v_air_through);
     gl_Position = view_projection * vec4(world, 1.0);
 }

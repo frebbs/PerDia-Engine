@@ -6,7 +6,7 @@ engine's version is `VERSION` in `CMakeLists.txt`; a game names the version it n
 
 **The rule (decided 2026-11-30):** the contract may change, and no compatibility shim is kept. When a version changes what a
 game supplies or calls, the entry below says exactly what to change ("Must"), the examples, the starter and the
-canary game (Neon Bulwark) are changed in the same branch, and TECH_DEBT.md's migration notes say what an older game does.
+outside game in the gate are changed in the same branch, and TECH_DEBT.md's migration notes say what an older game does.
 Other games catch up when they are next worked on.
 
 Newest first. "Must" = the game does not build or behaves differently until it is done. "May" = new and optional.
@@ -15,8 +15,169 @@ A branch writes its entry under `## Unreleased`; the merge to `main` gives it it
 
 ## Unreleased
 
+## 0.107 (2026-12-06): panels a person moves and folds; the interface's size
+
+- May: **panels a person arranges** (`ui/ui.h`; lab UI PANELS, group ui; test `ui_panel`): `ui_panel_begin_movable(ui, &place, anchor, mx, my, width, title)` opens a panel whose title row is a handle (dragged, the panel follows the pointer, kept inside the picture) with a fold mark at its right end (a click or confirm folds it to its title and opens it again); it returns false while folded, and the caller's `UiPanelPlace` (a move from the anchor, folded or not) is written only in a tick's pass. `ui_set_scale` / `ui_scale`: the interface's own size, 0.5 .. 2, times the large HUD's. No change for a game.
+
+## 0.106 (2026-12-06): instances at speed in a Debug build
+
+- A Debug build (`PERDIA_ENGINE_FAST_DEBUG`, on by default) compiles `render3d/depth3d_mesh.c` and `depth3d_cull.c` at -O2 too: a host drawing tens of thousands of instances a frame paid for each call at -O0 with the sanitizers (20,000 points: 32 ms a frame, now 24). No change for a game.
+
+## 0.105 (2026-12-06): no clang warning from the graphs
+
+- `ui/ui_graph.c` counts a grid's lines with a whole number (clang's -Wenum-float-conversion and a float loop counter). No change for a game.
+
+## 0.104 (2026-12-06): host settings: an options screen like a game's
+
+- May: **host settings** (`core/host_settings.h`; lab HOST SETTINGS, group ui; test `host_settings`). A host keeps a `HostSettings` (fullscreen, vsync on/off/mailbox, the monitor, the scene at most 1080p, bloom, a quality preset LOW..ULTRA, large text, reduced flashing) as `settings.cfg` in the program's own folder (`host_settings_load` / `_save`, the text through `host_settings_write` / `_parse`) and puts it into force with `host_settings_apply` (the window, the present mode, the renderer, the `Ui`); `host_settings_desc` opens the window on the saved monitor, fullscreen. `ui/ui_settings.h`: ready-made DISPLAY, GRAPHICS and ACCESS pages for a `UiScreen`, their words in a replaceable `UiSettingsWords` table. `depth3_scene_quality` turns the preset into the lit scene's shadow map, cube map and ground detail (HIGH is unchanged). `core/host.h`: `HostDesc.display`, `host_set_vsync`, `host_set_display`, `host_present_mode`, `host_display_id`. `render/renderer.h`: `renderer_set_bloom`, `renderer_set_cap_1080`. `systems/kvfile.c` is in the library `perdia`, with `kv_pref_path_in(org, app, ...)` for hosts.
+- No warning in an optimised build from `ui/ui_graph.c` (a series' latest values zeroed first).
+- Migration: Must, only for a caller of the window opener: `host_pick_display()` takes a monitor number (`host_pick_display(0)`: as before), and `host_open_window_and_gpu(title, w, h, focusable, out)` takes a monitor number before `out` (0: as before). A game changes nothing (`kv_pref_path` is unchanged, now in `systems/kvfile_pref.c`).
+
+## 0.103 (2026-12-06): a host's shaders copied in order
+
+- **A fresh build of a host in a project of its own no longer stops** with "No rule to make target .../shaders/shape.vert.spv"
+  (Makefiles): `perdia_add_host ... SHADERS` copied the engine's compiled shaders without waiting for the target that
+  compiles them (`perdia_shaders`, in the engine's folder). No change for a game.
+
+## 0.102 (2026-12-06): GPU compute; a host's own shaders
+
+- May: **GPU compute** (`render/gpu_compute.h`; lab COMPUTE, group lit; test `gpu_compute`): compute pipelines from a compiled .comp shader with the caller's counts of
+  samplers, read-only/read-write storage textures and buffers, uniform buffers and its group size
+  (`gpu_compute_load` / `_release`), one dispatch a compute pass on the frame's command buffer (`gpu_compute_dispatch`:
+  false and nothing done with no GPU), 2D and 3D textures compute shaders write and any shader samples
+  (`gpu_compute_texture_2d` / `_3d` / `_release`, `gpu_compute_texture_sprite` for the 2D batch), storage buffers
+  (`gpu_compute_buffer`). The GPU ledger counts compute pipelines as a kind of their own (`GPU_KIND_COMPUTE`,
+  `gpu_create_compute_pipeline` / `gpu_release_compute_pipeline`); its log line gains "N compute".
+  `render/shader.h`: `shader_read`, the compiled file for another kind of GPU object.
+- May: **a host's own shaders**: .comp shaders compile like the others (`perdia_add_shader`, compute stage on macOS); `perdia_add_host` takes
+  `SHADER_SOURCES`, a host's own .vert/.frag/.comp compiled into `<build>/<FOLDER>/shaders/`; a project outside the engine
+  builds hosts alone with `PERDIA_GAMES` empty (`tests/data/outside_host`, test `engine.outside_host`).
+- Migration: nothing to change. A game that writes `GPU_KIND_COUNT`-sized tables, or parses the ledger's log line,
+  sees one more kind ("compute pipeline") and ", N compute" after the pipelines; `GPU_LEDGER_LINE_LEN` is 288.
+
+## 0.101 (2026-12-06): volumes in the lit pass
+
+- May: **volumes in the lit pass** (`render3d/depth3d_volume.h`; lab VOLUME, group lit; test `depth3d_volume`). `depth3_volume(d, &v)` between depth3_begin and
+  depth3_end draws a box (centre, Basis3 axes, half sizes) filled by a caller-owned 3D texture
+  (`DEPTH3_VOLUME_FORMAT`, RGBA16F: rgb light per unit length, a extinction per unit length), scaled by
+  brightness and density, ray-marched front to back (early stop, dithered start), cut off at the opaque
+  depth, the eye outside or inside the box; up to `DEPTH3_MAX_VOLUMES` (8) a frame, drawn far to near with the
+  blended quads, under bloom and tone mapping. `depth3_volume_texture_create` / `_release` / `_upload` make, free
+  and fill such a texture (sampled; writable by a compute shader where the GPU allows). Volumes are their own light:
+  not lit by the sun or lamps, no shadow.
+  Migration: nothing to change (Depth3 gained the fields volume, volume_count and volume_dropped).
+
+## 0.100 (2026-12-06): graphs in the interface
+
+- May: **graphs in the interface** (`ui/ui_graph.h`; lab GRAPH, group ui; test `ui_graph`). `UiSeries` is a fixed ring buffer of the last 512 samples of a number
+  (`ui_series_push` / `_clear` / `_at` / `_latest` / `_range`, no heap, no pointer); `ui_graph` draws one or more series against
+  time in a panel row (the label, the latest values, faint grid lines at nice numbers with their values, the zero
+  line), `ui_plot_xy` one series against another as a fading trail (a phase portrait), both auto-ranging when
+  min >= max (`ui_graph_nice_step` / `ui_graph_nice_range`, pure). Reading pieces: called from both passes like the
+  others. Migration: nothing to change; include "ui/ui_graph.h" to use them.
+
+## 0.99 (2026-12-05): no skin through a skirt at the hips; the engine names no game
+
+- **No skin shows through a skirt at the hips** (`render3d/skin3d_human.c`; test `skin3d`). Under the cloth the top of a thigh was drawn at its true width, as wide as the skirt there, and came through it as patches of skin when the leg swung. A skirt's wearer now has the top of each thigh drawn at 40 % of its width (nobody sees it), widening to its own width towards the hem. A walk showed 514 thigh points outside the cloth, now none (measured by the test, each point against the skirt's outline at its height). No change for a game.
+- No change for a game: **the engine names no game built on it** (decided 2026-12-05). Which games run on an engine is each game's own business: a game says which engine version it needs (`PERDIA_GAME_NEEDS_ENGINE`), the engine says nothing of the games. The README shows the engine's own programs (halls, the labs, the hosts) and its hero clip is cut from them; the pictures and the shots file of an outside game are gone; this file, MIGRATION.md, HANDOVER.md and the comments say "a game" where they named one. The README is the one place that may show and name games (it is the showcase); it shows none for now.
+
+## 0.98 (2026-12-05): a skirt follows the legs
+
+- **A person's skirt follows the legs** (`render3d/skin3d_figure.h`, `skin3d_human.c`; test `skin3d`). Its hem followed each thigh by half, so a stride put the leg through the cloth. Now the cloth takes 30 % of a thigh's swing at the hips and 92 % at the hem, each side its own thigh's and a narrow middle strip shared by both, so it hangs between two striding legs. Walking, no leg point passes the hem at the two finer levels of detail (a new test measures it); running, a few at the longest stride. The same body gives the same vertices with other bone weights. No cloth simulation: the cloth has no lag or swing of its own. No change for a game.
+
+## 0.97 (2026-12-05): no ring in the cloud deck seen from above
+
+- **Looking down through or from inside the cloud deck, a pale ring round the picture's middle is gone** (`assets/shaders/engine_clouds3d_walk.glsl`). Where a ray's crossing of the deck grew long enough for a second look-up of the clouds (a fixed angle from straight down, so a circle on the picture), the second look took a whole octave less at once, and inside the deck the far haze began at once. Both now come in as the two looks part. No change for a game.
+
+## 0.96 (2026-12-05): bare beaches of one width; the sea level right away from the world's top
+
+- **A beach is a strip about 40 m across on any shore** (`render3d/planet_surface3d.h`, test `planet_surface3d`). Its top was 2 m above the sea, 8 m where the ground is flat, so a flat plain a few metres up was sand for kilometres inland. Now the top is the height the ground gains across 40 m (between 1.5 m, the waves' reach, and 4 m), and the sand fades into the land just above it. `planet_surface3_sand` (new) is the one answer to "is this sand?": the sample's colour and kind of ground use it (no grass blades drawn on sand-coloured ground), and so does `flora3_surface_rule`, which called everything under 2.5 % of the relief sandy: low plains now grow grass, hedges and woods, nothing stands on a beach, and palms stand behind it. The same seed gives different colours near the shore and different plants on low ground.
+  May: a game's own rule or keep-out asks `planet_surface3_sand`.
+- **The sea's near mesh curves about the world's top, not about the eye** (`render3d/depth3d_water.h`: `Depth3Water.curve_fixed`, `curve_x`, `curve_z`; `depth3_sea_near` sets them; test `depth3d_sea`). With the eye some kilometres from the top (a game that keeps the world turned below a town) the water was drawn too high by the eye's distance squared over twice the radius: 12 m at 6 km on a planet of 1,500 km, flooding the shore. The shaders' block `Water` has one more row (`curve_top`).
+  Must (a game with its own pipeline on `engine_water3d.glsl`): none; the block is filled by the engine. May: a game's own curved water sets `curve_fixed`.
+
+## 0.95 (2026-12-04): the cloud deck seen from above
+
+- **The cloud deck seen from above** (`render3d/depth3d_clouds.h`, lab CLOUDS, test `depth3d_clouds`). A few kilometres above a scattered deck the picture was a flat, dithered grey; now white single clouds with clear gaps and their shadows on the ground. Coverage has two layers: the weather's share of cloud (`depth3_clouds_share`) and single clouds in it (`Depth3Clouds.cell`, 2 km), which far away blend into that share. The walk starts where the ray crosses the deck (`depth3_clouds_segment`), reads a few noise look-ups and takes many cheap steps between them, shades each cloud's far side, and swaps the 4x4 dither for interleaved gradient noise. Whiter tops; the default deck is 1.5 to 3.2 km, density 0.006. The coverage pattern differs for the same seed. Cost at 4K (rough, a shared GPU): about 1 ms from orbit, 0.5 ms on the ground, 2.4 to 3.4 ms 10 km above, 2.5 ms inside (was 4 to 5).
+  May: set `clouds.cell` for larger or smaller single clouds; a game that pinned coverage values or relied on the old 4 km top updates them.
+
+## 0.94 (2026-12-04): close-up detail on a planet's ground; beaches in metres
+
+- **Close-up detail on a planet's ground, all procedural** (`render3d/depth3d_ground.h`, fps part, lab GROUND DETAIL, test `depth3d_ground`). A vertex names a kind of natural ground (sand, soil, grass, forest floor, rock, snow, blended in that order) in its `see_through` below 0 (`depth3_ground_code`; still solid, no vertex growth). The lit pass draws per pixel (`engine_ground3d.glsl`, the lit fragment shader's fourth block `Ground`): octaves of 3D noise with their gradients for colour and relief, a speckle of grains and blades, fields with crops, furrows and hedges, sand ripples, rock strata and cracks, and rock on steep faces, each faded by the pixel's footprint. It is anchored to the planet's frame (`depth3_ground_place`, called by `planet3_draw`) round a pattern origin snapped to 4,096 m. `Depth3Scene.ground` is the look (`depth3_ground_default`; strength 0: off). About 0.8 to 1.3 ms at 4K with the ground filling the screen. `Planet3Sample.ground` is new; `planet_surface3_sample` writes it and adds micro relief down to half a metre near the eye. Its beach is a band 2 to 8 m above the sea (flatter: wider), no longer 2.5 % of the relief, so low coastal plains are meadow, fields and wood. `DEPTH3_LIT_FRAGMENT_BLOCKS` is 4.
+  May: a game's own `Planet3Surface` sets `out->ground` to give its ground detail; a game sets `scene.ground.strength = 0` to turn it off. Must (a game with its own pipeline on `engine_depth3d.frag`): take the shader from `depth3_load_lit_fragment`.
+
+## 0.93 (2026-12-04): nature across a planet
+
+- **Nature across a planet** (`render3d/flora3d.h`, fps part, lab FOREST, test `flora3d`). Forests, trees, bushes, rocks, grass, and fields with hedgerows round a town, all procedural and drawn thousands at a time by instancing. Cells by direction on a warped cube sphere, placement a pure function of the seed (a caller's rule, ground and per-kind keep-out; `flora3_surface_rule` for a `PlanetSurface3`: woods in clumps on gentle green ground, species by warmth and height, rocks on steep and high ground), levels NEAR, MID, FULL and THIN that fade into each other, cells built as jobs into fixed pools. `flora3_tint` colours a planet's ground to match. Cost and memory measured roughly on a busy machine: about 140 MB of GPU memory for the far pool by default (240 MB for forests to the horizon), frames of 6 to 16 ms at 4K with spikes; to be measured on a quiet machine.
+  May: draw a planet's countryside with `flora3_init` / `flora3_update` / `flora3_draw` before `depth3_end_casters`, and call `flora3_tint` in its surface function.
+
+## 0.92 (2026-12-04): fixed a lost GPU with skinned models
+
+- **Fixed: a lost GPU (VK_ERROR_DEVICE_LOST) with skinned models since 0.90.** The lit pixel shader reads the sea's block (`render3d/depth3d_sea.h`) in every pixel, but the skinned models' pipeline (`render3d/skin3d.h`) still declared the shader's old two blocks: every skinned pixel read a descriptor never written, and the GPU was reset as soon as people or animals were in view, with or without a sea. Every pipeline now gets the shader from `depth3_load_lit_fragment` (its counts in `DEPTH3_LIT_FRAGMENT_*`, checked against the compiled shader by a test). Hard caps besides: the lights' lists on the GPU never loop past `LAMP_MAX` or their buffer; the sea's near mesh passes `depth3_sea_near_sane` or is refused (logged once, counted in `Depth3.sea_refused`, the sea then shaded alone), and an eye more than 100 km off the world's top gets none.
+  May: read `Depth3.sea_refused` to see if a near sea mesh was ever refused. Must: nothing (a game that drew skinned models on 0.90 or 0.91 hung; it now works unchanged).
+
+## 0.91 (2026-12-04): a planet's cloud deck
+
+- **A planet's cloud deck** (`render3d/depth3d_clouds.h`, `Depth3Air.clouds`, lab CLOUDS, test `depth3d_clouds`). Clouds between two heights round a planet, drawn from orbit (weather systems lit through the air, red at the terminator, dark by night), from inside (a fog) and from below (darker bases, gold undersides at sunset), with their shadows on the ground. Coverage is 3D value noise in the planet's frame, sliding with a wind times the scene's time; `cover` runs from 0 (clear) to 1 (overcast). With the deck on, the ground's sky also gets the twilight's glow and stars by night, and its old flat cloud layer (`cloud_cover`) is off. CPU copies: `depth3_clouds_cover`, `_density`, `_cover_at`, `_sun`. The fragment uniform block grows by 8 rows (1920 bytes). Cost (measured roughly on a busy machine, at 4K): about 0.5 ms from orbit, 1.5 ms on the ground, 4 to 5 ms inside the deck.
+  May: `depth3_clouds_default(&scene.air.clouds)` after `depth3_air_default`, `depth3_clouds_turn` with the planet's axes, then drive `cover` and `wind` over time.
+
+## 0.90 (2026-12-04): a planet's sea from orbit to the beach
+
+- **A planet's sea from orbit to the beach** (`render3d/depth3d_sea.h`, lab PLANET SEA, test `depth3d_sea`). `planet_surface3_set_seabed` gives a planet's sea a floor (a shelf along the coasts, then a slope down to the depth asked, within the relief; land heights, colours and sites unchanged; `planet_surface3_water_depth`). A `Depth3Sea` drawn with `depth3_sea_draw` shades every lit pixel below sea level as seen through the water (seabed dimmed by depth, turquoise shallows to deep blue, shore foam, wet sand, no seam at the coast) and adds the surface (sky reflection, a sun glint widened by the waves too small to see, none at night) beyond a near water mesh: the water's rings drawn surface only (`Depth3Water.surface_only`, `fade_from`, `fade_to`: new fields, zero keeps the old water). The lit pixel shader has a third uniform block (Sea, slot 2), pushed by `depth3_bind_lit`.
+  May: a planet game turns on a seabed and draws a `Depth3Sea` (`depth3_sea_init` once, `depth3_sea_draw` each frame) in place of a flat painted sea.
+
+## 0.89 (2026-12-04): skinned, animated people and animals
+
+- **Skinned, animated people and animals in the lit pass.** `render3d/skin3d.h` (prefix `skin3_`): skeletons, poses as quaternions, meshes whose vertices follow up to four bones, drawn on the GPU (`engine_depth3d_skin.vert`, `engine_shadow3d_skin.vert`): the frame's poses and palettes in one storage buffer, each mesh's copies in one instanced draw, each copy with its own or a shared pose, culled per pass, shadows cast. `render3d/skin3d_figure.h`: people (`Skin3Body`: height, build, sex, age, hair, clothes) and dogs, cats, horses and deer (`Skin3Beast`) generated at three levels of detail, coloured per copy by a palette from a seed. `render3d/skin3d_gait.h`: walk, run, idle and sit or graze from a gait and a phase, mixed by speed. Lab PEOPLE, test `skin3d`.
+  May: draw people and animals with `skin3_human_build` / `skin3_beast_build`, `skin3_mesh_init`, and each frame `skin3_human_pose`, `skin3_put_pose`, `skin3_put_palette`, `skin3_draw`. Must: nothing (the `Depth3` struct gains two fields, `skin` and `skin_count`).
+
+## 0.88 (2026-12-04): life on a town's streets
+
+- **Life on a town's streets** (`systems/traffic.h`, core part; `render3d/traffic3d.h`, fps part; lab STREETS, test `traffic`). `traffic_init` fills a `CityPlan`'s streets in fixed pools (2000 vehicles, 5000 people). Vehicles drive in lanes on the right or the left, keep their distance (the intelligent-driver rule and a hard gap), give way at junctions (the bigger road, then the longest wait; ways that don't cross go together; never blocking the box), are routed by Dijkstra, park on residential streets, and come and go by a demand curve (rush hours). People with a home and a workplace walk their day's trips door to door. Full simulation near an eye, coarse farther away; the same seed and steps give the same streets. `traffic3_draw` draws six procedural bodies and rigid walking figures in a `Town3`'s place, with levels of detail and lights by night; `Traffic3Desc.draw_person` lets other figures replace them. Labs: `demo_seconds` 600.
+  May: a game with a town calls `traffic_init`, then `traffic_step` each tick and `traffic3_draw` after `town3_draw`.
+
+## 0.87 (2026-12-04): a camera clear of buildings
+
+- **A camera clear of buildings: town solids and planet-camera obstacles.** `render3d/town3d.h` gains a town's SOLIDS (pure, no GPU, `town3d_solids.c`): each building's masses as boxes cut by their roofs' slopes, its chimneys, plant, stacks and tanks as boxes, in a grid; `town3_height_at` (the highest point at a place), `town3_ray` (the first face a ray meets), `town3_solids_height` (exact, or a smooth cover with a spread), and `town3_solids_make` to make them from a join alone for a game's rules; a `Town3` makes its own (`Town3.solids`). `render3d/planet_cam3d.h`: an optional `obstacles` callback in `PlanetCam3Ground` (with `obstacle_top`, `obstacle_step`, `obstacle_clear`, `obstacle_rise`): the pick finds roofs and walls, so a zoom goes toward the roof and a grab drags the building, and `planet_cam3_pose` lifts the eye straight up over the obstacles' cover, climbing a ramp rather than jumping, never inside, without changing the camera's numbers. Lab: TOWN CAMERA.
+  May: give the planet camera a town's solids as its obstacles (`town3_solids_height` in a `PlanetCam3ObstacleFn`).
+  Must: a `PlanetCam3Ground` written as a positional initializer (`{ fn, ctx, top }`) becomes a designated one (`{ .ground = fn, .ctx = ctx, .top = top }`), or `-Wextra` warns of the new fields.
+
+## 0.86 (2026-12-04): clang-tidy clean for the world generators
+
+- **clang-tidy clean for the world generators.** `planet_surface3d`, `cityplan`, `building3d` and `town3d` pass the tidy target: their float loop counters are integer-counted loops (each float the same value as before, so the same seed gives the same bytes), and the analyzer's bounds are explicit (the city grid's cells clamped on the int; a junction that could not be made never becomes a road's end). Fixed: a terrace on a lot too narrow for a door read its front paths from an array never written; it now has none, and `test_building3d` checks every path leads to a door. `test_building3d` is in the engine's test list again (a merge had dropped it).
+  May: nothing to change in a game.
+
+## 0.85 (2026-12-04): a town drawn in the lit pass with levels of detail
+
+- **A town drawn in the lit pass with levels of detail** (`render3d/town3d.h`, fps part, lab TOWN, test `town3d`). `town3_init(&town, d, &plan, &desc)` turns a `CityPlan` into a town seen from 25 km up to its pavements. The join (`town3_join`, pure): every lot with a building becomes a `Building3Lot`; semi-detached halves pair into one SEMI, terraced runs become rows of up to 8, attached shops parades of up to 4, a church, hall or school keeps its kind; parks, the square, car parks and allotments get none; shared fences are marked once. The ground (lots by use, carriageways, kerbed pavements, centre lines, the paved square) in square chunks; every building's FAR mesh merged per chunk, built as jobs on `desc.jobs`; MID and NEAR meshes for the buildings near the eye in fixed pools (`near_slots`, `mid_slots`), chosen with hysteresis (`town3_level_choose`), built as jobs and uploaded within `upload_vertices` a frame, a building never vanishing while a finer mesh is built. Lamp posts and street and park trees; `town3_draw(t, d, night)` lights the nearest `desc.lights` lamps by night. Placement by an origin and a yaw (`town3_place`, `town3_to_town`, `town3_to_world`) and an optional `drop` that bends a flat town onto a sphere. Fixed caller-owned memory (a `Town3` is about 4 MB: static); `town3_release` takes its jobs out of the queue first. `Building3Lot.civic` (`Building3Civic`) lets a civic lot name its kind (0: the seed chooses, as before).
+  May: a game that streamed its town's lots and roads as polygons each frame draws it with `town3_init`, `town3_update` and `town3_draw` instead.
+
+## 0.84 (2026-12-04): buildings that look real, from a lot and a use
+
+- **Buildings that look real, from a lot and a use** (`render3d/building3d.h`, fps part, lab BUILDINGS, test `building3d`). `building3_plan` turns a `Building3Lot` (a polygon of up to 8 corners on a flat plane, its frontage edge, its ground height, a seed) and a `Building3Use` into a `Building3Spec`: detached and semi-detached houses, terraced rows, apartment blocks, shops with flats above, offices, civic buildings (hall, school, church), workshops, warehouses and heavy industry, by real rules (setbacks, storey heights, masses, roofs and features: bay windows, porches, dormers, shopfronts and awnings, balconies, loading docks, stacks, tanks and silos; fences, walls and hedges). `building3_mesh` writes its flat-shaded `Depth3Vertex` triangles in world metres at NEAR (real window openings with reveals, frames, glazing bars and sills), MID (flat panes) or FAR (masses and roofs); each level has a vertex budget it never exceeds, the caller's capacity is never overrun, and panes glow only by night (`depth3_material_night`). `building3_mesh_size`, `building3_bounds`, `building3_eaves_height` and `building3_ridge_height` help a game cull and place.
+  May: a game that draws towns plans each lot once and keeps its meshes (`depth3_mesh_init`), choosing NEAR, MID or FAR by distance.
+
+## 0.83 (2026-12-04): a town's plan from a seed
+
+- **A town's plan from a seed** (`systems/cityplan.h`, core part, lab CITY PLAN, test `cityplan`). `cityplan_generate(&desc, &plan)` lays out a town as data, in metres on a flat local plane (x east, z north, the centre at the origin): roads (a planar graph of junctions and segments with a kind: main road, high street, street, lane, industrial road, footpath; carriageway and pavement widths), the blocks they enclose, and lots (convex polygons fronting one road, each with one of 16 uses: detached, semi-detached, terrace, apartments, shop, office, church, hall, school, light industry, warehouse, heavy industry, park, square, car park, allotment; storeys, a setback, shared walls and a seed of its own). The town grows as a real one did: a market place with its church and hall; main roads to other towns (`desc.arrivals`), the high street through the core; an old core of irregular streets; grids, then curved streets and cul-de-sacs; industry at the edge (towards `desc.coast`); parks and schools spread out. Lot sizes are real ones; density and height fall outward. The caller's `height` and `water` callbacks keep streets off water and steep ground. Fixed pools in a caller-owned `CityPlan` (about 4 MB: static); a full pool stops that kind and sets a bit in `plan.full`. `cityplan_road_at` and `cityplan_lot_at` answer "what is here?". The same seed gives the same bytes.
+  May: a game lays a town out with `cityplan_generate` and builds on its lots.
+
+## 0.82 (2026-12-04): a map-style camera over a planet
+
+- **A map-style camera over a planet** (`render3d/planet_cam3d.h`, 3d part, lab PLANET CAMERA, test `planet_cam3d`). `PlanetCam3` is a plain value: a target direction on the ground, a distance (log scale, metres to radii), a heading and a tilt allowed only when low (`PlanetCam3Limits`, `planet_cam3_limits_default`). It flies as a map program does: `planet_cam3_grab_begin`/`_move`/`_end` keep the grabbed ground point under the pointer (off the planet it pans), `planet_cam3_zoom_at` zooms toward the pointer, `planet_cam3_orbit` turns and tilts about the target, `planet_cam3_fly` pans and zooms by keys or pad at a speed that grows with the height, and `planet_cam3_settle` keeps the eye a clearance above the ground. The ground is a callback with the planet's largest radius as a bound (`PlanetCam3Ground`), so no `Planet3` is needed. Picking is in doubles: `planet_cam3_ray`, `planet_cam3_project`, `planet_cam3_pick` (bounding sphere, march, bisection). `planet_cam3_pose` gives the eye and its basis in doubles, and `planet_cam3_lat_lon` feeds `planet3_turn_below` (a mirror: in the planet's frame the pose's right is cross(forward, up)).
+  May: a world observer or map view uses `PlanetCam3` instead of a camera of its own.
+
+## 0.81 (2026-12-04): a planet's ground in the library, with flat places for towns
+
+- **A planet's ground in the library, with flat places for towns** (`render3d/planet_surface3d.h`, lab PLANET SURFACE, test `planet_surface3d`). The seeded planet surface `perdia_gen` and `perdia_view` draw is now the library's `PlanetSurface3` (`planet_surface3_init`, `planet_surface3_sample` as a `Planet3Surface`), so a game can use it; the same seed gives the same bytes. A game's rules ask it questions in doubles: `planet_surface3_height`, `_ground_radius`, `_natural_height`, `_is_sea`, `_slope`. It holds up to 32 sites (`planet_surface3_add_site`): a circle of perfectly flat ground and a smooth ring back to the terrain, with no step or seam; `planet_surface3_site_weight` says where a site is flat. `planet_surface3_find_sites` finds town places from a seed: on land, above the sea, gentle, near a coast, spread apart. `gen/planet_surface.c` is gone.
+  May: build a planet on `PlanetSurface3` and level its towns' ground with sites. Must (a host that compiled `gen/planet_surface.c`): drop it from the host's sources, include `render3d/planet_surface3d.h`, and rename `GenSurface` to `PlanetSurface3`, `gen_surface_init` to `planet_surface3_init` and `gen_surface_sample` to `planet_surface3_sample`.
+
+## 0.80 (2026-12-04): a planet seen from orbit to the street; night lights
+
+- **A planet seen from orbit to the street** (`render3d/depth3d_air.h`, lab PLANET AIR, test `depth3d_air`). `Depth3Scene.air` is a shell of air round a planet (`depth3_air_default`: Earth-like, 60 km thick): the lit pass draws single scattering through it (Rayleigh and haze, the sun's way through the air by Schueler's Chapman approximation; the faces' share at their vertices, the sky's at its pixels; measured within the bench's noise at 4K): the limb glowing against space, the day side hazed blue, sunlight reddened near the terminator, the sky going black with height. The ground's own sky and fog show below `blend_low` (2 km) and give way to the shell's by `blend_high` (25 km); with the air on, the fog's height is measured from the planet's surface and without its 500 m cap on the eye, and the planet's shadow darkens slopes facing a sun under their horizon. `depth3_end` fits the scene to the eye's height each frame: sun shadows off above `shadow_height` (3 km), the sky box pushed beyond the planet; the sky's reflection cube is drawn again every 9 % of height. A planet sky's clouds no longer show overhead once the eye is above their layer. CPU copies of the arithmetic: `depth3_air_altitude`, `_space`, `_sunlight` (the sunlight's colour at a place), `_light`, `_night`. Faces can glow by night only: `depth3_material_night(code)` (`DEPTH3_CODE_NIGHT`, 2^21, above every shine and surface number; `depth3_material_is_night`). The lit pass's vertex uniform block grows (`Depth3VertexUniforms`, 320 bytes; the fragment block 1792): a game with its own lit vertex shader declares the new rows or keeps reading only the first 13. **Must:** a `Planet3Surface` is now `void (*)(const void *ctx, DVec3 dir, double detail, Planet3Sample *out)`: write `out->height` and `out->albedo` where it wrote `*height` and `*albedo` (the planet pre-fills a sample: height 0, grey, no glow); `out->glow` is new (the vertex's emissive; `Planet3Desc.glow` its colour, 0: the albedo's), and code that calls a surface itself passes a `Planet3Sample`.
+- No change for a game: the engine, halls, labs, the starter and the tests build with no warnings with clang on Linux as with GCC (`-Wenum-float-conversion`: an anonymous enum constant met a float or double; it is now cast to that type first, so every result is the same); and `nav3d_why_stand` on a map never built returns `NAV3D_WHY_OUTSIDE` before it works out a column (it divided 0 by 0 and cast the NaN to `int`, which clang's UBSan reports).
 - No change for a game: the README's "Make a game" picture is the lit starter's title as a new game shows it (`MY GAME`, the interface's words included: `PERDIA_SNAP_HUD=ui` in `docs/media/shots-new-game.cfg`), not the old arcade starter's.
-- No change for a game: the README is a showcase (the layout of docs/README_STANDARD.md, section 5, shared with PerDia Arcade Engine's): a hero clip, a showreel, one part for each capability with a clip or still, the labs, tools and tests, how to make a game, how it is organised, status. Its media are made by `tools/capture_media.py` from `docs/media/shots-{halls,labs,view,shooter,showreel,new-game}.cfg`; the tool gains the `args:` token, which starts a host program (`perdia_view`) with command-line arguments and records through its own `--rec` (numbered BMP frames), so a shot of a host and a `join` of parts from several programs and repositories are made like any other. `tools/make_intro.py` and `docs/media/intro.cfg` are removed (one tool makes the media); `docs/README-3D.md` is folded into the README; DEVELOPERS.md says how to make the media.
+- No change for a game: the README is a showcase (the layout of docs/README_STANDARD.md, section 5, shared with PerDia Arcade Engine's): a hero clip, a showreel, one part for each capability with a clip or still, the labs, tools and tests, how to make a game, how it is organised, status. Its media are made by `tools/capture_media.py` from `docs/media/shots-{halls,labs,view,showreel,new-game}.cfg`; the tool gains the `args:` token, which starts a host program (`perdia_view`) with command-line arguments and records through its own `--rec` (numbered BMP frames), so a shot of a host and a `join` of parts from several programs and repositories are made like any other. `tools/make_intro.py` and `docs/media/intro.cfg` are removed (one tool makes the media); `docs/README-3D.md` is folded into the README; DEVELOPERS.md says how to make the media.
 - No change for a game: four more labs that belong to the arcade engine are removed (DVEC3, TRACKPAD, ROUTES and LAUNCH LINES); the headers that quoted them keep their examples as text.
 
 ## 0.79 (2026-12-04): the 2D and projected examples and labs are gone
@@ -33,7 +194,7 @@ A branch writes its entry under `## Unreleased`; the merge to `main` gives it it
 
 ## 0.76 (2026-12-04): what the first game needed: units, projectiles, a pack, a slot list, rig pieces, the world toolset's gaps
 
-All of it came from PerDia Shooter's workarounds (ENGINE_CANDIDATES.md there); each part has a test and a lab.
+All of it came from a game's workarounds; each part has a test and a lab.
 
 - **Walkers fire from range and keep their distance:** `Walker3Config.fire_range`, `keep_distance`, `retreat_speed` and `muzzle_ahead`, a `WALKER3_EV_FIRE` event with `muzzle` and `aim` (the retreat is walked by the mind, on the map). `Walker3.walk` turns by the body's motion along its facing and runs back when it moves backwards. A walker's hit box is `box_half_x`, `box_half_z` and a centre offset, turned with the walker (`walkers3_box`). New `mech3_pose_strike` and `Mech3Pose.strike` for a blow from close. Lab WALKERS. **Must:** replace `Walker3Config.box_half` with `box_half_x` and `box_half_z`; a kind that fires from range sets `fire_range` and handles `WALKER3_EV_FIRE` where it handled `HIT`; a game that reads `Walker3Event` positionally should use designated initialisers.
 - **Projectiles 3D** (`systems/projectiles3d.h`): shots that fly. A fixed pool of 64 points, each stepped every tick as a line through the game's trace callback, then its target callback; kinds with speed, life, radius and stand-off in a `Projectiles3Config`; the endings (HIT a body, BURST the level, EXPIRED) reach the game's event callback. Damage and blasts are the game's. Lab PROJECTILES.
@@ -438,8 +599,8 @@ calls has changed.
   | `~/.local/neon-deps`, `NEON_DEPS_DIR` (macOS) | `~/.local/perdia-deps`, `PERDIA_DEPS_DIR`: move the folder, or point the variable at the old one |
 
   Kept: the words of the LOOK, which name a drawing style and not the project (`render/neon.h`, `neon_line`,
-  `neon_ring`, `NEON_INTENSITY`, `ui_style_neon`, `assets/styles/neon.style`), and the games' own names (Neon Bulwark,
-  Neon Thicket, Neon World 2...). A game's own save folder is its own: the script changes `neonkit` (the examples'
+  `neon_ring`, `NEON_INTENSITY`, `ui_style_neon`, `assets/styles/neon.style`), and the games' own names.
+  A game's own save folder is its own: the script changes `neonkit` (the examples'
   maker), so a real game whose `GAME_SAVE_ORG` was `"neonkit"` puts it back to keep its players' saves. The screens'
   recorded tables for the sample game and the starter were recorded again (their names are drawn); every bit-for-bit
   reference is unchanged.
@@ -596,7 +757,7 @@ calls has changed.
 
 ## 0.50 (2026-12-02): a whole planet, built on the job queue
 
-- May: `render3d/planet3d.h` (fps part; from Neon World 2), a whole planet for the lit pass: a cube sphere of patches
+- May: `render3d/planet3d.h` (fps part; from an outside game), a whole planet for the lit pass: a cube sphere of patches
   in a quadtree, refined round the eye (the pixels a quad spans, the horizon, a view cone), built from the caller's
   pure surface function into a fixed pool of refilled indexed meshes, with skirts against cracks, placed in doubles.
   Its patches are built as jobs on the host's `core/jobs.h` queue (`Planet3Desc.jobs`, borrowed and shared; NULL builds
@@ -626,12 +787,12 @@ calls has changed.
 - May: `render3d/orbit3d.h` (3d part), orbits flown by hand, in doubles: bodies under one planet's gravity stepped by
   velocity Verlet (`orbit_step`, `orbit_body_step`, a push held through the tick), a frame locked to an orbit
   (`orbit_locked_basis`, `orbit_frame_at`: what a flight assist holds a craft to) and a planet's shadow with the sun's
-  soft edge (`orbit_sunlight`). From Neon World 2. The ORBIT 3D lab (`orbit3d`); test `test_orbit3d`.
+  soft edge (`orbit_sunlight`). From an outside game. The ORBIT 3D lab (`orbit3d`); test `test_orbit3d`.
 - May: `render3d/kepler.h` gains `kepler_mu_for_period`, `kepler_circular_speed` and `kepler_pull`, the one set of
   formulas the clock, the gravity wells and `orbit3d.h` share; `orbit_body_from_kepler` and `orbit_kepler_from_state`
   carry a body between the clock and the integrator. `kepler_mu_for` and a well's pull may differ from before in the
   last bit.
-- Migration: a game with its own copy of Neon World 2's `game/orbit.c/h` deletes it, includes `render3d/orbit3d.h`, and
+- Migration: a game with its own copy of `game/orbit.c/h` deletes it, includes `render3d/orbit3d.h`, and
   renames `orbit_gm_for_period` to `kepler_mu_for_period` and `orbit_circular_speed` to `kepler_circular_speed`.
 
 ## 0.47 (2026-12-02): lathe and sweep shapes
@@ -639,9 +800,9 @@ calls has changed.
 - May: `render3d/lathe3d.h` (fps part), hard-surface shapes from a few numbers, drawn into a `Depth3` (usually a
   collecting pass kept as a retained mesh): `lathe3_draw` turns a profile round the y axis (open or closed),
   `sweep3_draw` carries a tapering rectangular beam along a path with capped ends, `window3_row_draw` sets a row of lit
-  and dark windows round a circle. From Neon World 2's station. The LATHE 3D lab (`lathe3d`) shows a tank, a dome, a
+  and dark windows round a circle. From an outside game's station. The LATHE 3D lab (`lathe3d`) shows a tank, a dome, a
   ring and a pylon, FIRE changing the segments; test `test_lathe3d`.
-- Migration: a game that kept its own copy (Neon World 2's `game/render3d/lathe3d.c/h`) deletes it and includes
+- Migration: a game that kept its own copy (`game/render3d/lathe3d.c/h`) deletes it and includes
   `render3d/lathe3d.h`; the functions are unchanged.
 
 ## 0.46 (2026-12-02): a job queue
@@ -695,7 +856,7 @@ calls has changed.
 - May (changes the picture of no game): the lit pass draws THE SKY ITSELF, after everything opaque. `Depth3Scene.sky_box`
   (default 10,000 km, from `depth3_scene_default`) is the distance of a box it draws round the eye in the sky pattern,
   last, so the depth test leaves out every sky pixel something nearer already covers before the sky's shader runs (in
-  Neon World 2, half the screen is a planet). A game that draws its own box of `DEPTH3_PATTERN_SKY` faces may delete it
+  one game, half the screen is a planet). A game that draws its own box of `DEPTH3_PATTERN_SKY` faces may delete it
   (they were drawn first, so every sky pixel was shaded, then covered); kept, it still looks the same. `sky_box = 0`:
   no box of the engine's. `halls` no longer draws one.
 - The space sky costs less per pixel, looking the same: the galaxy's clumps and dust are worked out only near its band,
@@ -775,7 +936,7 @@ A new game starts blank and is shaped in conversation; the engine asks less of a
   into the object library `neon_kit_shared` (`tools/kit_split.py` sorts them when CMake configures); the 37 engine
   tests that do not read a game's lists run once, with the first game of `NEON_GAMES`. A game's own build is the
   same. `NEON_GAME_DEFINITIONS` now reaches the game-dependent engine files and the game's own, not the shared ones.
-  The gate runs without the canary when it is not on the machine, with a warning that such a run is not the gate.
+  The gate runs without the outside game when it is not on the machine, with a warning that such a run is not the gate.
 - The engine's own repository has the same subagents for its work (`.claude/agents/`: gate-runner, Explore,
   docs-checker).
 
@@ -1175,14 +1336,14 @@ through the ledger ("water.*" tags); nothing is allocated per frame. halls: `NEO
 `_reach` and `_look` are it with NULLs. Tests: `<id>.lights3d` (the call with both, in a collecting pass).
 
 **Fix: a World of any size.** `main` keeps the App (and so the game's World) in static storage, not on the stack: a
-World past about 8 MB (Neon World's 4 km city with its citizens) overflowed the stack at start.
+World past about 8 MB (a 4 km city with its citizens) overflowed the stack at start.
 
-## 0.32 (2026-11-30): a frame-rate cap and a performance overlay, the GPU memory ledger, culling, many lights; the gate is the starters and one canary
+## 0.32 (2026-11-30): a frame-rate cap and a performance overlay, the GPU memory ledger, culling, many lights; the gate is the starters and one outside game
 
-**The gate is the starters and one canary; no compatibility shims** (decided 2026-11-30). `tools/check_games.sh` now
+**The gate is the starters and one outside game; no compatibility shims** (decided 2026-11-30). `tools/check_games.sh` now
 builds and tests the engine's examples, the three starters as they are AND as games generated from them by
-`tools/new_game.py`, and the canary Neon Bulwark (`../8bitGame`, with its replay fingerprints); the other games on the
-engine are samples, outside the gate (Neon Thicket, Neon Skimmer and Neon FPV are archived). It builds and tests with
+`tools/new_game.py`, and one outside game (with its replay fingerprints); the other games on the
+engine are samples, outside the gate. It builds and tests with
 `NEON_CHECK_JOBS` threads (12 unless set). `NEON_GAME_NEEDS_KIT` is documentation: a newer one than the engine's is a
 warning, no longer a stop. TECH_DEBT's port log is now the migration notes (what an older game does), not a merge rule.
 
@@ -1385,7 +1546,7 @@ first). Test: `<game>.systems` (`test_worldchanges`).
 with every game) puts `physics/heightmap.h`, `physics/scatter.h`, `render3d/landdraw.h` and `ui/minimap.h` together as
 a game would: a land and its woods from one seed, crashing into the ground or a standing tree, the land drawn far to near
 with a tile look, and a map of the whole world. The projected cookbook's four recipes for them copy it (they copied
-the test's copy of Neon Skimmer's code before). The diagrams in `docs/diagrams/` were rendered and corrected (the
+the test's copy of an outside game's code before). The diagrams in `docs/diagrams/` were rendered and corrected (the
 layers, the parts, the contract, the frame), and `kit.docs` checks every Mermaid block's structure. Nothing to change
 in a game.
 
@@ -1580,9 +1741,9 @@ NULL. Test: `<id>.defaults`.
 - The how-to-play accessors are declared in `states/howto.h` (still seen through `states/state.h`); `core/tuning.c` and
   `render/particle.c` name their own paths.
 
-Replay fingerprints of Neon Thicket and Neon Bulwark unchanged.
+Replay fingerprints of the outside games unchanged.
 
-## 0.28 (2026-11-29): the 3D world kit and Neon Halls, the 3D pieces from Neon FPV, the guide in chapters
+## 0.28 (2026-11-29): the 3D world kit and Neon Halls, the 3D pieces from a first-person game, the guide in chapters
 
 ### The 3D world kit, and Neon Halls
 **Must:** nothing. Every game builds and plays as before; the kit is new headers a game may include.
@@ -1635,7 +1796,7 @@ Replay fingerprints of Neon Thicket and Neon Bulwark unchanged.
 **Must:** nothing. A game that does not include it builds and plays the same.
 
 **May**
-- `systems/nav3d.h`: the walking map of a 3D world for monsters (moved in from Neon FPV, made generic): built from the
+- `systems/nav3d.h`: the walking map of a 3D world for monsters (moved in from a first-person game, made generic): built from the
   game's answers through callbacks (`Nav3dWorld`: `trace`, `floors`, optional `forbidden`, `region`, `barrier`)
   and its numbers (`Nav3dConfig`, `nav3d_config_default`); `nav3d_build`, or `nav3d_build_begin` and
   `nav3d_build_step` spread over ticks; `nav3d_find`, `nav3d_pos`, `nav3d_nearest`, `nav3d_nearest_reachable`,
@@ -1643,7 +1804,7 @@ Replay fingerprints of Neon Thicket and Neon Bulwark unchanged.
   `nav3d_walk`, `nav3d_downhill`; inline `nav3d_link_target` and `nav3d_step_cost` for a game's own search. A
   recipe: docs/guide/3d-walkers-nav.md. A test, `<id>.nav3d`.
 
-### The lit 3D pass and posed shapes (from Neon FPV)
+### The lit 3D pass and posed shapes (from a first-person game)
 **Must:** nothing. All of it is new and optional; a game made on 0.27 builds and plays the same.
 
 **May**
@@ -1667,7 +1828,7 @@ Replay fingerprints of Neon Thicket and Neon Bulwark unchanged.
 old file left there (a game's shader compiled there before 0.26) no longer overwrites the game's own. A game's shader
 named `kit_...` is refused (those names are the engine's).
 
-### Brush solids, movers and Quake's movement (from Neon FPV)
+### Brush solids, movers and Quake's movement (from a first-person game)
 **Must:** nothing. Everything is new and optional; a game made on 0.27 builds and plays the same.
 
 **May**
@@ -1682,7 +1843,7 @@ named `kit_...` is refused (those names are the engine's).
 - `physics/pmove3d.h`: Quake's player movement for a box through a TRACE CALLBACK (`PmoveWorld`), its numbers in a
   `PmoveTuning` (`pmove3_default_tuning`): `PmoveBody`, `PmoveCmd`, `pmove3_spawn`, `pmove3_tick`, `pmove3_fly`,
   `pmove3_half`, `pmove3_centre`, `pmove3_box_fits`, `pmove3_ground_speed`.
-- A recipe: `docs/guide/3d-solids-and-movement.md`. A test: `<id>.brush3d`. Neon FPV is the worked example: it moved
+- A recipe: `docs/guide/3d-solids-and-movement.md`. A test: `<id>.brush3d`. A first-person game is the worked example: it moved
   onto these with every tick of its bot's play, the player's and every monster's, the same to the bit.
 
 ## 0.27 (2026-11-29): the input between ticks, for drawing
@@ -1692,7 +1853,7 @@ named `kit_...` is refused (those names are the engine's).
 - The hook `GAME_FRAME_INPUT(world, input)` (`game/game_info.h`): called every drawn frame of play before `world_draw`
   with the App's `Input`, so a first-person view can turn with the mouse's motion since the last tick
   (`mouse_dx_pending` / `mouse_dy_pending`) instead of lagging a tick behind it. A recipe, "Mouse-look between
-  ticks" (docs/MAKING_A_GAME.md); Neon FPV is the worked example.
+  ticks" (docs/MAKING_A_GAME.md); a first-person game is the worked example.
 
 ## 0.26 (2026-11-29): a game's own GPU work
 **Must:** nothing. Both are optional; a game made on 0.25 builds and plays the same.
@@ -1703,8 +1864,8 @@ named `kit_...` is refused (those names are the engine's).
 - The hook `GAME_GPU_SHUTDOWN(gpu)` (`game/game_info.h`): the game releases GPU objects of its own at shutdown, after
   `SDL_WaitForGPUIdle` and before the renderer and the device go (`core/app.c`).
 - A recipe, "A GPU pass of your own" (docs/MAKING_A_GAME.md): a game's own render pass on the frame's command buffer, drawn
-  into the scene as one picture. Neon FPV's depth-buffered 3D pass is the worked example.
-- `tools/check_games.sh` builds and tests Neon FPV (`../3dFpvShooter`) too.
+  into the scene as one picture. A first-person game's depth-buffered 3D pass is the worked example.
+- `tools/check_games.sh` builds and tests that outside game too.
 
 ## 0.25.1 (2026-11-29): two fixes found by the release build
 **Must:** nothing. A game made on 0.25 builds and plays the same.
@@ -1729,10 +1890,10 @@ draws its radar, its lock sight and its fog through the new calls, vertex for ve
 - `physics/heightmap.h`: a wrapping height map (`HeightMap`, up to 256 x 256 corners, a size in use; `HeightMapShape` for the
   numbers): `heightmap_generate` (fractal value noise stretched and shaped, a sea level, a flat home pad and outposts on dry
   land, far apart), `heightmap_corner`, `heightmap_height_at`, `heightmap_tile_is_sea`, `heightmap_pad_at`,
-  `heightmap_near_pad`, `heightmap_world_size`, `heightmap_wrap`, `heightmap_delta`. Neon Skimmer's land generator: the
+  `heightmap_near_pad`, `heightmap_world_size`, `heightmap_wrap`, `heightmap_delta`. An outside game's land generator: the
   same heights and pads, to the bit, for its numbers (`<id>.world3d` compares every corner for three seeds and its five worlds).
 - `physics/scatter.h`: `scatter_plant` (props over a height map by a density noise, off the sea, steep ground, pads and a
-  game's `avoid` callback, one per tile, into a caller-owned `ScatterSpot` array; Neon Skimmer's trees to the bit),
+  game's `avoid` callback, one per tile, into a caller-owned `ScatterSpot` array; an outside game's trees to the bit),
   `scatter_woods`, and `ScatterGrid` (`scatter_grid_build`, `scatter_grid_hit`: upright-cylinder hits round the wrapping
   world from the few buckets round a point, the same answer as `scatter_hit_scan` of every spot).
 - `render3d/landdraw.h`: `landdraw_queue` (the visible tiles of a height map into a `Painter3`), `landdraw_tile` with a
@@ -1740,7 +1901,7 @@ draws its radar, its lock sight and its fog through the new calls, vertex for ve
   `landdraw_reach`, `landdraw_pack` / `unpack`, and on the ground `landdraw_ground_point`, `landdraw_ground_quad` (a
   shadow) and `landdraw_ground_marker` (an aim marker).
 - `render3d/fog3d.h`: `fog3_linear(depth, start, end, floor)` (the orbit example's) and `fog3_linear_reach(depth, reach,
-  start_share, end_share)` (Neon Skimmer's).
+  start_share, end_share)` (an outside game's).
 - `ui/blip.h` (`HudBlip`), `ui/minimap.h` (`minimap_place`, `_back`, `_cells` with a `MinimapCell` query, `_world`,
   `_corner`, `_blips`, `_frame`), `ui/radar.h` (`RadarStyle`, `radar_begin`, `radar_point`, `radar_segment`, `radar_blips`,
   `radar_marker`), `ui/reticle.h` (`ReticleStyle`, `reticle_progress`, `reticle_lead_point`, `reticle_brackets`,
@@ -1748,28 +1909,28 @@ draws its radar, its lock sight and its fog through the new calls, vertex for ve
 
 ## 0.24 (2026-11-29): pieces that grew in one game
 **Must:** nothing. A game made on 0.23 builds and plays the same: the new pieces are new files and new functions beside
-the old ones, and nothing a game supplies or calls has changed (Neon Thicket's and Neon Bulwark's replay fingerprints and
-Neon Skimmer's tests are as they were).
+the old ones, and nothing a game supplies or calls has changed (the outside games' replay fingerprints and
+tests are as they were).
 
 **May:** pieces that grew in one game, now the engine's, each tested in the new kit test `<id>.parts`
 (`tests/test_parts.c`); docs/MAKING_A_GAME.md has a recipe for each.
-- `physics/cellwall.h`: walls made of cells with hit points (Neon Bulwark's cover): built from rows of text, chipped by
+- `physics/cellwall.h`: walls made of cells with hit points (a game's cover): built from rows of text, chipped by
   `cellwall_hit_box`, erased by `cellwall_erase_box` and `cellwall_erase_circle`, `cellwall_top_at`,
   `cellwall_covers_x`, growing back (`regen_time`), sliding (`cellwall_shift`). Cells are visited in a fixed order.
 - `physics/shots2d.h`: a fixed pool of 2D shots (first free slot; `kind`, `user`, `last_hit`, `flags` for the game),
-  drawn as a streak, a hot streak or a colour-aid arrow (Neon Bulwark's bullets).
+  drawn as a streak, a hot streak or a colour-aid arrow (a game's bullets).
 - `physics/aim2d.h`: `aim2_x_at_y` and `aim2_arrival`, where and when a straight 2D flight reaches a height.
 - `core/math.h`: `vec2_turn_towards`, a homing turn of at most an angle. `render3d/math3d.h`: `vec3_turn_towards`,
-  `vec3_steer_keep_speed`, `vec3_steer_set_speed` (the orbit example's seekers and raiders, Neon Skimmer's seekers),
+  `vec3_steer_keep_speed`, `vec3_steer_set_speed` (the orbit example's seekers and raiders, an outside game's seekers),
   each exactly the formula it replaces.
-- `render/starfield.h`: Neon Bulwark's layered starfield (twinkle, warp streaks, shooting stars, comets, dust) with a
+- `render/starfield.h`: a layered starfield (twinkle, warp streaks, shooting stars, comets, dust) with a
   `StarfieldStyle` and a `StarfieldView` the game owns.
 - `render3d/sky3d.h`: hashed stars round a rolling 3D camera and dust in boxes round the eye (`sky3_sphere_point`).
 - `render3d/chase3d.h`: a chase camera for a craft with a full orientation (`Chase3`, eased or rigid, blended between
   ticks).
-- `render/atlas_clip.h`: a video clip from one atlas of frames (Neon Thicket's video loops): `atlas_clip_parse / _load`,
+- `render/atlas_clip.h`: a video clip from one atlas of frames (a game's video loops): `atlas_clip_parse / _load`,
   `atlas_clip_frame_at`, half-texel cells, a crossfade.
-- `systems/lineparse.h`: the pieces of a text-file reader (Neon Thicket's wave file): lines without `#` comments, words,
+- `systems/lineparse.h`: the pieces of a text-file reader (a game's wave file): lines without `#` comments, words,
   comma items, whole and decimal numbers, keywords, the first mistake as "line N: ...".
 
 **Changed in the example games:** `orbit/` draws its stars and dust with `render3d/sky3d.h`, follows the fighter with
@@ -1777,8 +1938,8 @@ Neon Skimmer's tests are as they were).
 with `render3d/math3d.h`'s steering: it plays exactly as before.
 
 ## 0.23 (2026-11-29): shared helpers
-**Must:** nothing. A game made on 0.22 builds and plays the same: the example games' tests, Neon Thicket's and Neon
-Bulwark's replay fingerprints and Neon Skimmer's tests are as they were. `Inventory` has two more fields (`capacity`,
+**Must:** nothing. A game made on 0.22 builds and plays the same: the example games' tests and the outside games'
+replay fingerprints and tests are as they were. `Inventory` has two more fields (`capacity`,
 `keep_in_hand`); a zeroed or cleared one behaves as before.
 
 **Changed (no difference in what is drawn or played):** `parallax_hash01` is `core/hash.h`'s `hash_01` under its old name;
@@ -1788,10 +1949,10 @@ moved sum is the original's, operation for operation: `tests/test_helpers.c` (`<
 bit against a copy of the game code they came from.
 
 **May**
-- `core/hash.h`: `hash_01(a, b)` (the engine's and the example games' hash), `hash_mix_u32` / `hash_mix01` (Neon
-  Bulwark's), `hash_lattice01(seed, salt, i, j)` (Neon Skimmer's).
+- `core/hash.h`: `hash_01(a, b)` (the engine's and the example games' hash), `hash_mix_u32` / `hash_mix01` (a
+  game's), `hash_lattice01(seed, salt, i, j)` (another game's).
 - `core/noise.h`: value noise on a power-of-two grid that wraps: `noise_wrap_octave`, `noise_wrap`, `noise_wrap_fractal`,
-  `noise_power_of_two_below` (Neon Skimmer's land noise, any grid size).
+  `noise_power_of_two_below` (a game's land noise, any grid size).
 - `core/math.h`: `smoothstepf`, `approachf`, `ease_share(rate, dt)` (1 - e^(-rate dt)).
 - `physics/wrap.h`: a world that wraps round: `wrap_floor`, `wrap_once`, `wrap_delta_round`, `wrap_delta_fmod` (right
   only above -1.5 widths), `wrap_near_round`, `wrap_shift_round`, `wrap_share`, `wrap_int_pow2`,
@@ -1823,7 +1984,7 @@ bit against a copy of the game code they came from.
   `tools/release/package.sh` always builds with it off. In code, `NEON_DEV_SCENES` (`core/app.h`) marks what a
   Debug or media build compiles in.
 
-**Changed:** `tools/capture_media.sh` (it named Neon Thicket's files and scenes) is gone. The example games' shots are
+**Changed:** `tools/capture_media.sh` (it named one game's files and scenes) is gone. The example games' shots are
 `docs/media/shots-<game>.cfg`. New test: `kit.capture_media` (`tests/check_capture_media.py`), which also runs in a game's
 build of the engine.
 
@@ -1862,7 +2023,7 @@ the test did not set. It uses `list(FIND)` now, and the test sets the build's po
 (`README.md`, `VERSION`, `game/`, `lib/`, `licenses/`, the launcher) stops the configure with a message. The rule is
 `tools/release/release_files.cmake`, tested by `kit.release_files`.
 
-**May:** a game that installed its art's licences with rules of its own (Neon Skimmer, Neon Bulwark) can list them in
+**May:** a game that installed its art's licences with rules of its own can list them in
 `NEON_GAME_RELEASE_FILES` instead.
 
 ## 0.20.2 (2026-11-29): a steadier release try
@@ -1884,8 +2045,8 @@ after the game had quit and replace the game's exit code with its own, failing a
   published as one Release with four tarballs.
 
 ## 0.20 (2026-11-29): Linux releases
-**Must:** nothing. A game made on 0.19.1 builds and plays the same: the example games' tests, Neon Thicket's and Neon
-Bulwark's replay fingerprints and Neon Skimmer's tests are as they were.
+**Must:** nothing. A game made on 0.19.1 builds and plays the same: the example games' tests and the outside games'
+replay fingerprints and tests are as they were.
 
 **Changed:** a failed start exits with a code for its reason (10 to 16, `core/startup.h`) instead of 1, and says what
 failed and what to try on stderr and in a message box. The program reads its command line: `--version`, `--check [N]`
@@ -1903,8 +2064,8 @@ any other argument is refused with exit code 2. The shaders are compiled with `g
 - `cmake --install <build> --component <id> --prefix <folder>`: the game's program and files in `<folder>/game/`.
 
 ## 0.19.1 (2026-11-29): a mesh with no points, a wider gate
-**Must:** nothing. A game made on 0.19 builds on 0.19.1 unchanged, and plays the same: the three example games' tests,
-Neon Thicket's and Neon Bulwark's replay fingerprints and Neon Skimmer's tests are as they were.
+**Must:** nothing. A game made on 0.19 builds on 0.19.1 unchanged, and plays the same: the three example games' tests
+and the outside games' replay fingerprints and tests are as they were.
 
 **Fixed:** `mesh3_draw`, `mesh3_draw_oriented` and `mesh3_draw_oriented_roll` (`render3d/`) read the depth of a
 mesh's first point to set the line width even when the mesh had no points, an uninitialised read. A mesh with no points
@@ -1920,24 +2081,24 @@ now draws nothing and reads nothing (`test_mesh_empty`).
 **Must:** nothing. A game made on 0.18 builds on 0.19 unchanged. A grid uses only its `w` x `h` cells, so a game's spread behaves as before.
 
 **May:** `physics/spread.h`'s grid can be up to 256 x 256 cells (`SPREAD_MAX_W`, `SPREAD_MAX_H`; it was 128 x
-128), for Neon Skimmer's lands of 256 x 256 tiles. A `Spread` is now about 128 KB: keep it in static memory, as
+128), for a game's lands of 256 x 256 tiles. A `Spread` is now about 128 KB: keep it in static memory, as
 before.
 
 ## 0.18 (2026-11-29): marked high scores
 **Must:** nothing. A game made on 0.17 builds on 0.18 unchanged, and its scores.cfg is read as before (an entry with no
-mark has mark 0). Grown in Neon Skimmer.
+mark has mark 0). Grown in a game built on the engine.
 
 **May**
 - **A mark on a high-score entry** (`systems/scores.h`): `ScoreEntry.mark` (0..99, 0: none) is stored with each entry,
   as the fifth number of its line in scores.cfg. A game sets it by naming `GAME_SCORE_MARK(world)` in
   `game/game_info.h` (called when a run enters a table), and the high-score screen prints the game's word for it,
   smaller and dimmer, after the craft's name: `GAME_SCORE_MARK_WORD(mark)` returns the word, or NULL for none. One
-  table can then hold runs played in different ways and still tell them apart (Neon Skimmer: ASSISTED, STEADY).
+  table can then hold runs played in different ways and still tell them apart (for example ASSISTED, STEADY).
 
 ## 0.17 (2026-11-29): a campaign mode, records, the modes a game offers
-**Must:** nothing. A game made on 0.16 builds on 0.17 unchanged: the three example games, Neon Thicket and Neon
-Bulwark (the same replay fingerprints) and Neon Skimmer do. A game whose `game/modes.def` has its three lines offers
-exactly the three modes it did. Grown for Neon Skimmer's campaign.
+**Must:** nothing. A game made on 0.16 builds on 0.17 unchanged: the three example games and the outside
+games (the same replay fingerprints) do. A game whose `game/modes.def` has its three lines offers
+exactly the three modes it did. Grown for a game's campaign.
 
 **May**
 - **A fourth mode, `MODE_CAMPAIGN`** (`core/game_mode.h`): a chain of missions the game makes by hand. It is offered
@@ -1958,8 +2119,8 @@ exactly the three modes it did. Grown for Neon Skimmer's campaign.
   they need into the World.
 
 ## 0.16 (2026-11-29): drawing through a camera that rolls, and a 3D example game
-**Must:** nothing. A game made on 0.15 builds on 0.16 unchanged: the example games, Neon Thicket and Neon Bulwark
-(the same replay fingerprints) and Neon Skimmer do.
+**Must:** nothing. A game made on 0.15 builds on 0.16 unchanged: the example games and the outside games
+(the same replay fingerprints) do.
 
 **May**
 - **Clipping through a camera that rolls** (`render3d/clip3d.h`): `view3r_clip_segment`, `view3r_clip_triangle`,
@@ -1982,8 +2143,8 @@ station's radio), HUD anchors, the mouse wheel, analog triggers (thrust and brak
 (`NEON_GAMES` is now `sample;arena;rooms;orbit`).
 
 ## 0.15 (2026-11-28): scenery for side-view worlds
-**Must:** nothing. A game made on 0.14 builds on 0.15 unchanged: the three example games, Neon Thicket and Neon
-Bulwark (the same replay fingerprints) and Neon Skimmer do.
+**Must:** nothing. A game made on 0.14 builds on 0.15 unchanged: the three example games and the outside
+games (the same replay fingerprints) do.
 
 **May**
 - **Parallax ridges** (`render/parallax.h`): a `ParallaxRidge` is a line of far hills or peaks across the screen,
@@ -2001,8 +2162,8 @@ three kinds of tree (pine, broad, bare), bushes, rocks, grass that leans in the 
 zoomed in (`camera_zoom = 1.3`), and its demo bot walks towards an enemy that is still far off.
 
 ## 0.14 (2026-11-28): the mouse wheel, aiming a falling shot, a weapon rack, a faster tidy
-**Must:** nothing. A game made on 0.13 builds on 0.14 unchanged: the three example games, Neon Thicket and Neon
-Bulwark (the same replay fingerprints) and Neon Skimmer do. Grown in Neon Skimmer, which had them game-side.
+**Must:** nothing. A game made on 0.13 builds on 0.14 unchanged: the three example games and the outside
+games (the same replay fingerprints) do. Grown in a game, which had them game-side.
 
 **May**
 - **The mouse wheel** (`input/input.h`): `INPUT_MOUSE_WHEEL_UP` and `INPUT_MOUSE_WHEEL_DOWN` are two more mouse
@@ -2022,8 +2183,8 @@ Bulwark (the same replay fingerprints) and Neon Skimmer do. Grown in Neon Skimme
   machine's threads less two), and still fails on any warning.
 
 ## 0.13 (2026-11-28): first person, any orientation, 3D collisions, drawing tests
-**Must:** nothing. A game made on 0.12 builds on 0.13 unchanged: the three example games, Neon Thicket and Neon
-Bulwark (the same replay fingerprints) and Neon Skimmer do. Everything below is new files and new functions beside the
+**Must:** nothing. A game made on 0.12 builds on 0.13 unchanged: the three example games and the outside
+games (the same replay fingerprints) do. Everything below is new files and new functions beside the
 old ones; `View3`, `view3_project`, `mesh3_draw` and `Mesh3Style` are as they were.
 
 **May**
@@ -2062,8 +2223,8 @@ old ones; `View3`, `view3_project`, `mesh3_draw` and `Mesh3Style` are as they we
   end of `Renderer`, zero by default); a test that zeroed a Renderer and set `vertices` by hand keeps working.
 
 ## 0.12 (2026-11-28): a benchmark, craft opened by achievements, and what the second port needed
-**Must:** nothing. A game made on 0.11.1 builds on 0.12 unchanged: the three example games, Neon Thicket (its replay
-fingerprint is the same) and Neon Skimmer do. Neon Bulwark, the second of the two games the engine grew from, now
+**Must:** nothing. A game made on 0.11.1 builds on 0.12 unchanged: the three example games and the outside games (the same replay
+fingerprint) do. The second of the two games the engine grew from now
 builds on it from its own repository with its rules unchanged (the same replay fingerprint); everything below is
 what it needed that another game could use too.
 
@@ -2121,7 +2282,7 @@ BACK: the words now shrink with the rows and the headings have their own space. 
 with its rows too.
 
 ## 0.11 (2026-11-28): a game's own settings, analog triggers, 3D particles, spreading grids
-**Must:** nothing. A game made on 0.10 builds on 0.11 unchanged (the three example games and Neon Thicket do).
+**Must:** nothing. A game made on 0.10 builds on 0.11 unchanged (the three example games and an outside game do).
 
 **May**
 - **A game's own settings** in `game/settings.def` (systems/save.h has the format):
@@ -2139,12 +2300,12 @@ with its rows too.
   the scene through a Painter3 (`particles3_add_to_painter`, `particle3_draw`) or drawn over it. Ready-made:
   `particles3_explosion`, `particles3_exhaust`, `particles3_motes`.
 - **`physics/spread.h`:** something spreading over a grid (a blight, fire, flood water): cells clear or taken,
-  blocked cells, a seeded two-pass step, ages, clearing an area, wrapping or not. Moved from Neon Skimmer.
+  blocked cells, a seeded two-pass step, ages, clearing an area, wrapping or not. Moved from a game built on the engine.
 
 ## 0.10 (2026-11-28): the game decides its controls
 **Must:** nothing. A game made on 0.9 builds on 0.10 unchanged: without a list of its own it gets the engine's default
 list, the same actions, keys, pad buttons, words and save names as before (`GAME_NO_JUMP` included). The three example
-games and Neon Thicket pass unchanged, and Thicket's replay fingerprint is the same.
+games and an outside game pass unchanged, and its replay fingerprint is the same.
 
 **May**
 - **A game lists its own actions and axes** in `game/actions.def` (input/input.h has the format):
@@ -2166,7 +2327,7 @@ games and Neon Thicket pass unchanged, and Thicket's replay fingerprint is the s
   goes back, in every game.
 
 ## 0.9 (2026-11-28): 3D games: pictures and mouse-look
-**Must:** nothing. A game made on 0.8 builds on 0.9 unchanged (the three example games and Neon Thicket do).
+**Must:** nothing. A game made on 0.8 builds on 0.9 unchanged (the three example games and an outside game do).
 
 **May**
 - **Textured triangles** (`render/renderer.h`): `renderer_textured_triangle` stretches part of a picture over any screen
@@ -2180,15 +2341,15 @@ games and Neon Thicket pass unchanged, and Thicket's replay fingerprint is the s
   motion events), and `#define GAME_MOUSE_LOOK 1` in `game/game_info.h` to have the engine capture the pointer while the
   game is played (free in every menu, the pause screen and the demo).
 - **The right stick:** `Input.look_x` / `look_y`, -1..1 past the dead zone.
-- All of these came from Neon Skimmer, which draws its land, sea, blight and pads as textured tiles and its trees as
+- All of these came from an outside game, which draws its land, sea, blight and pads as textured tiles and its trees as
   billboards, and is flown with mouse-look.
 
 ## 0.8 (2026-11-28)
-**Must:** nothing. A game made on 0.7 builds on 0.8 unchanged (the three example games and Neon Thicket do).
+**Must:** nothing. A game made on 0.7 builds on 0.8 unchanged (the three example games and an outside game do).
 
 **May**
 - **3D views** (`src/render3d/`), for a game that shows a world in perspective through the 2D renderer, drawn far to near as
-  machines of the 1980s did, with no depth buffer. The parts came from Neon Skimmer, a game built on the engine to find
+  machines of the 1980s did, with no depth buffer. The parts came from a game built on the engine to find
   what it lacks:
   - `render3d/math3d.h`: `Vec3` and its helpers (`vec3_add`, `vec3_sub`, `vec3_scale`, `vec3_dot`, `vec3_cross`,
     `vec3_length`, `vec3_normalise`, `vec3_lerp`) and `angle_delta` (the short way between two angles).
@@ -2204,7 +2365,7 @@ games and Neon Thicket pass unchanged, and Thicket's replay fingerprint is the s
 ## 0.7 (2026-11-28)
 **Must:** nothing. A game made on 0.6 builds on 0.7 unchanged (the three example games do).
 
-Everything here is what a full-size game needed to move onto the engine: Neon Thicket, the game the engine was first taken
+Everything here is what a full-size game needed to move onto the engine: the game the engine was first taken
 from, now builds on it from its own repository with its rules unchanged (the same replay fingerprint).
 
 **May**

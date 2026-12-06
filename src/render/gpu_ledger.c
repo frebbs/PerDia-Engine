@@ -313,6 +313,7 @@ const char *gpu_kind_name(GpuKind kind)
     case GPU_KIND_SAMPLER:  return "sampler";
     case GPU_KIND_PIPELINE: return "pipeline";
     case GPU_KIND_SHADER:   return "shader";
+    case GPU_KIND_COMPUTE:  return "compute pipeline";
     case GPU_KIND_COUNT:    break;
     }
     return "?";
@@ -325,11 +326,11 @@ void gpu_ledger_format(char *out, size_t size)
     gpu_ledger_totals(&t);
     const double mb = 1024.0 * 1024.0;
     SDL_snprintf(out, size,
-                 "gpu memory: %.1f MB in %u buffers / %u textures / %u transfer (%.1f MB), %u samplers, %u pipelines, %u shaders "
+                 "gpu memory: %.1f MB in %u buffers / %u textures / %u transfer (%.1f MB), %u samplers, %u pipelines, %u compute, %u shaders "
                  "(peak %.1f MB) | created last frame %u",
                  (double)t.bytes / mb, t.live[GPU_KIND_BUFFER], t.live[GPU_KIND_TEXTURE], t.live[GPU_KIND_TRANSFER],
                  (double)t.live_bytes[GPU_KIND_TRANSFER] / mb, t.live[GPU_KIND_SAMPLER], t.live[GPU_KIND_PIPELINE],
-                 t.live[GPU_KIND_SHADER], (double)t.peak_bytes / mb, t.frame_created);
+                 t.live[GPU_KIND_COMPUTE], t.live[GPU_KIND_SHADER], (double)t.peak_bytes / mb, t.frame_created);
 }
 
 Uint32 gpu_ledger_report_leaks(void)
@@ -445,6 +446,20 @@ void gpu_release_pipeline(SDL_GPUDevice *gpu, SDL_GPUGraphicsPipeline *pipeline)
     if (gpu == NULL || pipeline == NULL) return;
     (void)gpu_ledger_note_release(GPU_KIND_PIPELINE, pipeline);
     SDL_ReleaseGPUGraphicsPipeline(gpu, pipeline);
+}
+
+SDL_GPUComputePipeline *gpu_create_compute_pipeline(SDL_GPUDevice *gpu, const SDL_GPUComputePipelineCreateInfo *info, const char *tag)
+{
+    SDL_GPUComputePipeline *p = SDL_CreateGPUComputePipeline(gpu, info);
+    if (p != NULL) (void)gpu_ledger_note_create(GPU_KIND_COMPUTE, tag, 0, p);
+    return p;
+}
+
+void gpu_release_compute_pipeline(SDL_GPUDevice *gpu, SDL_GPUComputePipeline *pipeline)
+{
+    if (gpu == NULL || pipeline == NULL) return;
+    (void)gpu_ledger_note_release(GPU_KIND_COMPUTE, pipeline);
+    SDL_ReleaseGPUComputePipeline(gpu, pipeline);
 }
 
 SDL_GPUShader *gpu_create_shader(SDL_GPUDevice *gpu, const SDL_GPUShaderCreateInfo *info, const char *tag)

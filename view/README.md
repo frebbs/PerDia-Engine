@@ -4,7 +4,7 @@
 by the lit pass, refining round the camera as it comes down. It is the first **host** of PLAN.md with a window that is
 not a game: it links the engine's library `perdia` (the files that depend on no game) and nothing else, and runs on
 the host runtime (`src/core/host.h`: the window, the GPU, the 2D batch, a fixed-step loop and raw input). No menus,
-saves, scores or game lists. The planet's ground and its export are `gen/`'s (`planet_surface.c`, `gen_planet.c`),
+saves, scores or game lists. The planet's ground is the library's (`render3d/planet_surface3d.h`); its export is `gen/`'s (`gen_planet.c`),
 compiled into both hosts.
 
 ```sh

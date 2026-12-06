@@ -44,6 +44,8 @@
  *
  * A SCREEN OVER THE WORLD (options, help) is built from these pieces by
  * ui/ui_screen.h; what lies behind it is drawn by ui/ui_backdrop.h.
+ * GRAPHS (numbers over time, one number against another) are reading
+ * pieces of ui/ui_graph.h, with the ring buffer of samples they read.
  *
  * THE TICK AND THE FRAME. The engine updates in fixed TICKS and draws
  * FRAMES, several a tick or none (core/host.h). Input belongs to a tick, a
@@ -381,8 +383,12 @@ typedef struct UiPanel {
     int    columns, column;  /* the row being filled: how many columns, and the next one (columns 0: none) */
     Uint32 id;               /* the number it is known by: its title and the salt, or its place (ui.h, IDS) */
     Uint32 mark;             /* where its background's vertices are in the batch (render/renderer_patch.h) */
+    float  dx, dy;           /* a panel the person arranges: how far it was moved from where it hangs */
+    struct UiPanelPlace *place;   /* ...and the caller's record of that, BORROWED until ui_panel_end (NULL: not such a panel) */
     bool   marked;           /* ...and that they really are there */
     bool   open;
+    bool   movable;          /* opened by ui_panel_begin_movable: its title is a handle with a fold mark */
+    bool   folded;           /* ...and only its title shows */
 } UiPanel;
 
 /* The interface's state. The host or the game owns one (zeroed, then
@@ -401,6 +407,8 @@ typedef struct Ui {
     float     time;            /* seconds of ticks, for the focus mark's pulse */
     float     park_x, park_y;  /* where the pointer lay when it was parked */
     float     last_x, last_y;  /* where it was last tick */
+    float     grab_x, grab_y;  /* a panel held by its title: the pointer's place less the panel's move (ui_panel_begin_movable) */
+    float     scale;           /* the interface's size (ui_set_scale; 0, as a zeroed Ui has it, is 1) */
     bool      parked;          /* the pointer points at nothing until it moves away from there */
     bool      park_known;      /* park_x / park_y hold that place */
     bool      pointer_known;   /* last_x / last_y hold a place */
@@ -457,6 +465,16 @@ void ui_set_style(Ui *ui, const UiStyle *style);
  * (RENDER_LAYER_SHOW): a host that wants a show HUD keeps a second Ui for
  * it. ui_begin sets the renderer's layer and ui_end puts back the one it found. */
 void ui_set_show(Ui *ui, bool show);
+
+/* THE INTERFACE'S SIZE: every word, row, gap and panel width is drawn
+ * 'scale' times its style's size (0.5 .. 2; the large HUD's style.large_scale
+ * multiplies on top). Panels keep their anchors and margins, so a smaller
+ * interface leaves more of the world in sight. Lasts until changed; a new Ui
+ * has 1. Set it before both passes (the pointer's boxes follow it). */
+void ui_set_scale(Ui *ui, float scale);
+
+/* The size ui_set_scale set (1 for a new Ui). */
+float ui_scale(const Ui *ui);
 
 /* Says how the interface is to be laid out when no renderer is at hand (a
  * tick's pass): 'large' as RenderStyle.hud_large, 'reduce_flashing' as its
@@ -528,6 +546,35 @@ void ui_panel_begin(Ui *ui, HudAnchor anchor, float margin_x, float margin_y, fl
 /* The same with the panel's top-left corner at 'top_left' (not moved when
  * its height is known, but still kept inside the picture). */
 void ui_panel_begin_at(Ui *ui, Vec2 top_left, float width, const char *title);
+
+/* A PANEL THE PERSON ARRANGES. Where it is and whether it is folded are the
+ * caller's: a UiPanelPlace, zeroed for "where it hangs, open". A plain value
+ * of four floats' size, kept in a world or a host's state (and saved with
+ * its settings, if it likes: the numbers are logical units). */
+typedef struct UiPanelPlace {
+    float dx, dy;      /* how far the person moved the panel from its anchor, logical units */
+    bool  folded;      /* only its title shows */
+    bool  spare[3];    /* always false (no stray bytes) */
+} UiPanelPlace;
+
+/* ui_panel_begin, for a panel the person may MOVE and FOLD. Its title row
+ * is a HANDLE: pressed and dragged, the panel follows the pointer (kept
+ * inside the picture); at the title's right end a FOLD MARK (a minus; a
+ * plus when folded) is an acting piece like a button: a click, or confirm
+ * with the focus on it, folds the panel to its title or opens it again.
+ * 'place' is read in both passes and written only in a tick's pass, on the
+ * tick it changed (ui.h, "STATE THE DRAW MUST NOT WRITE"); a frame's pass
+ * is handed a copy. True when the rows are shown: the caller puts its
+ * pieces in only then, and calls ui_panel_end either way:
+ *     if (ui_panel_begin_movable(ui, &place, HUD_TOP_LEFT, 28, 28, 420, "CONTROLS")) {
+ *         ... pieces ...
+ *     }
+ *     ui_panel_end(ui);
+ * 'title' must not be NULL or empty (the handle is its row, and the panel's
+ * id is made from it); with none the panel is placed by 'place' but cannot
+ * be moved or folded. Zero the place to put the panel back. */
+bool ui_panel_begin_movable(Ui *ui, UiPanelPlace *place, HudAnchor anchor, float margin_x, float margin_y, float width,
+                            const char *title);
 
 /* Closes the panel: its background and edge take its rows' height (in this
  * same pass), and a panel hanging from the middle or the bottom is moved

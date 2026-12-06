@@ -5,7 +5,7 @@
 **Contents**
 
 - [About](#about) · [Example](#example)
-- Types: [`Planet3Surface`](#planet3surface), [`Planet3Desc`](#planet3desc), [`Planet3Turn`](#planet3turn), [`Planet3View`](#planet3view), [`Planet3Stats`](#planet3stats), [`Planet3Patch`](#planet3patch), [`Planet3`](#planet3), [`Planet3Scratch`](#planet3scratch)
+- Types: [`Planet3Sample`](#planet3sample), [`Planet3Surface`](#planet3surface), [`Planet3Desc`](#planet3desc), [`Planet3Turn`](#planet3turn), [`Planet3View`](#planet3view), [`Planet3Stats`](#planet3stats), [`Planet3Patch`](#planet3patch), [`Planet3`](#planet3), [`Planet3Scratch`](#planet3scratch)
 - Constants: [`PLANET3_GRID`](#planet3_grid-planet3_levels-planet3_slots_max-), [`PLANET3_LEVELS`](#planet3_grid-planet3_levels-planet3_slots_max-), [`PLANET3_SLOTS_MAX`](#planet3_grid-planet3_levels-planet3_slots_max-), [`PLANET3_GRID_VERTICES`](#planet3_grid-planet3_levels-planet3_slots_max-), [`PLANET3_GRID_INDICES`](#planet3_grid-planet3_levels-planet3_slots_max-), [`PLANET3_PATCH_VERTICES`](#planet3_grid-planet3_levels-planet3_slots_max-), [`PLANET3_PATCH_INDICES`](#planet3_grid-planet3_levels-planet3_slots_max-), [`PLANET3_SIDE`](#planet3_grid-planet3_levels-planet3_slots_max-), [`PLANET3_ASK_MAX`](#planet3_grid-planet3_levels-planet3_slots_max-), [`PLANET3_JOBS`](#planet3_grid-planet3_levels-planet3_slots_max-)
 - Functions: [`planet3_init`](#planet3_init), [`planet3_release`](#planet3_release), [`planet3_update`](#planet3_update), [`planet3_settle`](#planet3_settle), [`planet3_draw`](#planet3_draw), [`planet3_eye_in_planet`](#planet3_eye_in_planet), [`planet3_dir_in_planet`](#planet3_dir_in_planet), [`planet3_turn_below`](#planet3_turn_below), [`planet3_face_dir`](#planet3_face_dir), [`planet3_build_patch`](#planet3_build_patch), [`planet3_patch_numbers`](#planet3_patch_numbers)
 
@@ -22,6 +22,10 @@ THE POOL. Every patch built lives in a slot of a fixed pool of meshes, each made
 THE JOBS. Building a patch is CPU work that must not stall a frame, so the planet hands it to the host's job queue (core/jobs.h, desc.jobs): one job a patch, PLANET3_JOBS of them at most in flight. The planet keeps its own fixed list of jobs (which slot of the queue each is in, its patch and its output buffer); each update takes the finished ones (jobs_state DONE, then jobs_release), hands at most view.builds of them to the GPU, cancels the waiting ones no longer asked for (jobs_cancel), and adds the patches now asked for. A full queue (other users fill it too) is normal: the rest are asked for again next update. The planet starts no thread: the queue's workers run the surface function, so it must be pure (it is given only its arguments and the const context). With no queue (NULL), or a queue of 0 workers (a job then runs inside jobs_add), the patches are built inside planet3_update, at most view.builds of them.
 
 WHAT IS THE SAME ON EVERY MACHINE. The surface is: every patch's vertices are a pure function of the desc and the patch, whoever builds it and whenever. WHICH patches are on the GPU at a given frame is not: with worker threads it depends on when they finish, so a fast machine shows a finer level a few frames sooner. That is detail of the picture, never world state: a world's rules must not read the planet's patches or stats. With no queue or a queue of 0 workers, everything is the same on every run and machine (the tests, a headless or collecting pass).
+
+GROUND DETAIL. A surface may name the kind of natural ground at each place (Planet3Sample.ground: render3d/depth3d_ground.h); the lit pass then draws grass, fields, sand, rock or snow per pixel near the eye, anchored to the planet: planet3_draw tells the pass where the planet is (depth3_ground_place), so the patterns stay put as the eye moves and the planet turns. planet_surface3d.h's surface names it.
+
+GLOW: NIGHT LIGHTS. A surface may give each place a glow (Planet3Sample.glow): the vertex's emissive, drawn in the desc's glow colour (Planet3Desc.glow; the albedo's when 0). With the night flag in the desc's pattern (depth3_material_night, render3d/depth3d_air.h) it shows only where the sun is down: towns' lights on the night side.
 
 NO CRACKS. Where a fine patch meets a coarse one their edges do not match exactly. Every patch has a SKIRT: a strip hanging from its four edges towards the centre, coloured as the edge, which fills any gap.
 
@@ -71,12 +75,25 @@ enum {
 };
 ```
 
-### `Planet3Surface`
+### `Planet3Sample`
 
-What the surface is at 'dir' (length 1, in the planet's frame): its height above the radius in metres and its colour, written through the two pointers. 'detail' is the size in metres of the quads being built: features much smaller than it may be left out (they would not show, and cost the most). Must be a pure function of its arguments (it runs on the queue's worker threads), and continuous: two patches sample the same direction at their shared edge.
+What the surface is at one place: what the surface function writes. The planet fills it before each call (height 0, a mid grey, no glow, no kind of ground), so a surface writes only what it has.
 
 ```c
-typedef void (*Planet3Surface)(const void *ctx, DVec3 dir, double detail, float *height, Color *albedo);
+typedef struct Planet3Sample {
+    float height;   /* metres above the radius */
+    Color albedo;   /* the ground's own colour, 0..1 (a is unused) */
+    float glow;     /* its own light, 0 = none: the vertex's emissive (Depth3Vertex.emissive), drawn in the desc's glow colour (or the albedo's when that is 0), unlit; with the night flag in the desc's pattern (depth3_material_night, render3d/depth3d_air.h) only where the sun is down: city lights on the night side. May exceed 1 (it blooms) */
+    float ground;   /* the KIND of natural ground here, for its close-up detail (depth3_ground_code, render3d/depth3d_ground.h: grass, fields, sand, rock, snow, with a blend); 0: none, the colour alone. Carried in the vertex's see_through (still solid) */
+} Planet3Sample;
+```
+
+### `Planet3Surface`
+
+What the surface is at 'dir' (length 1, in the planet's frame), written into '\*out' (pre-filled, see Planet3Sample). 'detail' is the size in metres of the quads being built: features much smaller than it may be left out (they would not show, and cost the most). Must be a pure function of its arguments (it runs on the queue's worker threads), and continuous: two patches sample the same direction at their shared edge.
+
+```c
+typedef void (*Planet3Surface)(const void *ctx, DVec3 dir, double detail, Planet3Sample *out);
 ```
 
 ### `Planet3Desc`
@@ -90,7 +107,8 @@ typedef struct Planet3Desc {
     Planet3Surface surface;   /* the caller's surface */
     const void    *ctx;       /* BORROWED: passed to 'surface'; must outlive the planet */
     int            slots;     /* the pool: 6 to PLANET3_SLOTS_MAX patches (each 58 KB on the GPU) */
-    float          pattern;   /* the faces' material code (depth3_material_code) */
+    float          pattern;   /* the faces' material code (depth3_material_code; depth3_material_night for a glow by night only) */
+    Color          glow;      /* the colour the surface's glow is drawn in (HDR, times each vertex's glow); 0, 0, 0: the albedo's own colour. a is unused */
     Jobs          *jobs;      /* BORROWED: the host's queue, shared with whatever else uses it; NULL: patches are built inside planet3_update. Must outlive the planet. */
 } Planet3Desc;
 ```
@@ -244,7 +262,7 @@ DVec3 planet3_face_dir(int face, double u, double v);
 
 ### `Planet3Scratch`
 
-The memory one patch is built in: its samples round the patch's centre, their directions, normals and colours (about 59 KB: too big for a worker's small stack, so the caller keeps it, one for each thread that builds at the same time). Its contents mean nothing between calls.
+The memory one patch is built in: its samples round the patch's centre, their directions, normals, colours and glows (about 64 KB: too big for a worker's small stack, so the caller keeps it, one for each thread that builds at the same time). Its contents mean nothing between calls.
 
 ```c
 typedef struct Planet3Scratch {
@@ -252,6 +270,8 @@ typedef struct Planet3Scratch {
     Vec3  dir[PLANET3_SIDE * PLANET3_SIDE];
     Vec3  normal[PLANET3_SIDE * PLANET3_SIDE];
     Color color[PLANET3_SIDE * PLANET3_SIDE];
+    float glow[PLANET3_SIDE * PLANET3_SIDE];
+    float ground[PLANET3_SIDE * PLANET3_SIDE];   /* Planet3Sample.ground */
 } Planet3Scratch;
 ```
 

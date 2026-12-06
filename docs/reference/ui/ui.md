@@ -5,9 +5,9 @@
 **Contents**
 
 - [About](#about) · [Example](#example)
-- Types: [`UiInput`](#uiinput), [`UiFace`](#uiface), [`UiRole`](#uirole), [`UiStyle`](#uistyle), [`UiRect`](#uirect), [`UiPanelSlot`](#uipanelslot), [`UiPanel`](#uipanel), [`Ui`](#ui)
+- Types: [`UiInput`](#uiinput), [`UiFace`](#uiface), [`UiRole`](#uirole), [`UiStyle`](#uistyle), [`UiRect`](#uirect), [`UiPanelSlot`](#uipanelslot), [`UiPanel`](#uipanel), [`Ui`](#ui), [`UiPanelPlace`](#uipanelplace)
 - Constants: [`UI_MAX_PANELS`](#ui_max_panels-ui_max_columns-ui_max_taken), [`UI_MAX_COLUMNS`](#ui_max_panels-ui_max_columns-ui_max_taken), [`UI_MAX_TAKEN`](#ui_max_panels-ui_max_columns-ui_max_taken), [`UI_PARAGRAPH_LINES`](#ui_paragraph_lines)
-- Functions: [`ui_input_from_host`](#ui_input_from_host), [`ui_input_from_actions`](#ui_input_from_actions), [`ui_style_neon`](#ui_style_neon), [`ui_style_clean`](#ui_style_clean), [`ui_style_holo`](#ui_style_holo), [`ui_style_parse`](#ui_style_parse), [`ui_style_load`](#ui_style_load), [`ui_style_write`](#ui_style_write), [`ui_init`](#ui_init), [`ui_set_style`](#ui_set_style), [`ui_set_show`](#ui_set_show), [`ui_set_access`](#ui_set_access), [`ui_set_enabled`](#ui_set_enabled), [`ui_enabled`](#ui_enabled), [`ui_begin`](#ui_begin), [`ui_end`](#ui_end), [`ui_wants_pointer`](#ui_wants_pointer), [`ui_wants_keys`](#ui_wants_keys), [`ui_take_back`](#ui_take_back), [`ui_id`](#ui_id), [`ui_set_salt`](#ui_set_salt), [`ui_set_focus`](#ui_set_focus), [`ui_panel_begin`](#ui_panel_begin), [`ui_panel_begin_at`](#ui_panel_begin_at), [`ui_panel_end`](#ui_panel_end), [`ui_row`](#ui_row), [`ui_gap`](#ui_gap), [`ui_heading`](#ui_heading), [`ui_label`](#ui_label), [`ui_note`](#ui_note), [`ui_value`](#ui_value), [`ui_bar`](#ui_bar), [`ui_prompt`](#ui_prompt), [`ui_paragraph`](#ui_paragraph), [`ui_text_at`](#ui_text_at), [`ui_pin`](#ui_pin), [`ui_set_pin_arrows`](#ui_set_pin_arrows), [`ui_button`](#ui_button), [`ui_toggle`](#ui_toggle), [`ui_slider`](#ui_slider), [`ui_stepper`](#ui_stepper), [`ui_list`](#ui_list), [`ui_choice`](#ui_choice), [`ui_pin_button`](#ui_pin_button)
+- Functions: [`ui_input_from_host`](#ui_input_from_host), [`ui_input_from_actions`](#ui_input_from_actions), [`ui_style_neon`](#ui_style_neon), [`ui_style_clean`](#ui_style_clean), [`ui_style_holo`](#ui_style_holo), [`ui_style_parse`](#ui_style_parse), [`ui_style_load`](#ui_style_load), [`ui_style_write`](#ui_style_write), [`ui_init`](#ui_init), [`ui_set_style`](#ui_set_style), [`ui_set_show`](#ui_set_show), [`ui_set_scale`](#ui_set_scale), [`ui_scale`](#ui_scale), [`ui_set_access`](#ui_set_access), [`ui_set_enabled`](#ui_set_enabled), [`ui_enabled`](#ui_enabled), [`ui_begin`](#ui_begin), [`ui_end`](#ui_end), [`ui_wants_pointer`](#ui_wants_pointer), [`ui_wants_keys`](#ui_wants_keys), [`ui_take_back`](#ui_take_back), [`ui_id`](#ui_id), [`ui_set_salt`](#ui_set_salt), [`ui_set_focus`](#ui_set_focus), [`ui_panel_begin`](#ui_panel_begin), [`ui_panel_begin_at`](#ui_panel_begin_at), [`ui_panel_begin_movable`](#ui_panel_begin_movable), [`ui_panel_end`](#ui_panel_end), [`ui_row`](#ui_row), [`ui_gap`](#ui_gap), [`ui_heading`](#ui_heading), [`ui_label`](#ui_label), [`ui_note`](#ui_note), [`ui_value`](#ui_value), [`ui_bar`](#ui_bar), [`ui_prompt`](#ui_prompt), [`ui_paragraph`](#ui_paragraph), [`ui_text_at`](#ui_text_at), [`ui_pin`](#ui_pin), [`ui_set_pin_arrows`](#ui_set_pin_arrows), [`ui_button`](#ui_button), [`ui_toggle`](#ui_toggle), [`ui_slider`](#ui_slider), [`ui_stepper`](#ui_stepper), [`ui_list`](#ui_list), [`ui_choice`](#ui_choice), [`ui_pin_button`](#ui_pin_button)
 - [Macros](#macros): `UI_POINTER_WAKE`, `UI_REPEAT_DELAY`, `UI_REPEAT_INTERVAL`
 
 ## About
@@ -47,7 +47,7 @@ Pieces   reading: heading, label, note, value, bar, prompt, gap, a
 
 A STYLE FROM A TEXT FILE. The look need not be compiled in: ui_style_parse reads lines of "name = value", one for each field of UiStyle, on top of the style it is handed (assets/styles/neon.style and clean.style are the two built-in looks written that way). A host reads a file while it runs (ui_style_load); a game may instead BAKE the text into its program (CMake's perdia_bake_text, the BAKE TEXT lab) and parse the array, so it ships no loose file.
 
-A SCREEN OVER THE WORLD (options, help) is built from these pieces by ui/ui_screen.h; what lies behind it is drawn by ui/ui_backdrop.h.
+A SCREEN OVER THE WORLD (options, help) is built from these pieces by ui/ui_screen.h; what lies behind it is drawn by ui/ui_backdrop.h. GRAPHS (numbers over time, one number against another) are reading pieces of ui/ui_graph.h, with the ring buffer of samples they read.
 
 THE TICK AND THE FRAME. The engine updates in fixed TICKS and draws FRAMES, several a tick or none (core/host.h). Input belongs to a tick, a picture to a frame, so the same pieces are called in TWO PASSES, and ui_begin's arguments say which:
 
@@ -344,8 +344,12 @@ typedef struct UiPanel {
     int    columns, column;  /* the row being filled: how many columns, and the next one (columns 0: none) */
     Uint32 id;               /* the number it is known by: its title and the salt, or its place (ui.h, IDS) */
     Uint32 mark;             /* where its background's vertices are in the batch (render/renderer_patch.h) */
+    float  dx, dy;           /* a panel the person arranges: how far it was moved from where it hangs */
+    struct UiPanelPlace *place;   /* ...and the caller's record of that, BORROWED until ui_panel_end (NULL: not such a panel) */
     bool   marked;           /* ...and that they really are there */
     bool   open;
+    bool   movable;          /* opened by ui_panel_begin_movable: its title is a handle with a fold mark */
+    bool   folded;           /* ...and only its title shows */
 } UiPanel;
 ```
 
@@ -366,6 +370,8 @@ typedef struct Ui {
     float     time;            /* seconds of ticks, for the focus mark's pulse */
     float     park_x, park_y;  /* where the pointer lay when it was parked */
     float     last_x, last_y;  /* where it was last tick */
+    float     grab_x, grab_y;  /* a panel held by its title: the pointer's place less the panel's move (ui_panel_begin_movable) */
+    float     scale;           /* the interface's size (ui_set_scale; 0, as a zeroed Ui has it, is 1) */
     bool      parked;          /* the pointer points at nothing until it moves away from there */
     bool      park_known;      /* park_x / park_y hold that place */
     bool      pointer_known;   /* last_x / last_y hold a place */
@@ -430,6 +436,22 @@ WHICH LAYER it is drawn in (render/layer.h). A style with in_scene draws in the 
 
 ```c
 void ui_set_show(Ui *ui, bool show);
+```
+
+### `ui_set_scale`
+
+THE INTERFACE'S SIZE: every word, row, gap and panel width is drawn 'scale' times its style's size (0.5 .. 2; the large HUD's style.large_scale multiplies on top). Panels keep their anchors and margins, so a smaller interface leaves more of the world in sight. Lasts until changed; a new Ui has 1. Set it before both passes (the pointer's boxes follow it).
+
+```c
+void ui_set_scale(Ui *ui, float scale);
+```
+
+### `ui_scale`
+
+The size ui_set_scale set (1 for a new Ui).
+
+```c
+float ui_scale(const Ui *ui);
 ```
 
 ### `ui_set_access`
@@ -536,6 +558,35 @@ The same with the panel's top-left corner at 'top_left' (not moved when its heig
 
 ```c
 void ui_panel_begin_at(Ui *ui, Vec2 top_left, float width, const char *title);
+```
+
+### `UiPanelPlace`
+
+A PANEL THE PERSON ARRANGES. Where it is and whether it is folded are the caller's: a UiPanelPlace, zeroed for "where it hangs, open". A plain value of four floats' size, kept in a world or a host's state (and saved with its settings, if it likes: the numbers are logical units).
+
+```c
+typedef struct UiPanelPlace {
+    float dx, dy;      /* how far the person moved the panel from its anchor, logical units */
+    bool  folded;      /* only its title shows */
+    bool  spare[3];    /* always false (no stray bytes) */
+} UiPanelPlace;
+```
+
+### `ui_panel_begin_movable`
+
+ui_panel_begin, for a panel the person may MOVE and FOLD. Its title row is a HANDLE: pressed and dragged, the panel follows the pointer (kept inside the picture); at the title's right end a FOLD MARK (a minus; a plus when folded) is an acting piece like a button: a click, or confirm with the focus on it, folds the panel to its title or opens it again. 'place' is read in both passes and written only in a tick's pass, on the tick it changed (ui.h, "STATE THE DRAW MUST NOT WRITE"); a frame's pass is handed a copy. True when the rows are shown: the caller puts its pieces in only then, and calls ui_panel_end either way:
+
+```text
+if (ui_panel_begin_movable(ui, &place, HUD_TOP_LEFT, 28, 28, 420, "CONTROLS")) {
+    ... pieces ...
+}
+ui_panel_end(ui);
+```
+
+'title' must not be NULL or empty (the handle is its row, and the panel's id is made from it); with none the panel is placed by 'place' but cannot be moved or folded. Zero the place to put the panel back.
+
+```c
+bool ui_panel_begin_movable(Ui *ui, UiPanelPlace *place, HudAnchor anchor, float margin_x, float margin_y, float width, const char *title);
 ```
 
 ### `ui_panel_end`
