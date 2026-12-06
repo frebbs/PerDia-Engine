@@ -10,6 +10,8 @@ First-person games, worlds from a seed, planets, stations and skies, drawn live 
 
 <p align="center"><sub>C17 &middot; SDL3 &middot; SDL_GPU on Vulkan &middot; Linux &middot; no editor, no scripting language &middot; engine 0.110</sub></p>
 
+<p align="center"><sub>Published from a private working repository in my own GitLab, which keeps the full history from the very first commit. This public copy is squashed at each release, so <a href="CHANGELOG.md">CHANGELOG.md</a> is the history here.</sub></p>
+
 ---
 
 PerDia Engine is an engine for building lit 3D worlds and games in code. A game is a folder of C files and a few lists;
