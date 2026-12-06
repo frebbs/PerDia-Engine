@@ -1,170 +1,399 @@
-<h1 align="center">PerDia Engine</h1>
+<h1 align="center">P E R D I A &nbsp; E N G I N E</h1>
 
-<p align="center"><b>A C engine for lit 3D worlds and first-person games, drawn in one depth-buffered pass.</b></p>
+<p align="center"><b>An engine for lit 3D worlds and games, written in C.</b><br>
+First-person games, worlds from a seed, planets, stations and skies, drawn live in one lit, depth-buffered pass.</p>
 
 <p align="center">
-  <img src="docs/media/view-descent.webp" alt="A generated planet with blue seas and white mountains seen from far away, then coming closer until a lake with a sandy shore and snow-capped mountains fill the view" width="800"><br>
-  <sub>Down from orbit to a bay on a planet generated from a seed, drawn live in the planet viewer.</sub>
+  <img src="docs/media/engine-hero.webp" alt="Four stretches of footage: first person in a sandy courtyard with trees, an arch and walkers, a dark hall lit by coloured lamps, a generated planet coming closer until its snow-capped mountains and a lake fill the view, and a black hole bending the stars behind it" width="800"><br>
+  <sub>Four stretches of one engine, all drawn live: the courtyard and the lit halls of its example, a generated planet from the planet viewer, and a black hole in the labs.</sub>
 </p>
 
-<p align="center"><sub>C17 &middot; SDL3 &middot; SDL_GPU on Vulkan &middot; Linux &middot; no editor, no scripting language &middot; version 0.79 (pre-1.0) &middot; MIT</sub></p>
+<p align="center"><sub>C17 &middot; SDL3 &middot; SDL_GPU on Vulkan &middot; Linux &middot; no editor, no scripting language &middot; engine 0.107</sub></p>
 
 ---
 
-## What it is
+PerDia Engine is an engine for building lit 3D worlds and games in code. A game is a folder of C files and a few lists;
+the engine owns the window, the renderer, sound, menus, settings, saves, controls and the test runner. It draws
+everything in one lit, depth-buffered pass (sun shadows, thousands of lights, fog, sky, water, textured and shiny
+surfaces, smoke and fire) and brings what a first-person game is made of: levels written as text, Quake-style movement,
+doors, pickups, machines and walkers that fight back, a pack, save slots, an interface toolkit. Generators make
+planets and terrain from a seed. It is for first-person games and games on foot, in a ship or on a station in lit 3D,
+and for tools that show or export generated worlds.
 
-PerDia Engine is an engine for building lit 3D worlds and games **in code**. A game is a folder of C files and a few
-lists; the engine owns the window, the renderer, sound, menus, settings, saves, controls and the test runner. Generators
-make planets and terrain from a seed, and small host programs show or export them without a game.
+Its sibling, **[PerDia Arcade Engine](https://github.com/frebbs/PerDia-Arcade-Engine)**, is the engine for 2D and projected-3D arcade and space games (side views,
+top-down rooms, shooters, flight in a projected 3D); this one is the engine for lit 3D with a depth buffer. A game
+picks the engine whose kind it is.
 
-**Who it is for:** people who want to write first-person games, games on foot, in a ship or on a station, or tools that
-show and export generated worlds, in plain C, without an editor. Every file opens with a comment saying its job, written
-for a reader with basic C, so the code also works as a way to learn C memory and pointers.
+## ▸ See it
 
-Its sister engine, [PerDia Arcade Engine](https://github.com/frebbs/PerDia-Arcade-Engine), covers 2D and projected-3D
-arcade games. The first game built on this engine, **PerDia Shooter**, is a first-person campaign shooter in development
-in its own repository (not public).
-
-## What it can do
-
-**Rendering**
-- One lit, depth-buffered pass (`render3d/depth3d.h`): sun shadows in two cascades, 4x multisampling where the GPU has it, fog, a space or planet sky with clouds, an HDR target with bloom and tone mapping.
-- Up to 4,096 point and spot lights a frame, clustered over the screen, the 1,024 that matter most shaded.
-- GPU-resident meshes drawn by instancing (up to 32,768 copies a frame), with culling of copies, ground blocks and shadow casters.
-- Textured surfaces with relief, shine and glow, laid by world position so neighbouring brushes continue without a seam; textured models.
-- Shiny surfaces that mirror the sky from a mipmapped cube map.
-- Blended smoke, fire, beams and glass, sorted and soft where they meet solids.
-- A sea to the horizon with GPU waves and the same waves on the CPU, so a boat bobs on the height the player sees; height-field ground drawn in nested rings.
-- A black hole traced through the Schwarzschild orbit equation in the sky shader, and wormholes showing another sky through a sphere.
-
-**Worlds and generators**
-- Whole planets as a quadtree of patches, built on a job queue from 3D noise in doubles, the same on every machine, from orbit down to a few metres.
-- `perdia_view`, a live planet viewer with scripted tours; `perdia_gen`, which writes a planet to a glTF file with no window and no GPU.
-- Props from a params struct (trees, rocks, crates, barrels, doors, pickups, lamp posts and ten fittings), lathed and swept shapes, faceted panels, spinning ring habitats.
-- Levels as text files, read again whenever they are saved; a mistake keeps the old level and shows the line and the reason.
-
-**First-person play**
-- Quake-style player movement through convex brushes, moving doors and lifts, a weapon in hand that sways, bobs and kicks, and camera rigs (first person, third person, orbit, top).
-- A walking map built from the game's own traces, with walkers that chase, strike or fire from range; turrets, drones and projectiles; doors, keys, pickups and explosive barrels.
-- Machines posed from rigid parts (walker, crawler, turret, drone, strider) that plant their feet and burst apart when killed.
-
-**Game shell and interface**
-- An interface of pieces (panels, readouts, buttons, sliders, lists, labels pinned to the world) for pointer, keys and pad, in styles read from text files, drawn in the Inter font from a distance-field atlas or in a vector font.
-- Title, settings, rebindable controls, pause, achievements and high-score screens, each a table of parts a game can move and restyle; dialogue, scripts and a journal driven by text.
-- Snapshots for checkpoints and mid-level saves, save slots, a pack; a tuning file baked into the build; synthesised sound effects and streamed music.
-- A Linux release tarball of any game, with its own SDL 3 and a launcher that says what is missing, built by GitHub Actions.
-
-### Gallery
+Everything below is drawn by the engine's own programs: its example `halls/`, the planet viewer and the labs.
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/media/halls-lights.webp" alt="A dark room in first person lit by hundreds of small coloured moving lights, a magenta spotlight sweeping across a wall"><br><sub><b>Lights:</b> 400 moving point and spot lights in the halls example</sub></td>
-    <td width="50%"><img src="docs/media/halls-water.webp" alt="A beach at dusk with a bright low sun glittering on a rough sea; red buoys, crates and a boat ride the waves"><br><sub><b>Water:</b> a rough sea at dusk; the boat and buoys ride the waves</sub></td>
-  </tr>
-  <tr>
-    <td width="50%"><img src="docs/media/labs-black-hole.webp" alt="A black hole with a bright accretion disc bent over its top and under its bottom against a starfield, then against a daytime sky and a night sky"><br><sub><b>Black hole:</b> bent light and a boosted disc in three skies</sub></td>
-    <td width="50%"><img src="docs/media/labs-machines.webp" alt="A walker, a crawler, a turret, a drone and a strider on a grey plain: legs plant their feet, heads and guns turn to a target"><br><sub><b>Machines:</b> five rigs from rigid parts; feet plant, heads turn</sub></td>
-  </tr>
-  <tr>
-    <td width="50%"><img src="docs/media/labs-blend.webp" alt="A walled yard with a small fire and a column of dark smoke rising behind a crate, a sweeping beam of light, and a pane of glass"><br><sub><b>Blending:</b> fire, smoke, a lamp's beam and glass</sub></td>
-    <td width="50%"><img src="docs/media/halls-courtyard.webp" alt="First person through a red door into a courtyard of sand with trees, lamp posts, an arch and walkers, then to a glowing exit"><br><sub><b>Halls:</b> the example game: brush rooms, a courtyard, walkers</sub></td>
+    <td width="50%"><img src="docs/media/halls-courtyard.webp" alt="First person through a red door into a courtyard of sand with trees, lamp posts, an arch and walkers, then to a glowing exit"><br><sub><b>The courtyard:</b> brush rooms, doors, walkers, sun shadows (the example, halls)</sub></td>
+    <td width="50%"><img src="docs/media/halls-lights.webp" alt="A walk through dark halls lit by hundreds of small coloured lamps"><br><sub><b>Many lights:</b> hundreds of lamps shaded in one pass (halls)</sub></td>
   </tr>
 </table>
-
-<details>
-<summary>More stills from the labs, the viewer and the starter</summary>
 
 <table>
   <tr>
-    <td width="33%"><img src="docs/media/view-orbit.jpg" alt="A small generated planet against stars: blue seas, green lowland, brown highland and white snowy peaks"><br><sub><b>A planet from orbit</b></sub></td>
-    <td width="33%"><img src="docs/media/view-coast.jpg" alt="The same kind of planet from a few tens of metres up: snow-capped mountains above green slopes and a blue lake"><br><sub><b>The same planet, 60 m up</b></sub></td>
-    <td width="33%"><img src="docs/media/labs-wormhole.jpg" alt="A sphere in a starry sky showing the sky of another galaxy through it, with stars bent round its edge"><br><sub><b>Wormhole</b></sub></td>
-  </tr>
-  <tr>
-    <td width="33%"><img src="docs/media/labs-surface.jpg" alt="A brick wall, a concrete ramp and a tiled floor lit by raking sunlight"><br><sub><b>Surfaces:</b> brick, tile and concrete by world position</sub></td>
-    <td width="33%"><img src="docs/media/labs-reflect.jpg" alt="Five faceted spheres from matte to mirror on a dark floor under a starry sky"><br><sub><b>Reflections:</b> matte to mirror</sub></td>
-    <td width="33%"><img src="docs/media/labs-model.jpg" alt="A textured sphere with panels and a glowing band beside a plain grey sphere"><br><sub><b>Model:</b> detail from pictures</sub></td>
-  </tr>
-  <tr>
-    <td width="33%"><img src="docs/media/labs-props-skin.jpg" alt="Crates, barrels, a pillar, rocks, pickups and lamp posts in front of a brick wall, some wearing textured skins"><br><sub><b>Props, plain and skinned</b></sub></td>
-    <td width="33%"><img src="docs/media/labs-facet.jpg" alt="Raised silver panels, a lathed column with a glowing band and a curved parapet"><br><sub><b>Faceted shapes</b></sub></td>
-    <td width="33%"><img src="docs/media/labs-lathe3d.jpg" alt="A tank, a dome with lit windows, an upright ring and a tapering pylon"><br><sub><b>Lathe 3D</b></sub></td>
-  </tr>
-  <tr>
-    <td width="33%"><img src="docs/media/labs-habitat.jpg" alt="Inside a spinning ring habitat: the floor climbs up and over ahead and behind"><br><sub><b>Spinning habitat</b></sub></td>
-    <td width="33%"><img src="docs/media/labs-level-text.jpg" alt="A level seen from above with ceilings left out: rooms, doorways, steps, a ramp, crates and a light"><br><sub><b>Level from a text file</b></sub></td>
-    <td width="33%"><img src="docs/media/halls-store.jpg" alt="First person in a lit store room with a walker standing close and a pistol at the lower right"><br><sub><b>A walker on the walking map</b></sub></td>
-  </tr>
-  <tr>
-    <td width="33%"><img src="docs/media/labs-weapon-view.jpg" alt="A white gun in first person over a tiled floor with a tracer flying away"><br><sub><b>Weapon view</b></sub></td>
-    <td width="33%"><img src="docs/media/labs-ui-screen.jpg" alt="A settings panel with tabs, a switch, a slider and a stepper over a world with pinned labels"><br><sub><b>Interface pieces</b></sub></td>
-    <td width="33%"><img src="docs/media/labs-sdffont.jpg" alt="The same words in two weights of a real font and in the vector font at several sizes"><br><sub><b>SDF font:</b> Inter beside the vector face</sub></td>
-  </tr>
-  <tr>
-    <td width="33%"><img src="docs/media/labs-snapshot.jpg" alt="Three panels: a world of bouncing dots, a checkpoint in memory and a save, each drawn as a grid of dots"><br><sub><b>Snapshots</b></sub></td>
-    <td width="33%"><img src="docs/media/labs-slot-list.jpg" alt="A NEW GAME screen with four save slots in a neon style"><br><sub><b>Save slots</b></sub></td>
-    <td width="33%"><img src="docs/media/labs-pack.jpg" alt="Eight inventory slots, two holding items, with a cursor"><br><sub><b>Pack</b></sub></td>
-  </tr>
-  <tr>
-    <td width="33%"><img src="docs/media/new-game-title.jpg" alt="The title screen of a game just made by new_game.py: the name MY GAME above the engine's menu"><br><sub><b>A new game,</b> seconds old</sub></td>
-    <td width="33%"></td>
-    <td width="33%"></td>
+    <td width="33%"><img src="docs/media/view-orbit.jpg" alt="A small generated planet against stars and the Milky Way: blue seas, green lowland, brown highland and white snowy peaks, lit from one side"><br><sub><b>A planet from orbit:</b> made from a seed and a few numbers</sub></td>
+    <td width="33%"><img src="docs/media/view-coast.jpg" alt="The same kind of planet from a few tens of metres up: snow-capped mountains above green slopes and a blue lake with a sandy shore, the readout of the viewer at the bottom left"><br><sub><b>The same planet, 60 m up:</b> eight levels finer below the camera; the readout is the viewer</sub></td>
+    <td width="33%"><img src="docs/media/labs-wormhole.jpg" alt="A sphere in a starry sky showing the sky of another galaxy through it, with a thin bright ring and stars bent round its edge"><br><sub><b>A wormhole:</b> another sky seen through a sphere (the labs)</sub></td>
   </tr>
 </table>
-</details>
 
-## How it is built
+## ▸ What it can do
 
-- **Plain C17 on SDL3.** Rendering goes through SDL_GPU on Vulkan (SPIR-V shaders); built with CMake and Ninja. No editor and no scripting language: worlds, levels and games are code and text files.
-- **Deterministic rules.** A game's World is a pure function of its seed and its inputs, updated 60 times a second with a fixed step. Tests run it headless, bots and demos replay it, and recordings are the same on every run. Nothing in the game loop allocates; heavy work goes to a fixed job queue.
-- **Tested without a GPU.** The renderers can collect what they would draw, so tests check vertices and draw runs. The default build has 122 tests; Debug builds add AddressSanitizer and UBSan and a ledger that fails a run on a leaked GPU object. Zero compiler warnings, clang-tidy, and size limits (800 lines a file, 80 a function) are enforced.
-- **Labs.** `perdia_labs` holds 44 small worlds, one per engine feature, each played by a bot, replayed and compared byte for byte in its group's test.
-- **Parts with checked boundaries.** `src/` is split into parts (`core`, `fps`, and the older `2d`/`3d`) and a test rejects any include that crosses them.
-- **Built AI-first.** The code and documents are written by Claude Code agents, working in parallel branches, directed and reviewed by the author. The working rules the agents follow are in [CLAUDE.md](CLAUDE.md), and the helper subagents (a build-and-test runner, a read-only search agent, a docs checker) are in [.claude/agents/](.claude/agents/). `tools/new_game.py` gives every new game the same setup.
+Each part below names the headers that do it and where to learn it. The labs (under "In the box") hold a small
+world for each feature, so any of them can be seen and played alone.
 
-More in [ARCHITECTURE.md](ARCHITECTURE.md) and the [diagrams](docs/diagrams/README.md).
+### A first-person game
 
-## Quick start
+What a first-person game is made of is here: levels kept as text files, walkers that fire from range, units that stand or
+hover, projectiles, a pack, save slots, snapshots and checkpoints, and the pieces of a HUD.
 
-Linux with a Vulkan GPU. Needs CMake 3.26 or newer, Ninja, a C17 compiler (GCC or Clang), SDL3, Python 3 and `glslc`
-(or `glslangValidator`). On macOS (Metal), see [docs/BUILDING_ON_MACOS.md](docs/BUILDING_ON_MACOS.md).
+How to use it: [the first-person quick start](docs/guide/3d-quick-start.md) and [the depth cookbook](docs/guide/cookbook-depth.md),
+then the example of the engine, `halls/`.
 
+### One lit pass: lights, shadows, fog and sky
+
+<p align="center">
+  <img src="docs/media/halls-lights.webp" alt="A dark room in first person lit by hundreds of small coloured moving lights, a magenta spotlight sweeping across a wall" width="800"><br>
+  <sub>Four hundred moving point and spot lights in the halls example, clustered over the screen.</sub>
+</p>
+
+`render3d/depth3d.h` draws the world in a depth-buffered pass with sun shadows in two cascades, 4x multisampling where the GPU has it,
+fog, a space or planet sky with clouds, and an HDR target that the bloom and tone mapping of the engine then take.
+`render3d/depth3d_lights.h` adds points and spots, clustered over the screen: up to 4,096 a frame, the 1,024 that matter most
+shaded; only the sun casts shadows. Meshes kept on the GPU are drawn by instancing (`render3d/depth3d_mesh.h`), and anything
+outside the camera or a shadow map is culled first (`render3d/depth3d_cull.h`).
+How to use it: [the lit pass](docs/guide/3d-lit-pass.md) and [the depth cookbook](docs/guide/cookbook-depth.md), "Point lights"; the halls example, `PERDIA_HALLS_LIGHTS=400 ./build/halls/perdia_halls`.
+
+### Textured surfaces with relief, shine and glow
+
+<p align="center">
+  <img src="docs/media/labs-surface.jpg" alt="A brick wall, a concrete ramp and a tiled floor in the lit pass, with sunlight raking across the bricks so that every mortar line catches the light" width="800"><br>
+  <sub>Brick, tile and concrete laid by world position, lit by the sun.</sub>
+</p>
+
+A level made of brushes has no unwrapped meshes, so a surface (`render3d/depth3d_surface.h`) is found from the world:
+colour, relief, shine and glow pictures are read by position on the face and blended on slanted ones, so neighbouring
+brushes continue the bricks of each other with no seam. All surfaces are layers of two array textures, so every surface is one
+draw. Pictures are decoded on worker threads and show when ready. Textured models (`render3d/depth3d_model.h`) read the same kinds of picture from their
+own coordinates.
+How to use it: [the lit pass](docs/guide/3d-lit-pass.md), "Textured surfaces"; labs `SURFACE` and `MODEL`.
+
+### Shiny surfaces and reflections
+
+<p align="center">
+  <img src="docs/media/labs-reflect.jpg" alt="Five faceted spheres in a row on a dark floor under a starry sky, from a plain matte one on the left to a mirror on the right that shows the sky in each facet" width="800"><br>
+  <sub>Five finishes from plain to mirror: the sky is mirrored in the shiny faces.</sub>
+</p>
+
+A surface or a vertex may shine (`depth3_material_shine`, `depth3_set_shine`). The pass draws the sky into a mipmapped cube map whenever
+the sky changes and shiny faces mirror it, with highlights from the sun and the lamps; highlights are widened where a normal
+changes within a pixel, so they do not shimmer. The work is in `render3d/depth3d_reflect.c`, switched by `Depth3Scene.sky_cube`.
+How to use it: [the lit pass](docs/guide/3d-lit-pass.md); lab `REFLECTIONS`.
+
+### Smoke, fire, beams and glass
+
+<p align="center">
+  <img src="docs/media/labs-blend.webp" alt="A walled yard with a small fire and a column of dark smoke rising behind a crate, a sweeping beam of light, and a pane of glass with the beam seen through it" width="800"><br>
+  <sub>A fire and smoke, the beam of a lamp and a pane of glass, blended in the lit pass.</sub>
+</p>
+
+Blended quads (`render3d/depth3d_blend.h`) are drawn in a second sub-pass on the same targets: sorted far to near, depth-tested,
+fogged and faded where they meet a solid, so smoke does not cut hard edges into walls. Fire, muzzle flashes and gas are made this way.
+How to use it: [the lit pass](docs/guide/3d-lit-pass.md), "Blended things"; lab `BLEND`.
+
+### Water and ground
+
+<p align="center">
+  <img src="docs/media/halls-water.webp" alt="A beach at dusk with a bright low sun glittering on a rough sea; red buoys, crates and a boat ride the waves" width="800"><br>
+  <sub>A rough sea at dusk in the halls example: the sun glitters in it, and the boat and buoys ride the waves.</sub>
+</p>
+
+`render3d/depth3d_water.h` draws a sea to the horizon with waves made on the GPU from a few numbers, shore foam, shallows seen over the sand,
+the sky and sun in it; the same waves are worked out on the CPU (`depth3_water_height_at`, `depth3_water_normal_at`), so a
+boat bobs on the height the player sees. Ground is a height field kept on the GPU and drawn in nested rings round the eye
+(`render3d/depth3d_terrain.h`).
+How to use it: [the lit pass](docs/guide/3d-lit-pass.md), "Water"; the depth cookbook's "A sea with a boat bobbing on it";
+`PERDIA_HALLS_WATER_DEMO=1 PERDIA_HALLS_WATER_SEA=rough PERDIA_HALLS_WATER_LIGHT=dusk ./build/halls/perdia_halls`.
+
+### Planets and terrain from a seed
+
+<p align="center">
+  <img src="docs/media/view-descent.webp" alt="A generated planet with blue seas and white mountains seen from far away, then coming closer until a lake with a sandy shore and snow-capped mountains fill the view" width="800"><br>
+  <sub>Down from two radii above a generated planet to a bay, in the planet viewer: the detail refines under the camera.</sub>
+</p>
+
+A whole planet is a cube sphere of patches in a quadtree (`render3d/planet3d.h`), refined round the eye and built as jobs on worker
+threads (`core/jobs.h`) from a surface function of 3D noise in doubles (`core/noise3d.h`), placed in doubles so the same code draws
+it from orbit and from a few metres up. The surface is the same on every machine. `perdia_view` shows a planet live with a free
+camera and scripted tours; `perdia_gen` writes the same planet to a glTF file with no window and no GPU (`systems/gltf_write.h`).
 ```sh
-git clone https://github.com/frebbs/PerDia-Engine.git perdia-engine
-cd perdia-engine
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug   # halls and labs; "-DPERDIA_GAMES=halls;labs;starter" adds the starter
+./build/view/perdia_view --seed 42                                 # drag: orbit   wheel: height   N / P / R: seed
+./build/gen/perdia_gen planet --seed 1977 --out planet-1977.glb    # no window, no GPU
+```
+How to use it: [view/README.md](view/README.md), [gen/README.md](gen/README.md); lab `PLANET 3D`; [the lit pass](docs/guide/3d-lit-pass.md), "A whole planet".
+
+### Black holes and wormholes
+
+<p align="center">
+  <img src="docs/media/labs-black-hole.webp" alt="A black hole with a bright accretion disc bent over its top and under its bottom against a starfield, then the same black hole against a daytime sky and a night sky" width="800"><br>
+  <sub>A black hole in three skies: bent light, a boosted disc, stars bent round it.</sub>
+</p>
+
+A black hole in the sky (`Depth3Scene.hole`) has its rays traced through the orbit equation of Schwarzschild in the shader of the sky: the shadow, the photon
+ring, the disc bent over the top and under the bottom, the approaching side brighter and bluer. `render3d/blackhole3d.h` holds the same physics in C
+for the tests. A wormhole (`Depth3Scene.wormhole`, `render3d/wormhole3d.h`) shows the sky of another galaxy through a sphere, its rays traced on the CPU into a table the shader reads.
+How to use it: [the depth cookbook](docs/guide/cookbook-depth.md), "A black hole in the sky"; labs `BLACK HOLE` and `WORMHOLE`.
+
+### Shapes, props and fittings
+
+<p align="center">
+  <img src="docs/media/labs-props-skin.jpg" alt="Crates, rolling and hazard-striped barrels, a pillar, a wall panel, rocks, pickups and lamp posts standing in front of a brick wall on a tiled floor, some plain and some wearing textured skins" width="800"><br>
+  <sub>Built props, plain and skinned: the pictures ride with each prop as it turns or tumbles.</sub>
+</p>
+
+Ready-made things come from a params struct with an engine default and your colours: trees, rocks, crates, barrels, wall panels, pillars, arches, doors, keycards, pickups,
+lamp posts (`render3d/props3d.h`) and ten fittings: console, pipe run, vent, locker, tank, ceiling light, railing, girder, rubble and hull fragment (`render3d/props3d_fittings.h`).
+Each may wear a skin and has its solid. Shapes from a few numbers come from `render3d/lathe3d.h` (a profile turned round an axis, a beam swept along a path, rows of windows)
+and `render3d/facet3d.h` (panelled, chamfered, bent facets with a finish by colour); `render3d/habitat3d.h` bends a flat deck into a spinning ring.
+How to use it: [the world toolset](docs/guide/3d-world-toolset.md); labs `PROPS SKIN`, `LATHE 3D`, `FACETED SHAPES`, `SPINNING HABITAT`.
+
+### Machines from rigid parts
+
+<p align="center">
+  <img src="docs/media/labs-machines.webp" alt="A walker, a crawler, a turret, a drone and a strider on a grey plain: legs plant their feet, heads and guns turn to a target" width="800"><br>
+  <sub>Walker, crawler, turret, drone and strider: feet plant, heads turn, parts can fly apart.</sub>
+</p>
+
+`render3d/mech3d.h` poses five machines as armour on joints: a walker, a crawler, a turret, a drone and a strider. Legs are solved to plant their feet (a gait steps them without sliding),
+heads and guns turn to a target, armour wears surfaces and wear, and a machine that dies is thrown apart by `mech3_burst`, each part tumbling to rest on the floor.
+A game reads the muzzle and eye points the rig works out, for its bolt and its sight.
+How to use it: [the world toolset](docs/guide/3d-world-toolset.md); lab `MACHINES`.
+
+### Walkers, turrets, drones and shots
+
+<p align="center">
+  <img src="docs/media/halls-store.jpg" alt="First person in a lit store room: a green-faced walker with glowing eyes stands close, a red door and a pillar behind it, a pistol at the lower right" width="640"><br>
+  <sub>A walker in the halls example, which finds its way on the walking map.</sub>
+</p>
+
+`systems/nav3d.h` builds a walking map of any world from the questions of the game itself (a box trace, the floors under a point) and keeps flow fields over it;
+`systems/walker3d.h` walkers wander, chase round walls and up stairs, strike from close or fire from range and keep their distance; `systems/units3d.h` adds units that stand and turn (a turret) and
+hover (a drone); `systems/projectiles3d.h` are shots that fly through the trace of the game; `systems/targets3d.h` numbers all of them alike. Doors, keys, pickups and explosive barrels are in
+`systems/doors3d.h`, `systems/pickups3d.h` and `systems/hazards3d.h`.
+How to use it: [walkers and their way](docs/guide/3d-walkers-nav.md); labs `WALKERS`, `UNITS`, `PROJECTILES`.
+
+### On foot: movement, brushes and the weapon in hand
+
+The player moves as in Quake (`physics/pmove3d.h`) through the trace of the game over convex brushes (`physics/brush3d.h`), found fast through a grid (`physics/brushgrid3d.h`);
+doors and lifts are brushes moved by an offset (`physics/mover3d.h`); a long repeating corridor builds its solids round each move (`physics/repeat3d.h`).
+The weapon in hand sways, bobs, kicks and rises from a few numbers (`render3d/viewmodel3d.h`), and camera rigs switch between first person, third person, orbit and top (`render3d/rig3d.h`).
+How to use it: [solids and movement](docs/guide/3d-solids-and-movement.md); labs `WEAPON VIEW`, `REPEATING TRACK`.
+
+### Levels as text, read again when saved
+
+<p align="center">
+  <img src="docs/media/labs-level-text.jpg" alt="A level seen from above with its ceilings left out: a hall, a store and a yard of rooms with doorways, steps, a ramp, a glowing light with a yellow cell, crates and a spawn marker" width="800"><br>
+  <sub>A level from a text file, seen from above in the LEVEL TEXT lab.</sub>
+</p>
+
+A level is a text file: rooms, walls, boxes, ramps, steps, repeated rows, lights, things at places, objectives and links, in the statements of the engine and the words of the game
+(`systems/level3d_text.h`, [the format](docs/level_format.md)). The file is read again every time it is saved (`core/filewatch.h`); a mistake keeps the level before and shows the
+line and the reason.
+How to use it: [the format](docs/level_format.md); lab `LEVEL TEXT`; edit its `labs/data/lab_level.level` while it runs.
+
+### The interface
+
+<p align="center">
+  <img src="docs/media/labs-ui-screen.jpg" alt="A settings panel with three tabs, a switch, a slider and a stepper in a neon style, over a dark world with labels pinned to circling bodies and arrows at the edge" width="640"><br>
+  <sub>Pieces, pinned labels and an options screen over a live world, in a style read from text.</sub>
+</p>
+
+The interface (`ui/ui.h`) is made of pieces: panels, readouts, bars, buttons, switches, sliders, steppers, choices and lists, used with the pointer, the keys or a pad, in a style read from a text file
+(`ui_style_parse`, `assets/styles/`), drawn after the post-effects in a layer of its own (`render/layer.h`) in a real font (Inter, baked into a distance-field atlas at build time: `render/sdffont.h`) or the vector font.
+Labels can be pinned to things in the world and picked (`render/uiview.h`); the title, settings, pause and other screens are tables of parts that a game moves and restyles (`ui/screen_layout.h`);
+dialogue, scripts and a journal are driven by text (`ui/dialogue.h`, `systems/script.h`, `systems/journal.h`).
+How to use it: [screens and HUD](docs/guide/05-screens-and-hud.md); labs `UI`, `UI SCREEN`, `SDF FONT`, `TITLE LAYOUT`.
+
+### Saving: slots, checkpoints, quick save
+
+<p align="center">
+  <img src="docs/media/labs-snapshot.jpg" alt="Three panels: a world of five bouncing dots, a checkpoint kept in memory as 193 bytes, and a save as 195 bytes of a world of 1156 bytes, each drawn as a grid of dots" width="640"><br>
+  <sub>A running world kept as bytes: a checkpoint in memory and a save, each about a sixth of the world.</sub>
+</p>
+
+`systems/snapshot.h` keeps a running world as bytes for a checkpoint or a mid-level save: the game registers plain-data blocks, the empty places of a pool cost almost nothing, and a decode is all or nothing
+(format, version, level key and every CRC are checked before a byte is written). Save slots (`systems/slots.h`) and their screen (`ui/slot_list.h`) keep the progress of a story; `ui/pack.h` is a pack of slots.
+How to use it: [the rules, lists and numbers](docs/guide/03-rules-and-lists.md), "Snapshots" and "Save slots"; labs `SNAPSHOT`, `SLOT LIST`, `PACK`.
+
+### What a game is made of: rules, tuning, events, screens
+
+Rules live in a World that is a pure function of its seed and its inputs: no drawing, no sound, no clock. The tick runs 60 times a second; the rules push events, and the engine turns them into sounds,
+stats and achievements through lists that the game supplies. Numbers that a designer tunes are in a tuning file baked in at build time (`core/tuning.h`; a Debug build reads it again on F7); sound effects are synthesised from a list (`audio/sfx.h`).
+The title, settings, controls (rebindable), achievements and high-score screens come with the engine.
+How to use it: [the files of a game and a tick](docs/guide/02-files-and-tick.md), [the rules, lists and numbers](docs/guide/03-rules-and-lists.md).
+
+## ▸ In the box
+
+### Examples and hosts
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/media/halls-courtyard.webp" alt="First person through a red door into a courtyard of sand with trees, lamp posts, an arch and walkers, then to a glowing exit"><br><sub><b>PerDia Halls</b> (`halls/`): the example of the lit pass and the world toolset: brush rooms, a courtyard, walkers, a red key. Also the game the tests of the engine are built with.</sub></td>
+    <td width="50%"><b>The starter</b> (`starter/`): a blank first-person walk through one lit room, which `tools/new_game.py` copies into the repository of a new game.<br><br><b>Hosts</b>, programs that are no game: `perdia_view` (`view/`), a planet live in a window, and `perdia_gen` (`gen/`), a planet written to a file with no window and no GPU. They link the library `perdia` and no game.</td>
+  </tr>
+</table>
+
+### The labs: one small world for each feature
+
+One program, `perdia_labs` (`labs/`), holds a lab for each engine feature, 44 of them, so a feature can be seen, played and tested on its own. Each is one file, `labs/game/lab_<name>.c`, in a group; a group is the
+unit of testing (`ctest -R labs.<group>`). [labs/README.md](labs/README.md) says what each shows.
+
+| Group | Labs |
+|---|---|
+| `lit`: the lit pass | ANCHORED, BLACK HOLE, BLEND, FACETED SHAPES, LATHE 3D, MESH REFILL, MODEL, NOISE 3D, PLANET 3D, PROPS SKIN, REFLECTIONS, SPINNING HABITAT, SURFACE, WEAPON VIEW, WORMHOLE |
+| `world`: things that live in a level | LEVEL TEXT, MACHINES, PACK, PROJECTILES, REPEATING TRACK, UNITS, WALKERS |
+| `ui`: the interface | DIALOGUE, JOURNAL, LAYERS, SCREEN LAYOUT, SCRIPT, SDF FONT, STORY FRONT END, THEME FACE, TITLE LAYOUT, UI, UI SCREEN, VECFONT |
+| `save` | SAVE SLOTS, SLOT LIST, SNAPSHOT |
+| `controls`, `sound` | POINTER STICK, WANTS BACK; SYNTH |
+| `basics` | BAKE TEXT, EFFECTS, HELLO, JOBS |
+
+<table>
+  <tr>
+    <td width="33%"><img src="docs/media/labs-model.jpg" alt="A textured sphere with brown and blue panels and a glowing cyan band beside a plain grey sphere on a tiled floor"><br><sub><b>Model:</b> detail from pictures, beside a plain mesh</sub></td>
+    <td width="33%"><img src="docs/media/labs-facet.jpg" alt="A wall of raised silver panels, a lathed column with a glowing band and a curved parapet with a yellow rail under a starry sky"><br><sub><b>Faceted shapes:</b> panels, chamfers, a bent arc, a finish by colour</sub></td>
+    <td width="33%"><img src="docs/media/labs-lathe3d.jpg" alt="A tank, a dome with lit windows, an upright blue ring and a tapering pylon on a tiled floor"><br><sub><b>Lathe 3D:</b> shapes from a profile and a path</sub></td>
+  </tr>
+  <tr>
+    <td width="33%"><img src="docs/media/labs-habitat.jpg" alt="The inside of a spinning ring habitat: the floor climbs up and over ahead and behind, with pillars and a wall of tiles"><br><sub><b>Spinning habitat:</b> walk a flat deck, the picture bends</sub></td>
+    <td width="33%"><img src="docs/media/labs-pack.jpg" alt="Eight inventory slots, two holding diamond-shaped items, a cursor on one empty slot and counters below"><br><sub><b>Pack:</b> stacks, a key to a slot, a cursor</sub></td>
+    <td width="33%"><img src="docs/media/labs-slot-list.jpg" alt="A NEW GAME screen with four save slots, one marked record damaged and one complete, in a neon style"><br><sub><b>Slot list:</b> new asks before it overwrites, load refuses what the game refuses</sub></td>
+  </tr>
+  <tr>
+    <td width="33%"><img src="docs/media/labs-sdffont.jpg" alt="The same words in two weights of a real font and in the vector font, at sizes from 12 to 96, with kerning pairs and tabular digits"><br><sub><b>SDF font:</b> Inter from a distance-field atlas, beside the vector face</sub></td>
+    <td width="33%"><img src="docs/media/labs-weapon-view.jpg" alt="A white gun in first person over a floor of tiles with a cube beside it and a tracer flying away"><br><sub><b>Weapon view:</b> sway, bob, kick and raise from a few numbers</sub></td>
+    <td width="33%"></td>
+  </tr>
+</table>
+
+### Tools
+
+| Tool | What it does |
+|---|---|
+| `tools/new_game.py` | Makes the repository of a new game from the starter, with its own CLAUDE.md and two helper agents |
+| `tools/check.sh` | The quiet check: build, tests, only failures and one summary line (below) |
+| `tools/check_games.sh` | The gate before a release: the engine, the examples and the starter as they are and as a generated game |
+| `tools/capture_media.py` | Makes every picture and clip of this page from the shots files in `docs/media/`, on a fixed clock, with a throwaway profile; it also drives programs of other repositories (`exe:`) and the host programs (`args:`) |
+| `tools/api_index.py` | Writes the reference pages in `docs/reference/` from the public headers; a test fails when a page differs |
+| `tools/check_docs.py`, `tools/check_parts.py`, `tools/check_sizes.py`, `tools/check_words.py` | The tests of the documents, the include rules of the parts, the size limits and the game-free words of the engine |
+| `tools/bake_font.c`, `tools/bake_tuning.py`, `tools/bake_text.cmake` | Build-time bakes: the real font, the tuning, a text file into the program |
+| `tools/release/` | Packs a Linux release of a game with its own SDL 3 and a launcher that says what is missing |
+| `tools/gen_sfx.py`, `tools/gen_music.py`, `tools/process_sprite.py` and others | Asset tools for games |
+
+### Tests
+
+| Tier | Command | What it runs |
+|---|---|---|
+| Quick | `tools/check.sh build quick` | Builds, then every test not labelled `slow` (112 of the 122 tests of the default build); for while a change is written |
+| Full | `tools/check.sh build full` | Every test, once, when a change is finished |
+| Gate | `tools/check_games.sh <build>` | The engine, halls, labs and the starter (as it is and as a generated game); before a release |
+| By hand | `ctest -R labs.lit`, `cmake --build build --target tidy` | One lab group; clang-tidy |
+
+Most of the engine is tested with no GPU: the renderers can record what they would draw (a collecting mode), so tests check vertices and runs. Every lab is started, played by its bot for ten seconds,
+replayed from the same seed and compared byte for byte, and drawn into a collecting renderer. A Debug build adds AddressSanitizer and UBSan, and a ledger counts every GPU object and fails the run on a leak.
+
+## ▸ Make a game
+
+One command makes a new game in its own repository, which builds, runs and passes its tests before a line of its own:
+```sh
+tools/new_game.py "My Game"                     # a game in ../my-game, beside the engine
+cd ../my-game && cmake --preset debug && cmake --build build && ./build/engine/my_game/my_game
+```
+<p align="center">
+  <img src="docs/media/new-game-title.jpg" alt="The title screen of a game just made by new_game.py: the name MY GAME above the menu of the engine" width="640"><br>
+  <sub>A game seconds old: its name on the title, its own save folder, ready to play.</sub>
+</p>
+
+It starts from the starter, a first-person walk through one lit room, with the menus of the engine round it; what the game becomes is settled in its DESIGN.md. [docs/MAKING_A_GAME.md](docs/MAKING_A_GAME.md) is the guide:
+[starting a game](docs/guide/01-start.md), [the files of a game and a tick](docs/guide/02-files-and-tick.md), [the cookbook for every game](docs/guide/cookbook-shared.md) and [for a lit 3D game](docs/guide/cookbook-depth.md),
+the 3D chapters ([quick start](docs/guide/3d-quick-start.md), [the lit pass](docs/guide/3d-lit-pass.md), [solids](docs/guide/3d-solids-and-movement.md), [walkers](docs/guide/3d-walkers-nav.md), [the toolset](docs/guide/3d-world-toolset.md)),
+[testing](docs/guide/08-testing.md), [engine work](docs/guide/09-engine-work.md) and [releases](docs/guide/10-releases.md); [the reference](docs/reference/README.md) has every public function.
+
+What a game draws from the eye, in the code of the starter (`starter/game/world_draw.c`): every face of every brush into the lit pass.
+
+<!-- from: starter/game/world_draw.c -->
+```c
+/* The faces of every visible brush: each face of a convex solid is a convex polygon. */
+static void draw_brushes(Depth3 *d, const Level *l)
+{
+    static const Color COLORS[MAT_COUNT] = { { 0.30f, 0.31f, 0.34f, 1 }, { 0.42f, 0.44f, 0.48f, 1 }, { 0, 0, 0, 1 } };
+    static const Depth3Pattern PATTERNS[MAT_COUNT] = { DEPTH3_PATTERN_GRATING, DEPTH3_PATTERN_PANELS, DEPTH3_PATTERN_PLAIN };
+    for (int i = 0; i < l->brush_count; i++) {
+        const Brush3 *b = &l->brushes[i];
+        if (b->material == MAT_CLIP || b->material < 0 || b->material >= MAT_COUNT) continue;
+        for (int p = 0; p < b->plane_count; p++) {
+            Vec3 pts[BRUSH3_MAX_FACE_POINTS];   /* the face's corners: on the stack */
+            const int n = brush3_face(b, p, pts);
+            if (n >= 3) depth3_polygon(d, pts, n, b->planes[p].normal, COLORS[b->material], 0.0f, PATTERNS[b->material]);
+        }
+    }
+}
+```
+
+A game names the engine version it needs; an older engine refuses to configure it, and every build records the commit of the engine. What a game builds that another could use is moved into the engine, with a test and a lab, so the next one starts with it.
+
+## ▸ How it is organised
+
+The engine is a library plus the games and hosts built on it. Its source (`src/`) is in layers (`core`, `render`, `render3d`, `physics`, `input`, `audio`, `ui`, `systems`, `states`) and in four **parts**, which a game takes by including their headers:
+
+| Part | Holds | May include |
+|---|---|---|
+| `core` | The window and GPU, input, audio, the pieces of the interface, the fonts, saves, scores, tuning, the job queue | itself |
+| `fps` | The lit pass, props, rigs, brushes and movement, the walking map, walkers, doors and pickups: what a first-person game uses | `3d`, `core` |
+| `3d`, `2d` | The projected 3D (painter's order) and 2D renderers, physics and maps | `core` |
+
+`tools/check_parts.py` (test `engine.parts`) checks every include against the part lists in `CMakeLists.txt` with no exceptions; `tools/check_words.py` keeps game words out of the engine. The `2d` and `3d` parts
+are code of the arcade kind and remain in `src/` until they are cut out; the lit engine does not need the `2d` part.
+
+**The contract.** A game supplies lists as headers that the engine includes (actions, events, sounds, stats, tuning, words) and a few functions: `world_update` (the rules, 60 times a second with a fixed step, pure: it never draws, plays or reads a file) and `world_draw` (a frame, from the World and the fraction of a tick).
+The rules push events; the engine hands them to the sound, stats and achievements listeners. Because the World is a function of its seed and its inputs, tests run it headless, a bot and a demo replay it, and a recording takes frames on a fixed clock that are the same on every run.
+Work that a frame cannot afford goes to a fixed job queue (`core/jobs.h`); nothing in the game loop allocates. Programs that are no game use `core/host.h` the same way.
+
+Every file starts with a block saying its job, written for a reader with basic C; a file is at most 800 lines and a function 80 (a test enforces it); the engine is built and checked by people and AI coding agents working in parallel branches. [ARCHITECTURE.md](ARCHITECTURE.md) has the layers, the contract and the diagrams in [docs/diagrams/](docs/diagrams/README.md).
+
+## ▸ Build and run
+
+Linux with a Vulkan GPU. Needs CMake 3.26 or newer, Ninja, a C17 compiler (GCC or Clang), SDL3, Python 3 and `glslc` (or `glslangValidator`). On macOS (Metal) `tools/setup_macos.sh` installs what is needed ([docs/BUILDING_ON_MACOS.md](docs/BUILDING_ON_MACOS.md)); the Linux machine of [docs/HARDWARE.md](docs/HARDWARE.md) is where it is checked.
+```sh
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug     # halls and labs; "-DPERDIA_GAMES=halls;labs;starter" adds the starter
 cmake --build build
 ./build/halls/perdia_halls          # the example game
 ./build/labs/perdia_labs            # the labs: Tab next, L the list
-./build/view/perdia_view --seed 42  # the planet viewer
-tools/check.sh build quick          # build, then the quick test tier, with one summary line
+./build/view/perdia_view            # the planet viewer
+tools/check.sh build quick          # the quiet check: build, quick tier, failures and one summary line
 ```
+In a Debug build `PERDIA_LAB=<name>` opens one lab and `PERDIA_LAB=group:lit` keeps the labs of a group; `PERDIA_SCENE=bot` plays a scene with the bot and `PERDIA_SNAP=<path> PERDIA_SNAP_AT=4,12` saves frames, so a picture can be taken with no keyboard.
+A Debug build has the sanitizers (`-DPERDIA_SANITIZE=OFF` turns them off); a Release build is for measuring (F12 shows the performance overlay, `PERDIA_BENCH=1` runs the benchmark).
+[DEVELOPERS.md](DEVELOPERS.md) has everything for building, testing and working on the engine. The pictures and clips on this page were recorded on a Ryzen 9 9950X with a Radeon RX 7900 XT under Linux (Vulkan, Mesa RADV).
 
-Make a game in its own repository, beside the engine:
+## ▸ Status and roadmap
 
-```sh
-tools/new_game.py "My Game"
-cd ../my-game && cmake --preset debug && cmake --build build && ./build/engine/my_game/my_game
-```
+**Version 0.107.** Solid: the lit pass and everything under "What it can do" has a header, a reference page, a test and a lab; the default build passes its tests on the Linux machine.
+Not solid, and said plainly: it is pre-1.0 and its contract may change (each [CHANGELOG.md](CHANGELOG.md) entry says what a game does); it has been checked on Linux with Vulkan only (the macOS and Metal path is documented, not part of the current checks);
+the `2d` and `3d` parts of the arcade kind are still in `src/`, to be cut out piece by piece; options chosen in the overlay of a game are not saved between runs; gamepad input for hosts, a scrolling region and a few other limits are open debts in [TECH_DEBT.md](TECH_DEBT.md).
 
-Where to go next: [docs/MAKING_A_GAME.md](docs/MAKING_A_GAME.md) (the guide), [docs/reference/](docs/reference/README.md)
-(every public header), [DEVELOPERS.md](DEVELOPERS.md) (building, testing, measuring, releases).
+Built since 0.79: a planet from orbit to the street (air and night lights, a cloud deck, a sea down to the beach, forests, fields and close-up ground; a map-style camera), a town from a seed (its plan, buildings from a lot and a use, levels of detail, traffic and people on its streets), skinned and animated people and animals, volumes and GPU compute in the lit pass, and for hosts an options screen, graphs and panels a person moves and folds. Each has its lab; [CHANGELOG.md](CHANGELOG.md) has the details.
 
-## Status
+Still to be built here: a glow picture of a surface off a rig, particles in the lit pass, a game event with a 3D point, exposure and bloom set in the scene. Then levels that respond (links, lights that live, fire, lifts), sound and music,
+a viewer for a world being built, and players and agents that share one kind of input (a person, a bot, a replay, a peer). [PLAN.md](PLAN.md) has the steps.
 
-**Version 0.79, pre-1.0.** The lit pass and the features listed above each have a header, a reference page, a test and
-a lab, and the default build passes its 122 tests on Linux with Vulkan.
+Its sibling, **[PerDia Arcade Engine](https://github.com/frebbs/PerDia-Arcade-Engine)** (1.0), is the engine for 2D and projected-3D arcade and space games.
 
-Not yet:
-- The contract with games may still change; each [CHANGELOG.md](CHANGELOG.md) entry says what a game has to do.
-- Checked on Linux with Vulkan (AMD, Mesa RADV) only; the macOS and Metal path is documented but not part of the current checks. Windows is untested.
-- The older `2d` and `3d` parts are still in `src/` and are being removed piece by piece.
-- Planned next: skinned models, particles in the lit pass, exposure and bloom set per scene, then levels that respond (links, live lights, fire, lifts) and sound and music. Known limits are listed in [TECH_DEBT.md](TECH_DEBT.md); the plan is in [PLAN.md](PLAN.md).
+## ▸ Licence and credits
 
-## Related
-
-[PerDia Arcade Engine](https://github.com/frebbs/PerDia-Arcade-Engine), the sister engine for 2D and projected-3D arcade games &middot; [perdia.co.uk](https://perdia.co.uk)
-
-## Licence
-
-Code: MIT ([LICENSE](LICENSE)). Third-party code and the Inter font (SIL Open Font License 1.1): [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+Code: MIT ([LICENSE](LICENSE)). Third-party code and the font: [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) (Inter, in `assets/fonts/`, is under the SIL Open Font License 1.1). The engine ships vectors and code, not art: the pictures on this page are its own drawing, recorded by `tools/capture_media.py`.

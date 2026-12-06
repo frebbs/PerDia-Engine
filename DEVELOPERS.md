@@ -110,13 +110,14 @@ Measure in a Release build. [docs/guide/08-testing.md](docs/guide/08-testing.md)
 ## ▸ The README's pictures and clips
 
 Every picture and clip on the front page is made by `tools/capture_media.py` from a shots file in `docs/media/`
-(`shots-<name>.cfg`), run against a media build of this repository:
+(`shots-<name>.cfg`), with a media build of this repository (the engine's own programs):
 ```sh
 cmake -S . -B build-media -G Ninja -DCMAKE_BUILD_TYPE=Release -DPERDIA_MEDIA=ON
 cmake --build build-media
 tools/capture_media.py docs/media/shots-halls.cfg    build-media/halls/perdia_halls
 tools/capture_media.py docs/media/shots-labs.cfg     build-media/labs/perdia_labs
 tools/capture_media.py docs/media/shots-view.cfg     build-media/view/perdia_view       # a host: args: and its own --rec
+tools/capture_media.py docs/media/shots-showreel.cfg build-media/labs/perdia_labs        # the hero: a join of parts from three programs
 ```
 Each run plays on a throwaway profile, in game time, so the same shots file gives the same footage. A saved frame
 takes the scene alone: a shot that should show a HUD drawn in the interface's layers adds the token

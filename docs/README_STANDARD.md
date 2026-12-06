@@ -170,5 +170,5 @@ beside this one) and a host program (`args:`, recorded through its own `--rec`).
 What still holds from the standard: HTML tables for stills, alt text on every picture, a caption that starts with a
 bold name, and every file in `docs/media/` shown by a page or deleted.
 
-The shots files are `docs/media/shots-<name>.cfg` (`halls`, `labs`, `view`, `new-game`);
+The shots files are `docs/media/shots-<name>.cfg` (`halls`, `labs`, `view`, `showreel`, `new-game`);
 `engine.capture_media` reads them all.

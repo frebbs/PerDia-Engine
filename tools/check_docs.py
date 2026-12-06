@@ -29,6 +29,9 @@ Four checks:
    the quotes, and the blocks that need an "end" (subgraph; loop, alt, opt... in a sequence diagram)
    have one. It catches the slips that make GitLab or GitHub show an error box instead of the picture;
    what a picture says is checked by rendering it (mmdc, the Mermaid CLI: see TECH_DEBT TD-027).
+5. The README's version. Every version README.md names as the engine's ("engine 0.107" under the
+   title, "**Version 0.107.**" in its status) is the VERSION of project() in CMakeLists.txt: a merge
+   that raises VERSION updates the README too (decided 2026-12-06).
 """
 
 import re
@@ -322,6 +325,23 @@ def check_contents(problems):
             problems.append(f"docs/MAKING_A_GAME.md: chapter {chapter.name} is not in the contents table")
 
 
+def check_readme_version(problems):
+    """Problem 5: the README names an engine version other than CMakeLists.txt's VERSION."""
+    readme = ROOT / "README.md"
+    cmake = (ROOT / "CMakeLists.txt").read_text(encoding="utf-8")
+    want = re.search(r"^\s*VERSION\s+(\d+\.\d+)\s*$", cmake, re.MULTILINE)
+    if not readme.exists() or not want:
+        return                                          # a game's repository: nothing to compare
+    text = readme.read_text(encoding="utf-8")
+    found = re.findall(r"engine (\d+\.\d+)</sub>|\*\*Version (\d+\.\d+)\.\*\*", text)
+    if not found:
+        problems.append("README.md: no engine version found (\"engine X.Y</sub>\" or \"**Version X.Y.**\")")
+    for pair in found:
+        got = pair[0] or pair[1]
+        if got != want.group(1):
+            problems.append(f"README.md: says version {got}, CMakeLists.txt's VERSION is {want.group(1)}")
+
+
 def main(argv):
     if "--contents" in argv:
         for _, want, _, _ in contents_rows():
@@ -335,6 +355,7 @@ def main(argv):
         check_mermaid(path, problems)
     check_contents(problems)
     check_mermaid_self(problems)
+    check_readme_version(problems)
     for problem in problems:
         print(problem)
     print(f"check_docs: {len(files)} documents, {len(problems)} problem(s)")

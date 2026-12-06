@@ -33,8 +33,8 @@ their reasons as facts ("Decided 2026-11-28: ..."). Session notes that are not m
 (a gitignored `NOTES.local.md`).
 
 ## Documentation
-**With every change** (decided 2026-12-02; before, every document was kept up with every change, and the documents cost as much as the code): the header comments (every public header opens with its job, pattern, ownership and an ` * Example (from <file>):`; every public function and type has a comment directly above it; behaviour kept on purpose says "On purpose:"), docs/reference/ (a page per public header, made by `tools/api_index.py --write`; the `engine.api_reference` test fails when a page differs from its header), one CHANGELOG.md entry (what the version changes for a game, with its migration line), and whatever the `engine.docs` test checks (the cookbooks' snippets are verbatim copies marked `<!-- from: path -->`).
-**At a milestone, not before:** ARCHITECTURE.md, docs/MAKING_A_GAME.md and the chapters in docs/guide/, the starter and `tools/new_game/`, TECH_DEBT.md, README.md (to [docs/README_STANDARD.md](docs/README_STANDARD.md), with fresh pictures: `tools/capture_media.py docs/media/shots-<game>.cfg <program>`) and PLAN.md (decisions are written when they are made).
+**With every change** (decided 2026-12-02; before, every document was kept up with every change, and the documents cost as much as the code): the header comments (every public header opens with its job, pattern, ownership and an ` * Example (from <file>):`; every public function and type has a comment directly above it; behaviour kept on purpose says "On purpose:"), docs/reference/ (a page per public header, made by `tools/api_index.py --write`; the `engine.api_reference` test fails when a page differs from its header), one CHANGELOG.md entry (what the version changes for a game, with its migration line), README.md's version and, where the change makes it wrong, its "Status and roadmap" (decided 2026-12-06: with every merge that raises `VERSION`; `engine.docs` checks the version; the rest of the README changes when asked), and whatever the `engine.docs` test checks (the cookbooks' snippets are verbatim copies marked `<!-- from: path -->`).
+**At a milestone, not before:** ARCHITECTURE.md, docs/MAKING_A_GAME.md and the chapters in docs/guide/, the starter and `tools/new_game/`, TECH_DEBT.md, the rest of README.md (to [docs/README_STANDARD.md](docs/README_STANDARD.md), with fresh pictures: `tools/capture_media.py docs/media/shots-<game>.cfg <program>`) and PLAN.md (decisions are written when they are made).
 
 ## The maintainer's review (important)
 The maintainer plays the builds and looks for bugs during the work and at its end; what is found is fixed on a new
@@ -42,7 +42,7 @@ branch. In any document, never describe merged work as untried, unfinished or wa
 
 ## Git workflow
 - **Never work on `main` directly.** Each milestone or feature gets its own branch (`feature/k1-import`, ...).
-- **A branch that passes the short check and whose diff was read is merged to `main` at once** (decided 2026-12-02; no go-ahead is waited for). The merge raises `VERSION` when a game could notice the change, writes the CHANGELOG entry, and deletes the branch and its worktree; open branches are then rebased.
+- **A branch that passes the short check and whose diff was read is merged to `main` at once** (decided 2026-12-02; no go-ahead is waited for). The merge raises `VERSION` when a game could notice the change, writes the CHANGELOG entry and the README's version, and deletes the branch and its worktree; open branches are then rebased.
 - Commit messages end with the Co-Authored-By attribution line.
 - Don't push anywhere unless asked.
 
