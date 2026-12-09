@@ -325,9 +325,12 @@ static void check_wrap(VecFontFace face, const char *text, float size, float max
             CHECK(l->length == 1);   /* only a single character can be wider */
         }
         if (!at_break) {
-            /* Broken inside a word: only a word too long for a line alone. */
+            /* Broken inside a word: only a word too long for a line alone,
+             * where the line is full or just after a dash, slash ... in it. */
             CHECK(!has_space);
-            CHECK(vecfont_span_width(face, text + l->start, l->length + 1, size) > max_width);
+            const char c = text[end - 1];
+            const bool sensible = c == '-' || c == '/' || c == '_' || c == '.' || c == ',' || c == ')' || c == ']' || c == '=';
+            CHECK(sensible || vecfont_span_width(face, text + l->start, l->length + 1, size) > max_width);
         }
         prev_end = end;
     }

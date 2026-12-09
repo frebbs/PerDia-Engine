@@ -192,8 +192,14 @@ void depth3_blend_instance(const Depth3BlendQuad *q, Vec3 eye, const Basis3 *vie
          * level: 'right' is square to the world's up. Looking straight up
          * or down there is no such level direction: the camera's right. */
         const Vec3 ahead = vec3_normalise(vec3_sub(q->centre, eye), view->forward);
-        const Vec3 right = vec3_normalise(vec3_cross(vec3(0.0f, 1.0f, 0.0f), ahead), view->right);
-        const Vec3 up = vec3_cross(ahead, right);
+        /* Worked out in the engine's own handedness (right = up x ahead),
+         * and through a MIRRORED camera (orient3d.h) turned round after:
+         * there that right is the picture's left, and a quad's picture
+         * would show mirrored and turn the other way. */
+        const float hand = basis3_is_mirrored(view) ? -1.0f : 1.0f;
+        const Vec3 level = vec3_normalise(vec3_cross(vec3(0.0f, 1.0f, 0.0f), ahead), vec3_scale(view->right, hand));
+        const Vec3 up = vec3_cross(ahead, level);
+        const Vec3 right = vec3_scale(level, hand);
         const float s = SDL_sinf(q->turn), c = SDL_cosf(q->turn);
         u = vec3_scale(vec3_add(vec3_scale(right, c), vec3_scale(up, s)), len_u);
         v = vec3_scale(vec3_sub(vec3_scale(up, c), vec3_scale(right, s)), len_v);

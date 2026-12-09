@@ -46,8 +46,9 @@
 #include "render/layer.h"            /* a round panel's rectangle */
 #include "render/renderer_patch.h"
 
-/* The placeholders of one panel: its background and the four lines round it. */
-enum { PANEL_RECTS = 5 };
+/* The placeholders of one panel: its background and the four lines round
+ * it, and before them the soft shadow's layers (a round rectangle each). */
+enum { PANEL_RECTS = 5, SHADOW_LAYERS = 4 };
 
 float ui_internal_line(const Ui *ui, float size)
 {
@@ -96,6 +97,17 @@ static Vec2 panel_corner(const UiPanel *p, float h)
     return c;
 }
 
+/* How tall a panel may be before its rows scroll (ui/ui_scroll.h, THE
+ * ROOM): the picture's height less its margin at the edge it hangs from
+ * and EDGE at the other; a panel at a point or hanging from the middle,
+ * less EDGE at both. */
+static float panel_room(const UiPanel *p)
+{
+    static const float EDGE = 12.0f;
+    if (p->anchor < 0 || hud_row((HudAnchor)p->anchor) == 1) return (float)GAME_HEIGHT - 2.0f * EDGE;
+    return (float)GAME_HEIGHT - SDL_max(p->margin_y, EDGE) - EDGE;
+}
+
 /* The ids of a movable panel's handle and of its fold mark: the panel's
  * own id scrambled two ways (never 0, which means "no piece"). */
 static Uint32 handle_id(Uint32 panel)
@@ -126,9 +138,7 @@ static Uint32 panel_id(const Ui *ui, const UiPanel *p, const char *title)
     return h != 0u ? h : 1u;
 }
 
-/* The slot that holds panel 'id', or NULL. (A pointer INTO the Ui's own
- * table: valid as long as the Ui is.) */
-static UiPanelSlot *find_slot(Ui *ui, Uint32 id)
+UiPanelSlot *ui_internal_slot(Ui *ui, Uint32 id)
 {
     for (int i = 0; i < UI_MAX_PANELS; i++) {
         if (ui->panel_slot[i].id == id) return &ui->panel_slot[i];
@@ -141,7 +151,7 @@ static UiPanelSlot *find_slot(Ui *ui, Uint32 id)
  * first). */
 static void keep_height(Ui *ui, Uint32 id, float height)
 {
-    UiPanelSlot *slot = find_slot(ui, id);
+    UiPanelSlot *slot = ui_internal_slot(ui, id);
     if (slot == NULL) {
         slot = &ui->panel_slot[0];
         for (int i = 0; i < UI_MAX_PANELS; i++) {
@@ -155,6 +165,7 @@ static void keep_height(Ui *ui, Uint32 id, float height)
             if (ui->panel_clock - s->used > ui->panel_clock - slot->used) slot = s;
         }
     }
+    if (slot->id != id) SDL_zerop(slot);   /* given to another panel: nothing of the last one's (its scroll) is kept */
     slot->id = id;
     slot->height = height;
     /* Only a tick's pass moves the clock: frames drawn between two ticks
@@ -215,11 +226,13 @@ static void open_panel(Ui *ui, float width, const char *title)
     UiPanel *p = &ui->panel;
     const float s = ui_internal_scale(ui);
     ui->panels++;
-    p->id = panel_id(ui, p, title);
+    p->id = ui->next_panel_id != 0u ? ui->next_panel_id : panel_id(ui, p, title);
+    ui->next_panel_id = 0u;
     p->w = width * s;
+    p->room = panel_room(p);
     /* The height it had in the pass before: 0 the first time (it then
      * hangs as if empty, and ui_panel_end moves it). */
-    const UiPanelSlot *slot = find_slot(ui, p->id);
+    const UiPanelSlot *slot = ui_internal_slot(ui, p->id);
     const float before = slot != NULL ? slot->height : 0.0f;
     const Vec2 corner = panel_corner(p, before);
     p->x = corner.x;
@@ -234,14 +247,27 @@ static void open_panel(Ui *ui, float width, const char *title)
          * with a radius: ui_panel_end writes the real one over it). */
         const float radius = ui->style.panel_radius * s;
         const Uint32 round = radius > 0.0f ? (Uint32)RENDERER_ROUND_RECT_VERTICES : 0u;
+        /* The soft shadow's layers first (under everything), then the background. */
+        const Uint32 shade = ui->style.shadow > 0.0f ? (Uint32)SHADOW_LAYERS * (Uint32)RENDERER_ROUND_RECT_VERTICES : 0u;
+        for (Uint32 i = 0; i < shade; i += (Uint32)RENDERER_ROUND_RECT_VERTICES) {
+            renderer_round_rect(ui->r, vec2(0.0f, 0.0f), 2.0f, 2.0f, 1.0f, clear);
+        }
         if (round > 0u) renderer_round_rect(ui->r, vec2(0.0f, 0.0f), radius * 2.0f, radius * 2.0f, radius, clear);
         for (int i = 0; i < PANEL_RECTS; i++) renderer_rect(ui->r, vec2(0.0f, 0.0f), 0.0f, 0.0f, clear);
         p->mark = mark;
-        p->marked = renderer_mark(ui->r) == mark + round + (Uint32)PANEL_RECTS * 6u;   /* false: the batch was full */
+        p->shade = shade;
+        p->marked = renderer_mark(ui->r) == mark + shade + round + (Uint32)PANEL_RECTS * 6u;   /* false: the batch was full */
     }
     if (title != NULL && title[0] != '\0') {
+        /* The title at the top of the type scale, in the bold face when the
+         * style asks: never smaller than a heading (a style that raised
+         * only its heading's size keeps its titles as big). */
+        const UiStyle kept = ui->style;
+        ui->style.text_heading = SDL_max(kept.text_title, kept.text_heading);
+        if (kept.title_bold && kept.face == UI_FACE_REAL) ui->style.face = UI_FACE_REAL_BOLD;
         if (p->movable) title_bar(ui, title);
         else ui_heading(ui, title);
+        ui->style = kept;
         if (!p->folded) {
             const UiRect title_box = ui->last_box;   /* ui_last_box after a titled panel opens: its title row */
             const UiRect rule = ui_internal_place(ui, SDL_max(ui->style.edge_width, 1.0f) * s);
@@ -249,6 +275,7 @@ static void open_panel(Ui *ui, float width, const char *title)
             ui->last_box = title_box;
         }
     }
+    ui_internal_scroll_open(ui, slot);   /* the rows from here on may scroll (ui_scroll.c) */
 }
 
 void ui_panel_begin(Ui *ui, HudAnchor anchor, float margin_x, float margin_y, float width, const char *title)
@@ -297,6 +324,26 @@ void ui_panel_begin_at(Ui *ui, Vec2 top_left, float width, const char *title)
     open_panel(ui, width, title);
 }
 
+/* A panel's SOFT SHADOW: SHADOW_LAYERS round rectangles under it, each a
+ * little larger, rounder and lower than the one before and fainter, so
+ * together they darken the world round the panel's lower edge and fade out
+ * (a blur drawn as a few steps; each step is faint enough not to be seen as
+ * one). Written over the placeholders at 'first' ('count' vertices). The
+ * numbers are tuned for the look. */
+static void shadow(Ui *ui, Uint32 first, Uint32 count, UiRect box)
+{
+    if (count == 0u) return;
+    const float s = ui_internal_scale(ui), strength = SDL_clamp(ui->style.shadow, 0.0f, 1.0f) * ui->style.panel_opacity;
+    for (int i = 0; i < SHADOW_LAYERS; i++) {
+        const float k = (float)(SHADOW_LAYERS - i);   /* the widest first: the faintest under the rest */
+        const float grow = 3.0f * k * s, drop = (2.0f + 1.5f * k) * s;
+        const Color c = { 0.0f, 0.0f, 0.0f, strength * 0.11f };
+        renderer_rewrite_round_rect(ui->r, first + (Uint32)i * (Uint32)RENDERER_ROUND_RECT_VERTICES,
+                                    vec2(box.x + box.w * 0.5f, box.y + box.h * 0.5f + drop), box.w + 2.0f * grow,
+                                    box.h + 2.0f * grow, ui->style.panel_radius * s + grow, c);
+    }
+}
+
 /* Ends a row of columns that was not filled: the next piece starts below it. */
 static void finish_row(Ui *ui)
 {
@@ -313,10 +360,9 @@ void ui_panel_end(Ui *ui)
     finish_row(ui);
     const UiStyle *st = &ui->style;
     const float s = ui_internal_scale(ui);
-    const float pad = st->padding * s, gap = st->row_gap * s;
-    /* The cursor stands one gap below the last row; an empty panel is two paddings tall. */
-    const float bottom = SDL_max(p->cursor - gap, p->y + pad) + pad;
-    const float h = bottom - p->y;
+    /* As tall as its rows, or as its room when they are taller: they scroll then. */
+    const float full = ui_internal_scroll_full(ui);
+    const float h = ui_internal_scroll_fit(ui, full);
     const Vec2 corner = panel_corner(p, h);
     const Vec2 move = vec2(corner.x - p->x, corner.y - p->y);
     keep_height(ui, p->id, h);
@@ -331,15 +377,19 @@ void ui_panel_end(Ui *ui)
         const Color clear = { 0.0f, 0.0f, 0.0f, 0.0f };
         const float radius = st->panel_radius * s;
         const bool round = radius > 0.0f;   /* round corners: the round rectangle is the background, and no line */
-        const Uint32 rects = p->mark + (round ? (Uint32)RENDERER_ROUND_RECT_VERTICES : 0u);
+        const Uint32 first = p->mark + p->shade;   /* the background, after the shadow's layers */
+        const Uint32 rects = first + (round ? (Uint32)RENDERER_ROUND_RECT_VERTICES : 0u);
         const Color edge = (e > 0.0f && !round) ? st->panel_edge : clear;
-        if (round) renderer_rewrite_round_rect(ui->r, p->mark, vec2(cx, cy), p->w, h, radius, back);
+        shadow(ui, p->mark, p->shade, (UiRect){ corner.x, corner.y, p->w, h });
+        if (round) renderer_rewrite_round_rect(ui->r, first, vec2(cx, cy), p->w, h, radius, back);
         renderer_rewrite_rect(ui->r, rects, vec2(cx, cy), p->w, h, round ? clear : back);
         renderer_rewrite_rect(ui->r, rects + 6u, vec2(cx, corner.y + e * 0.5f), p->w, e, edge);             /* top */
         renderer_rewrite_rect(ui->r, rects + 12u, vec2(cx, corner.y + h - e * 0.5f), p->w, e, edge);        /* bottom */
         renderer_rewrite_rect(ui->r, rects + 18u, vec2(corner.x + e * 0.5f, cy), e, h - 2.0f * e, edge);    /* left */
         renderer_rewrite_rect(ui->r, rects + 24u, vec2(corner.x + p->w - e * 0.5f, cy), e, h - 2.0f * e, edge);   /* right */
     }
+    const UiRect box = { corner.x, corner.y, p->w, h };
+    ui_internal_scroll_finish(ui, box, full);   /* its rows' clip, its scroll bar, its scroll moved */
     /* A panel the person arranges: its place handed back, kept inside the
      * picture (a tick's pass only, and only what changed). */
     if (p->place != NULL) {
@@ -353,7 +403,6 @@ void ui_panel_end(Ui *ui)
         p->place = NULL;   /* borrowed until here: no pointer is kept between passes */
     }
     /* Parked or not, a pointer over the panel is over the interface. */
-    const UiRect box = { corner.x, corner.y, p->w, h };
     ui_internal_take(ui, box);   /* a pin called after this keeps its label off the panel */
     ui_internal_spot(ui, p->id, box);   /* a panel lit up by its title: the whole panel */
     if (ui->in.pointer_valid && ui_internal_inside(box, ui->in.pointer_x, ui->in.pointer_y)) ui->over_panel = true;

@@ -1,0 +1,61 @@
+// =============================================================================
+// labs/shaders/lab_fft_fill.comp: writes a field into a grid of complex
+// floats (the FFT lab, labs/game/lab_fft.c)
+//
+// One thread a cell of a side x side grid (a storage buffer of vec2, x
+// fastest: render/gpu_fft.h's layout), groups of 16 x 16. The real part is
+// the field, the imaginary part 0 (a real field). 'info.x' picks it:
+//   0  two waves (one along x, one slanting): four dots in the spectrum
+//   1  a square, turning: the spectrum's cross of ripples turns with it
+//   2  a ring: rings in the spectrum
+//   3  a grating, turning: two dots going round
+//   4  the masses: a soft ball of density each (Gaussian, mass[i].w cells
+//      wide, holding mass[i].z in all)
+// =============================================================================
+#version 450
+layout(local_size_x = 16, local_size_y = 16) in;
+
+const float PI = 3.14159265358979;
+
+layout(std430, set = 1, binding = 0) buffer Grid {
+    vec2 grid[];
+};
+layout(set = 2, binding = 0) uniform Fill {
+    vec4 info;      // x: which field, y: seconds, z: the side in cells, w: how many masses
+    vec4 mass[6];   // x, y: where in cells; z: the mass; w: the width in cells
+};
+
+float field(vec2 at, float side)
+{
+    vec2 u = at / side;                 // 0..1 across the grid
+    vec2 c = u - 0.5;                   // from the middle
+    float t = info.y;
+    int which = int(info.x + 0.5);
+    if (which == 0) return cos(2.0 * PI * 6.0 * u.x) + 0.6 * cos(2.0 * PI * (3.0 * u.x + 10.0 * u.y));
+    if (which == 1) {
+        float a = 0.15 * t;
+        vec2 r = vec2(c.x * cos(a) + c.y * sin(a), -c.x * sin(a) + c.y * cos(a));
+        return all(lessThan(abs(r), vec2(0.06))) ? 1.0 : 0.0;
+    }
+    if (which == 2) return exp(-pow((length(c) - 0.2) / 0.012, 2.0));
+    if (which == 3) {
+        float a = 0.25 * t;
+        return cos(2.0 * PI * 14.0 * (c.x * cos(a) + c.y * sin(a)));
+    }
+    float rho = 0.0;
+    for (int i = 0; i < int(info.w); i++) {
+        vec2 d = at - mass[i].xy;
+        d -= side * round(d / side);    // the nearest copy: the grid wraps round
+        float w = mass[i].w;
+        rho += mass[i].z / (2.0 * PI * w * w) * exp(-dot(d, d) / (2.0 * w * w));
+    }
+    return rho;
+}
+
+void main()
+{
+    uint side = uint(info.z);
+    uvec2 at = gl_GlobalInvocationID.xy;
+    if (at.x >= side || at.y >= side) return;
+    grid[at.x + side * at.y] = vec2(field(vec2(at), float(side)), 0.0);
+}

@@ -1,0 +1,71 @@
+// =============================================================================
+// assets/shaders/engine_neighbours.comp: the build of a neighbour grid, a
+// counting sort of particles into cells (render/gpu_neighbours.h)
+//
+// One thread an item, groups of 256 in rows (item = the group's number,
+// gl_WorkGroupID.x + gl_WorkGroupID.y * job.z, times 256, plus the thread's).
+// job.x picks the step:
+//   0 CLEAR    item s < slots: count[s] = 0.
+//   1 COUNT    item i < particles: the particle's slot s (its cell's), and
+//              its RANK in the slot, the count before it: atomicAdd returns
+//              the count it found and adds 1, so every particle of a slot
+//              gets a different rank 0, 1, 2 ... in whatever order the GPU
+//              ran them. Both kept in slot_rank[i].
+//   (between: render/gpu_scan.h scans count into start)
+//   2 SCATTER  item i < particles: its place k = start[s] + rank; order[k] = i
+//              and sorted[k] = its position's vec4 (the w as its source has
+//              it), so a search reads its neighbours side by side.
+// Positions are read as vec4: particle i's is points[(first + i) * stride]
+// (stride 1: a buffer of vec4; 2: render3d/depth3d_points.h's Depth3Point).
+// =============================================================================
+#version 450
+#extension GL_GOOGLE_include_directive : require
+layout(local_size_x = 256) in;
+
+#include "engine_neighbours.glsl"
+
+const uint THREADS = 256u;
+
+layout(std430, set = 0, binding = 0) readonly buffer Points {
+    vec4 points[];
+};
+layout(std430, set = 0, binding = 1) readonly buffer Start {
+    uint start[];
+};
+layout(std430, set = 1, binding = 0) buffer Count {
+    uint count[];
+};
+layout(std430, set = 1, binding = 1) buffer SlotRank {
+    uvec2 slot_rank[];
+};
+layout(std430, set = 1, binding = 2) buffer Order {
+    uint order[];
+};
+layout(std430, set = 1, binding = 3) buffer Sorted {
+    vec4 sorted[];
+};
+layout(set = 2, binding = 0) uniform Build {
+    NeighbourGrid grid;
+    uvec4 job;      // x: the step (0 clear, 1 count, 2 scatter), y: items, z: groups along x, w: unused
+    uvec4 source;   // x: the first particle in 'points', y: vec4s a particle, zw: unused
+};
+
+void main()
+{
+    uint item = (gl_WorkGroupID.x + gl_WorkGroupID.y * job.z) * THREADS + gl_LocalInvocationID.x;
+    if (item >= job.y) return;
+    if (job.x == 0u) {
+        count[item] = 0u;
+        return;
+    }
+    if (job.x == 1u) {
+        vec4 p = points[(source.x + item) * source.y];
+        uint s = nb_slot(grid, nb_cell(grid, p.xyz));
+        slot_rank[item] = uvec2(s, atomicAdd(count[s], 1u));
+        return;
+    }
+    uvec2 sr = slot_rank[item];
+    uint k = start[sr.x] + sr.y;
+    order[k] = item;
+    sorted[k] = points[(source.x + item) * source.y];
+}

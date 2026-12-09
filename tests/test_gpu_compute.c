@@ -92,6 +92,17 @@ static void test_sizes(void)
     CHECK(gpu_compute_groups(512, 16) == 32 && gpu_compute_groups(513, 16) == 33 && gpu_compute_groups(1, 64) == 1);
     CHECK(gpu_compute_groups(0, 16) == 0 && gpu_compute_groups(16, 0) == 0);
     CHECK(gpu_compute_groups(0xffffffffu, 1) == 0xffffffffu);   /* no overflow at the top */
+    Uint32 gx = 9, gy = 9;
+    gpu_compute_split_groups(0, &gx, &gy);
+    CHECK(gx == 0 && gy == 0);
+    gpu_compute_split_groups(100, &gx, &gy);
+    CHECK(gx == 100 && gy == 1);
+    gpu_compute_split_groups(GPU_COMPUTE_ROW_GROUPS, &gx, &gy);
+    CHECK(gx == GPU_COMPUTE_ROW_GROUPS && gy == 1);
+    gpu_compute_split_groups(GPU_COMPUTE_ROW_GROUPS * 3 + 1, &gx, &gy);   /* a short last row */
+    CHECK(gx == GPU_COMPUTE_ROW_GROUPS && gy == 4);
+    gpu_compute_split_groups(0xffffffffu, &gx, &gy);
+    CHECK(gx == GPU_COMPUTE_ROW_GROUPS && gy == 131072);   /* no overflow; keeping y within a GPU's limit is the caller's */
     CHECK(gpu_compute_texture_size_ok(512, 512, 1, false) && gpu_compute_texture_size_ok(64, 64, 64, true));
     CHECK(!gpu_compute_texture_size_ok(512, 512, 2, false));    /* a 2D texture is one deep */
     CHECK(!gpu_compute_texture_size_ok(0, 512, 1, false) && !gpu_compute_texture_size_ok(64, 64, 0, true));

@@ -12,6 +12,9 @@
  *                          index the next shape will start at;
  *   renderer_rewrite_rect  writes a rectangle over the 6 vertices starting
  *                          at a mark (those of a renderer_rect drawn there);
+ *   renderer_rewrite_clip  writes a clip's box over one set earlier
+ *                          (render/layer.h: renderer_set_clip): a panel that
+ *                          scrolls is cut to a box it knows only at its end;
  *   renderer_shift         moves every vertex from a mark to the end of the
  *                          batch by one step (a panel that hangs from the
  *                          screen's bottom edge is moved up once its height
@@ -63,3 +66,9 @@ void renderer_shift(Renderer *r, Uint32 first, Vec2 by);
  * 42 vertices starting at 'first', drawn with a radius above 0 so that it
  * is one): its new centre, size, corner radius and colour. */
 void renderer_rewrite_round_rect(Renderer *r, Uint32 first, Vec2 center, float w, float h, float radius, Color c);
+
+/* Writes 'clip' over the clip 'number' (as renderer_set_clip returned it
+ * or renderer_clip gave it), taken through the scale and offset in force
+ * NOW: every run drawn with that number is cut to the new box. Nothing for
+ * number 0 (no clip) or one not set this frame. */
+void renderer_rewrite_clip(Renderer *r, Uint8 number, RenderClip clip);

@@ -181,11 +181,37 @@ static void test_list(void)
     CHECK(d.volume == NULL);
 }
 
+/* A SURFACE's numbers in the block: none by default (a haze); the level as
+ * given when above 0, a negative one or a NaN none; shine and gloss within 0..1. */
+static void test_pack_surface(void)
+{
+    Depth3Volume v;
+    SDL_memset(&v, 0, sizeof v);
+    v.half = vec3(1.0f, 1.0f, 1.0f);
+    Depth3VolumeUniforms u;
+    depth3_volume_pack(&v, &u);
+    CHECK(u.surface[0] == 0.0f && u.surface[1] == 0.0f && u.surface[2] == 0.0f);
+    v.surface = 0.25f;
+    v.surface_shine = 0.5f;
+    v.surface_gloss = 3.0f;
+    depth3_volume_pack(&v, &u);
+    CHECK(u.surface[0] == 0.25f && u.surface[1] == 0.5f && u.surface[2] == 1.0f);
+    v.surface = -1.0f;
+    v.surface_shine = -2.0f;
+    depth3_volume_pack(&v, &u);
+    CHECK(u.surface[0] == 0.0f && u.surface[1] == 0.0f);
+    v.surface = SDL_sqrtf(-1.0f);   /* a NaN */
+    depth3_volume_pack(&v, &u);
+    CHECK(u.surface[0] == 0.0f);
+    CHECK(u.surface_light[0] == 0.0f && u.surface_light[1] == 0.0f);   /* filled at the draw, from the scene */
+}
+
 int main(void)
 {
     printf("test_depth3d_volume\n");
     test_hit();
     test_pack();
+    test_pack_surface();
     test_half();
     test_upload_sizes();
     test_list();

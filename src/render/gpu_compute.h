@@ -153,6 +153,17 @@ bool gpu_compute_binds_ok(const GpuComputeDesc *desc, const GpuComputeBinds *bin
 /* How many groups of 'threads' cover 'size' items (rounded up; 0 for 0). */
 Uint32 gpu_compute_groups(Uint32 size, Uint32 threads);
 
+/* The most groups a dispatch puts along x when it splits a long run of
+ * groups into rows (a power of two below 65535, the least every GPU takes
+ * along one direction: maxComputeWorkGroupCount). */
+enum { GPU_COMPUTE_ROW_GROUPS = 32768 };
+
+/* Lays 'groups' groups out as rows of at most GPU_COMPUTE_ROW_GROUPS:
+ * '*x' along x, '*y' rows (rounded up; both 0 for 0). The shader numbers its
+ * group gl_WorkGroupID.x + gl_WorkGroupID.y * x (told x in a uniform) and
+ * skips the numbers past 'groups' in the last row. Pure. */
+void gpu_compute_split_groups(Uint32 groups, Uint32 *x, Uint32 *y);
+
 /* Zeroes '*out', then reads the compiled compute shader 'filename' ("x.comp.spv")
  * from "<exe dir>/shaders/" and makes its pipeline with the counts in
  * 'desc' (copied), tagged 'tag' in the GPU ledger (a string literal). False
@@ -210,3 +221,20 @@ Texture gpu_compute_texture_sprite(const GpuComputeTexture *t);
  * undefined. NULL (logged) if 'gpu' is NULL, 'bytes' is 0 or the GPU
  * refused. The CALLER OWNS it: gpu_release_buffer (render/gpu_ledger.h). */
 SDL_GPUBuffer *gpu_compute_buffer(SDL_GPUDevice *gpu, Uint32 bytes, const char *tag);
+
+/* WAITING FOR THE GPU. The two calls below stop the CPU until the GPU has
+ * finished: right for a check, a measurement or a tool, wrong for every
+ * frame (the GPU's queue empties and the frame waits). */
+
+/* Submits 'cmd' (a command buffer of the caller's own, from
+ * SDL_AcquireGPUCommandBuffer: never the frame's) and waits until the GPU has
+ * run it. False if 'gpu' or 'cmd' is NULL, or (logged) if the submit or the
+ * wait failed; 'cmd' is used up either way (submitted, or cancelled when
+ * 'gpu' is NULL). */
+bool gpu_compute_submit_wait(SDL_GPUDevice *gpu, SDL_GPUCommandBuffer *cmd);
+
+/* Copies 'bytes' from 'buffer' at 'offset' into 'out' (the caller's memory),
+ * through a transfer buffer made and released for the call, waiting for
+ * the GPU (it sees everything submitted before it). False (logged) if
+ * 'gpu', 'buffer' or 'out' is NULL, 'bytes' is 0 or the GPU refused. */
+bool gpu_compute_buffer_read(SDL_GPUDevice *gpu, SDL_GPUBuffer *buffer, Uint32 offset, void *out, Uint32 bytes);

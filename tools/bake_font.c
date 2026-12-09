@@ -33,8 +33,11 @@
  *                   smooth when text is drawn small.
  *   BAKE_WIDTH 512  the atlas's width; its height is whatever the rows need.
  *
- * THE GLYPHS: ASCII 32 to 126 and Latin-1 160 to 255 (191 of them), in that
- * order: sdffont_baked_index in render/sdffont_baked.h is the same rule.
+ * THE GLYPHS: ASCII 32 to 126, Latin-1 160 to 255, then the extras (Greek
+ * and the signs of mathematics: SDFFONT_BAKED_EXTRA), in that order. The
+ * rule is render/sdffont_baked.h's, the ONE engine header this tool
+ * includes (constants and two small functions, no code to link), so the
+ * bake and the program can never disagree about which glyph is which.
  * A font without one of them stops the bake, but for U+00AD, the soft
  * hyphen, which is baked as nothing (no picture, no advance) when absent.
  *
@@ -57,8 +60,9 @@
  * The font's file is read whole into one block that stb_truetype points
  * into, so that block must outlive every stbtt_ call.
  *
- * Uses stb_truetype (src/third_party/stb_truetype.h, public domain) and the
- * C library only: no SDL, no engine code, so it builds before anything else.
+ * Uses stb_truetype (src/third_party/stb_truetype.h, public domain), the
+ * C library and the glyph list of render/sdffont_baked.h only: no SDL, no
+ * engine code to link, so it builds before anything else.
  * ============================================================================= */
 
 #include <stdbool.h>
@@ -84,13 +88,15 @@
 #include "stb_truetype.h"
 #pragma GCC diagnostic pop
 
+#include "render/sdffont_baked.h"   /* which glyphs, in which order */
+
 enum {
     BAKE_EM      = 48,    /* the em square's side in atlas texels */
     BAKE_SPREAD  = 6,     /* texels of distance kept each side of the outline; each box's padding */
     BAKE_EDGE    = 128,   /* the byte that means "on the outline" */
     BAKE_WIDTH   = 512,   /* the atlas's width in texels */
     BAKE_GAP     = 1,     /* empty texels between two boxes, so blending never reads a neighbour */
-    BAKE_GLYPHS  = (126 - 32 + 1) + (255 - 160 + 1),   /* ASCII 32..126, then Latin-1 160..255: 191 */
+    BAKE_GLYPHS  = SDFFONT_BAKED_GLYPHS,   /* ASCII, Latin-1 and the extras (render/sdffont_baked.h) */
 };
 
 /* One glyph while baking: its picture (malloc'd by stb_truetype, w x h
@@ -108,7 +114,7 @@ typedef struct BakeGlyph {
 /* The code point of glyph number 'index' (0 .. BAKE_GLYPHS - 1). */
 static int codepoint_of(int index)
 {
-    return index < 95 ? 32 + index : 160 + (index - 95);
+    return sdffont_baked_codepoint(index);
 }
 
 /* Reads the whole file into one malloc'd block; NULL (with a message) if it
@@ -400,7 +406,7 @@ int main(int argc, char **argv)
         fprintf(stderr, "bake_font: %s is not a font this tool reads\n", argv[1]);
         return 1;
     }
-    /* 'static': 191 glyphs of a few dozen bytes; zeroed, as all static data is. */
+    /* 'static': a few hundred glyphs of a few dozen bytes; zeroed, as all static data is. */
     static BakeGlyph glyphs[BAKE_GLYPHS];
     if (!make_glyphs(&font, glyphs)) {
         return 1;

@@ -82,8 +82,14 @@ float depth3_air_space(const Depth3Air *air, Vec3 eye)
 
 /* ---- The air's arithmetic (engine_air3d.glsl) ----------------------------------- */
 
-/* The numbers of one air, made safe once: sizes at least a metre, g kept
- * below 0.95, the haze's dimming at least its scattering. */
+/* The smallest size an air's lengths are held to, as a share of its radius:
+ * the air works in any unit of length (metres in a game's world, a planet's
+ * radius or a view's distance in a host that draws in scaled units), so its
+ * floors are relative, never "a metre". */
+static const double SIZE_FLOOR = 1e-7;
+
+/* The numbers of one air, made safe once: sizes at least SIZE_FLOOR of the
+ * radius, g kept below 0.95, the haze's dimming at least its scattering. */
 typedef struct Air {
     double R, top, HR, HM, g, mie, mie_dim;
     double beta[3];   /* Rayleigh scattering per metre at the ground, r g b */
@@ -93,9 +99,10 @@ static Air air_of(const Depth3Air *a)
 {
     Air s;
     s.R = a->radius;
-    s.top = s.R + SDL_max((double)a->thickness, 1.0);
-    s.HR = SDL_max((double)a->rayleigh_height, 1.0);
-    s.HM = SDL_max((double)a->mie_height, 1.0);
+    const double floor_size = SIZE_FLOOR * s.R;
+    s.top = s.R + SDL_max((double)a->thickness, floor_size);
+    s.HR = SDL_max((double)a->rayleigh_height, floor_size);
+    s.HM = SDL_max((double)a->mie_height, floor_size);
     s.g = SDL_clamp((double)a->mie_g, 0.0, 0.95);
     s.mie = SDL_max((double)a->mie, 0.0);
     s.mie_dim = s.mie * SDL_max((double)a->mie_absorb, 1.0);
@@ -207,7 +214,7 @@ Color depth3_air_sunlight(const Depth3Air *air, Vec3 point, Vec3 sun_dir)
     const DVec3 p = dvec3_sub(dvec3_from_vec3(point), dvec3_from_vec3(air->centre));
     const double r = dvec3_length(p);   /* above the air: no air in the way, but the planet's shadow still */
     double out[3];
-    sun_through(&s, r, dvec3_dot(p, dvec3_normalise(dvec3_from_vec3(sun_dir), dvec3(0.0, 1.0, 0.0))) / SDL_max(r, 1.0), out);
+    sun_through(&s, r, dvec3_dot(p, dvec3_normalise(dvec3_from_vec3(sun_dir), dvec3(0.0, 1.0, 0.0))) / SDL_max(r, SIZE_FLOOR * s.R), out);
     return (Color){ (float)out[0], (float)out[1], (float)out[2], 1.0f };
 }
 
@@ -261,7 +268,7 @@ const Depth3Scene *depth3_air_fit(const Depth3Scene *scene, Depth3Scene *fitted)
     const bool shadows_off = a->shadow_height > 0.0f && height > (double)a->shadow_height && scene->shadow_strength > 0.0f;
     /* The farthest thing that can show: the ground at the horizon and the
      * air beyond it (the distances of two tangents to the ground's sphere). */
-    const double R = a->radius, d = SDL_max(height + R, R), top = R + SDL_max((double)a->thickness, 1.0);
+    const double R = a->radius, d = SDL_max(height + R, R), top = R + SDL_max((double)a->thickness, SIZE_FLOOR * R);
     const double reach = SDL_sqrt(d * d - R * R) + SDL_sqrt(top * top - R * R);
     const float box = (float)reach * SKY_BOX_MARGIN;
     const bool grow = scene->sky_box > 0.0f && scene->sky_box < box;

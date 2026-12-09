@@ -637,6 +637,27 @@ static bool orthonormal(const Basis3 *b, float tolerance)
         && near3(vec3_cross(b->up, b->forward), b->right, tolerance);
 }
 
+/* A MIRRORED basis (a right-handed host's camera): its right turned round,
+ * told apart from the engine's own by the sign of the triple product, and
+ * mirrored twice it is the basis again. For any yaw and pitch the engine's
+ * basis is not mirrored and its mirror is. */
+static void test_mirrored_basis(void)
+{
+    for (int i = 0; i < 8; i++) {
+        const Basis3 b = basis3_from_yaw_pitch_roll((float)i * 0.9f - 3.0f, (float)i * 0.3f - 1.1f, (float)i * 0.4f);
+        const Basis3 m = basis3_mirrored(&b), back = basis3_mirrored(&m);
+        CHECK(!basis3_is_mirrored(&b) && basis3_is_mirrored(&m) && !basis3_is_mirrored(&back));
+        CHECK(near3(m.right, vec3_scale(b.right, -1.0f), 1e-6f) && near3(m.up, b.up, 1e-6f) && near3(m.forward, b.forward, 1e-6f));
+        CHECK(near3(m.right, vec3_cross(m.forward, m.up), 1e-5f));   /* right = forward x up */
+        CHECK(near3(back.right, b.right, 1e-6f));
+    }
+    /* Looking along -z from +z, level and mirrored: x is to the right, y up, z towards the eye. */
+    const Basis3 facing_south = basis3_from_yaw_pitch_roll(SDL_PI_F, 0.0f, 0.0f);
+    const Basis3 textbook = basis3_mirrored(&facing_south);
+    CHECK(near3(textbook.right, vec3(1.0f, 0.0f, 0.0f), 1e-5f) && near3(textbook.up, vec3(0.0f, 1.0f, 0.0f), 1e-5f) &&
+          near3(textbook.forward, vec3(0.0f, 0.0f, -1.0f), 1e-5f));
+}
+
 static void test_rotations(void)
 {
     const Vec3 east = vec3(1.0f, 0.0f, 0.0f), up = vec3(0.0f, 1.0f, 0.0f), north = vec3(0.0f, 0.0f, 1.0f);
@@ -1079,6 +1100,7 @@ int main(void)
     test_clip_triangle();
     test_mesh_clipped();
     test_rotations();
+    test_mirrored_basis();
     test_view_roll();
     test_mesh_oriented();
     test_mesh_cull_ortho();

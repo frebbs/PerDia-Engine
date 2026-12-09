@@ -18,6 +18,20 @@
  *   - COACH: the card stands right of the lit-up piece (left of one at the
  *     right edge), END TOUR is a click, the frame's pass returns nothing,
  *     and a frame's pass writes nothing of the caller's;
+ *   - ARROW (ui_arrow_plan, pure): for a card on each side of a target and
+ *     on a slant, the tail is just outside the card and the head just
+ *     outside the target, both on the line between the centres, pointing
+ *     at the target; the clearances grow with the scale; a point is met on
+ *     its ring; no arrow for a target under the card, one too close, an
+ *     empty box; a target beyond the picture is pointed at up to the edge,
+ *     one half out is pointed at where it shows;
+ *   - ARROW (with a Ui): there is one for a card and a lit piece, none
+ *     with UiCoach.no_arrow or nothing lit, and the frame's pass draws it;
+ *   - FREE TARGET: ui_spotlight_at's box is the lit box of that very pass
+ *     (a moving one is never a pass behind), the card stands beside it and
+ *     stays put while it moves a little, is pushed along when it comes at
+ *     the card, and the arrow's head moves with it; ui_point_at lights a
+ *     square box of twice the radius and the arrow stops outside the ring;
  *   - CARD BUTTON: a click is true once; a sub line makes it taller;
  *     ui_last_box is the last piece's box.
  *
@@ -275,6 +289,169 @@ static void test_coach(void)
     ui_end(&copy);
 }
 
+/* Whether 'p' is on the line from 'a' to 'b' (within half a unit). */
+static bool uit_on_line(Vec2 a, Vec2 b, Vec2 p)
+{
+    return segment_point_distance(a, b, p) < 0.5f;
+}
+
+static Vec2 uit_mid(UiRect b)
+{
+    return vec2(b.x + b.w * 0.5f, b.y + b.h * 0.5f);
+}
+
+/* The arrow's geometry for a card and a target in each relative place. */
+static void test_arrow_plan(void)
+{
+    const UiRect target = { 900.0f, 500.0f, 120.0f, 40.0f };
+    /* The card to the right, to the left, below, above, and on two slants. */
+    static const float AT[6][2] = { { 1200.0f, 420.0f }, { 300.0f, 420.0f }, { 800.0f, 700.0f }, { 800.0f, 100.0f },
+                                    { 1300.0f, 760.0f }, { 200.0f, 80.0f } };
+    for (int scale = 1; scale <= 2; scale++) {
+        for (int k = 0; k < 6; k++) {
+            const UiRect card = { AT[k][0], AT[k][1], 320.0f, 200.0f };
+            const UiArrow a = ui_arrow_plan(card, target, false, (float)scale);
+            CHECK(a.shown && !a.beyond);
+            const Vec2 from = uit_mid(card), to = uit_mid(target);
+            CHECK(uit_on_line(from, to, a.tail) && uit_on_line(from, to, a.head));
+            /* The tail is outside the card and the head outside the target, and the head is the nearer to the target. */
+            CHECK(a.tail.x < card.x || a.tail.x > card.x + card.w || a.tail.y < card.y || a.tail.y > card.y + card.h);
+            CHECK(a.head.x < target.x || a.head.x > target.x + target.w || a.head.y < target.y || a.head.y > target.y + target.h);
+            CHECK(vec2_length(vec2_sub(to, a.head)) < vec2_length(vec2_sub(to, a.tail)));
+            CHECK(vec2_dot(vec2_sub(a.head, a.tail), vec2_sub(to, from)) > 0.0f);
+        }
+        /* Straight across: the numbers. The tail 4 from the card, the head 16 from the target, times the scale. */
+        const UiRect right = { 1200.0f, 420.0f, 320.0f, 200.0f };
+        const UiArrow a = ui_arrow_plan(right, target, false, (float)scale);
+        CHECK(SDL_fabsf(a.tail.x - (1200.0f - 4.0f * (float)scale)) < 0.01f && SDL_fabsf(a.tail.y - 520.0f) < 0.01f);
+        CHECK(SDL_fabsf(a.head.x - (1020.0f + 16.0f * (float)scale)) < 0.01f && SDL_fabsf(a.head.y - 520.0f) < 0.01f);
+    }
+    /* A point: met on its ring (the radius and 12 more), whichever way the card lies. */
+    const UiRect point = { 960.0f - 50.0f, 540.0f - 50.0f, 100.0f, 100.0f };
+    for (int k = 0; k < 6; k++) {
+        const UiArrow a = ui_arrow_plan((UiRect){ AT[k][0], AT[k][1], 320.0f, 200.0f }, point, true, 1.0f);
+        CHECK(a.shown && SDL_fabsf(vec2_length(vec2_sub(a.head, vec2(960.0f, 540.0f))) - 62.0f) < 0.01f);
+    }
+    /* No arrow: the target inside the card, under its middle, touching it, too close, an empty box, no scale. */
+    const UiRect card = { 600.0f, 300.0f, 400.0f, 300.0f };
+    CHECK(!ui_arrow_plan(card, (UiRect){ 700.0f, 400.0f, 60.0f, 30.0f }, false, 1.0f).shown);
+    CHECK(!ui_arrow_plan(card, (UiRect){ 750.0f, 425.0f, 100.0f, 50.0f }, false, 1.0f).shown);
+    CHECK(!ui_arrow_plan(card, (UiRect){ 1000.0f, 400.0f, 100.0f, 50.0f }, false, 1.0f).shown);
+    CHECK(!ui_arrow_plan(card, (UiRect){ 1040.0f, 400.0f, 100.0f, 50.0f }, false, 1.0f).shown);   /* 40 apart: 20 of arrow */
+    CHECK(ui_arrow_plan(card, (UiRect){ 1070.0f, 400.0f, 100.0f, 50.0f }, false, 1.0f).shown);    /* 70 apart: 50 */
+    CHECK(!ui_arrow_plan(card, (UiRect){ 1070.0f, 400.0f, 100.0f, 50.0f }, false, 2.0f).shown);   /* ...too short at twice the size */
+    CHECK(!ui_arrow_plan(card, (UiRect){ 1200.0f, 400.0f, 0.0f, 50.0f }, false, 1.0f).shown);
+    CHECK(!ui_arrow_plan((UiRect){ 0 }, target, false, 1.0f).shown);
+    CHECK(!ui_arrow_plan(card, target, false, 0.0f).shown);
+    /* Beyond the picture, on each side: towards it, the head just inside that edge. */
+    const float gw = (float)GAME_WIDTH, gh = (float)GAME_HEIGHT;
+    const UiRect out[4] = { { gw + 300.0f, 420.0f, 80.0f, 60.0f }, { -500.0f, 420.0f, 80.0f, 60.0f },
+                            { 760.0f, gh + 200.0f, 80.0f, 60.0f }, { 760.0f, -400.0f, 80.0f, 60.0f } };
+    for (int k = 0; k < 4; k++) {
+        const UiArrow a = ui_arrow_plan(card, out[k], k > 1, 1.0f);
+        CHECK(a.shown && a.beyond && uit_on_line(uit_mid(card), uit_mid(out[k]), a.head));
+        CHECK(a.head.x >= 0.0f && a.head.x <= gw && a.head.y >= 0.0f && a.head.y <= gh);
+        if (k == 0) CHECK(a.head.x > gw - 30.0f);
+        if (k == 1) CHECK(a.head.x < 30.0f);
+        if (k == 2) CHECK(a.head.y > gh - 30.0f);
+        if (k == 3) CHECK(a.head.y < 30.0f);
+    }
+    /* Half out at the right: pointed at the part that shows, from the left. */
+    const UiArrow half = ui_arrow_plan(card, (UiRect){ gw - 100.0f, 425.0f, 400.0f, 50.0f }, false, 1.0f);
+    CHECK(half.shown && !half.beyond && SDL_fabsf(half.head.x - (gw - 100.0f - 16.0f)) < 0.01f);
+}
+
+/* One pass: a free target (a box, or a point when 'radius' is above 0),
+ * then the card. Returns the card's box; the arrow in '*arrow'. */
+static UiRect uit_free(Ui *ui, const UiInput *in, Renderer *r, UiRect at, float radius, bool no_arrow, UiArrow *arrow)
+{
+    ui_begin(ui, r, in, in != NULL ? UIT_DT : 0.0f);
+    if (radius > 0.0f) ui_point_at(ui, at.x, at.y, radius);
+    else ui_spotlight_at(ui, at);
+    UiRect lit;
+    const bool found = ui_spotlight_box(ui, &lit);
+    if (radius > 0.0f) CHECK(found && lit.x == at.x - radius && lit.y == at.y - radius && lit.w == 2.0f * radius && lit.h == lit.w);
+    else CHECK(found == (at.w > 0.0f) && (!found || (lit.x == at.x && lit.y == at.y && lit.w == at.w && lit.h == at.h)));
+    const UiCoach c = { .title = "Look here", .text = "This is the thing.", .step = 1, .steps = 3, .no_arrow = no_arrow };
+    (void)ui_coach(ui, &c);
+    const UiRect card = ui->taken[ui->taken_count - 1];
+    (void)ui_coach_arrow(ui, arrow);
+    ui_end(ui);
+    return card;
+}
+
+/* The arrow with a Ui, and targets that are the caller's own. */
+static void test_free_target(void)
+{
+    Ui ui;
+    ui_init(&ui, NULL);
+    UitState s = { 0 };
+    UiInput none;
+    SDL_zero(none);
+    UiRect card, close;
+    UiArrow arrow;
+    /* A lit piece: an arrow whose head is just right of the button; none when nothing is lit. */
+    for (int i = 0; i < 30; i++) (void)uit_coach(&ui, &s, &none, "GO", UIT_X, &card, &close);
+    ui_begin(&ui, NULL, &none, UIT_DT);
+    ui_spotlight(&ui, "GO");
+    ui_panel_begin_at(&ui, vec2(UIT_X, UIT_Y), UIT_W, "PANEL");
+    (void)ui_button(&ui, "GO");
+    ui_panel_end(&ui);
+    const UiCoach c = { .title = "Look here", .text = "This is a button.", .task = "press GO.", .step = 1, .steps = 3 };
+    (void)ui_coach(&ui, &c);
+    CHECK(ui_coach_arrow(&ui, &arrow) && arrow.head.x > s.button.x + s.button.w && arrow.head.x < arrow.tail.x);
+    CHECK(arrow.tail.x < card.x && arrow.head.y > s.button.y - 20.0f && arrow.head.y < s.button.y + s.button.h + 20.0f);
+    ui_end(&ui);
+    for (int i = 0; i < 3; i++) (void)uit_coach(&ui, &s, &none, NULL, UIT_X, &card, &close);
+    CHECK(!ui_coach_arrow(&ui, NULL));
+    /* A box of the caller's: lit at once (checked in uit_free), the card beside it, an arrow to it. */
+    ui_init(&ui, NULL);
+    UiRect box = { 700.0f, 400.0f, 90.0f, 60.0f };
+    for (int i = 0; i < 30; i++) card = uit_free(&ui, &none, NULL, box, 0.0f, false, &arrow);
+    CHECK(card.x > box.x + box.w && arrow.shown && arrow.head.x > box.x + box.w && arrow.head.x < card.x);
+    /* It moves a little each tick (away, up and down): the card stands still, the head goes with the box. */
+    const UiRect stood = card;
+    for (int i = 0; i < 60; i++) {
+        box.x -= 2.0f;
+        box.y += (i < 30) ? 3.0f : -3.0f;
+        const float head_before = arrow.head.x;
+        card = uit_free(&ui, &none, NULL, box, 0.0f, false, &arrow);
+        CHECK(card.x == stood.x && card.y == stood.y);
+        CHECK(arrow.shown && arrow.head.x < head_before && arrow.head.x > box.x + box.w);
+    }
+    /* The frame's pass (a copy) with the box moved on: lit there, the card where the tick left it, more drawn with the arrow. */
+    Ui copy = ui;
+    box.x -= 5.0f;
+    renderer_begin_collect(&g_uit_r, g_uit_batch, RENDERER_MAX_VERTICES);
+    CHECK(uit_free(&copy, NULL, &g_uit_r, box, 0.0f, false, &arrow).x == stood.x && arrow.shown);
+    Uint32 with = 0, without = 0;
+    (void)renderer_collected(&g_uit_r, &with);
+    copy = ui;
+    renderer_begin_collect(&g_uit_r, g_uit_batch, RENDERER_MAX_VERTICES);
+    (void)uit_free(&copy, NULL, &g_uit_r, box, 0.0f, true, &arrow);
+    (void)renderer_collected(&g_uit_r, &without);
+    CHECK(!arrow.shown && with == without + 18u);   /* two arrows of three triangles: the rim and the arrow */
+    /* It comes at the card: the card is pushed along, never under it. */
+    for (int i = 0; i < 200; i++) {
+        box.x += 4.0f;
+        card = uit_free(&ui, &none, NULL, box, 0.0f, false, &arrow);
+        CHECK(card.x >= box.x + box.w || card.x + card.w <= box.x || card.y >= box.y + box.h || card.y + card.h <= box.y);
+    }
+    CHECK(card.x != stood.x);
+    /* Far off in one step: the card follows. An empty box: nothing lit, no arrow. */
+    box.x = 60.0f;   /* more than the card's reach from where it stood */
+    box.y = 900.0f;
+    card = uit_free(&ui, &none, NULL, box, 0.0f, false, &arrow);
+    CHECK(card.x > box.x + box.w && card.x < box.x + box.w + 200.0f && arrow.shown);
+    (void)uit_free(&ui, &none, NULL, (UiRect){ 0 }, 0.0f, false, &arrow);
+    CHECK(!arrow.shown);
+    /* A point: its ring's box, and the head on the ring's clearance. Off for a step: no arrow. */
+    for (int i = 0; i < 3; i++) card = uit_free(&ui, &none, NULL, (UiRect){ 600.0f, 500.0f, 0.0f, 0.0f }, 40.0f, false, &arrow);
+    CHECK(arrow.shown && SDL_fabsf(vec2_length(vec2_sub(arrow.head, vec2(600.0f, 500.0f))) - 52.0f) < 0.01f);
+    (void)uit_free(&ui, &none, NULL, (UiRect){ 600.0f, 500.0f, 0.0f, 0.0f }, 40.0f, true, &arrow);
+    CHECK(!arrow.shown);
+}
+
 static void test_card_button(void)
 {
     Ui ui;
@@ -345,6 +522,8 @@ int main(void)
     test_more();
     test_spotlight();
     test_coach();
+    test_arrow_plan();
+    test_free_target();
     test_card_button();
     return test_finish();
 }

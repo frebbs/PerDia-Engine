@@ -2,7 +2,8 @@
  * tests/test_labs_interface.c: the interface's sounds and hooks, run headless
  *
  * The interface's own sounds as a game designs them again (GAME_SFX_REDESIGN),
- * and the frame and between-ticks hooks the engine calls. (The checks of the
+ * the frame and between-ticks hooks the engine calls, and the GPU shutdown
+ * hook's list of the labs' GPU releases (game/labs_gpu.h). (The checks of the
  * labs that show the interface, UI, UI SCREEN, TITLE LAYOUT and SCREEN
  * LAYOUT, are in their own files, game/lab_<name>.c, and run in the labs.ui
  * test.)
@@ -18,6 +19,7 @@
 #include "audio/sfx_internal.h"   /* sfx_design, to read a design */
 #include "core/app.h"             /* App: the frame hook's test draws two of the engine's screens */
 #include "core/tuning.h"
+#include "game/labs_gpu.h"       /* lab_gpu_on_release, labs_gpu_shutdown (GAME_GPU_SHUTDOWN) */
 #include "render/layer.h"
 #include "states/state.h"         /* STATE_DEF_PLAY, STATE_DEF_DEMO */
 #include "ui/theme.h"   /* the layer the theme's words are drawn in */
@@ -84,11 +86,56 @@ static void test_between_ticks_hook(void)
     CHECK(labs_between_tick_calls() == before + 3);
 }
 
+/* ---- The labs' GPU releases (game/labs_gpu.h) ---------------------------------
+ * Every lab with GPU objects registers one release function, and a run (the
+ * attract demo, NEXT LAB) opens every lab, so the list must hold one for
+ * each such lab: a function left off it is never called and its lab's
+ * objects outlive the device. Here RELEASES functions, more than there
+ * are such labs today, each noting when it ran; no GPU is needed (the
+ * shutdown's pass was never made). */
+enum { RELEASES = 96 };
+static LabGpuRelease g_release_order[RELEASES];   /* the functions, in the order called */
+static int g_release_calls;
+
+#define RELEASE_FN(n) static void release_##n(void) { if (g_release_calls < RELEASES) g_release_order[g_release_calls] = release_##n; g_release_calls++; }
+#define RELEASE_FN8(n) RELEASE_FN(n##0) RELEASE_FN(n##1) RELEASE_FN(n##2) RELEASE_FN(n##3) \
+                       RELEASE_FN(n##4) RELEASE_FN(n##5) RELEASE_FN(n##6) RELEASE_FN(n##7)
+RELEASE_FN8(1) RELEASE_FN8(2) RELEASE_FN8(3) RELEASE_FN8(4) RELEASE_FN8(5) RELEASE_FN8(6)
+RELEASE_FN8(7) RELEASE_FN8(8) RELEASE_FN8(9) RELEASE_FN8(10) RELEASE_FN8(11) RELEASE_FN8(12)
+#define RELEASE_PTR8(n) release_##n##0, release_##n##1, release_##n##2, release_##n##3, \
+                        release_##n##4, release_##n##5, release_##n##6, release_##n##7
+static const LabGpuRelease RELEASE_FNS[RELEASES] = {
+    RELEASE_PTR8(1), RELEASE_PTR8(2), RELEASE_PTR8(3), RELEASE_PTR8(4), RELEASE_PTR8(5), RELEASE_PTR8(6),
+    RELEASE_PTR8(7), RELEASE_PTR8(8), RELEASE_PTR8(9), RELEASE_PTR8(10), RELEASE_PTR8(11), RELEASE_PTR8(12),
+};
+
+/* Every function given is called once at shutdown, the last given first,
+ * however many there are; one given twice is kept once; after the shutdown
+ * the list is empty, and a new run registers again. */
+static void test_gpu_releases(void)
+{
+    for (int round = 0; round < 2; round++) {
+        g_release_calls = 0;
+        for (int i = 0; i < RELEASES; i++) CHECK(lab_gpu_on_release(RELEASE_FNS[i]));
+        for (int i = 0; i < RELEASES; i += 7) CHECK(lab_gpu_on_release(RELEASE_FNS[i]));   /* again: kept once */
+        CHECK(!lab_gpu_on_release(NULL));
+        labs_gpu_shutdown(NULL);
+        CHECK(g_release_calls == RELEASES);
+        bool reversed = g_release_calls == RELEASES;   /* the i-th called is the (RELEASES-1-i)-th given */
+        for (int i = 0; i < RELEASES && reversed; i++) reversed = g_release_order[i] == RELEASE_FNS[RELEASES - 1 - i];
+        CHECK(reversed);
+        g_release_calls = 0;
+        labs_gpu_shutdown(NULL);   /* the list was emptied: nothing called twice */
+        CHECK(g_release_calls == 0);
+    }
+}
+
 int main(void)
 {
     printf("test_labs_interface\n");
     test_frame_hook_in_play_and_demo();
     test_between_ticks_hook();
     test_sound_redesign();
+    test_gpu_releases();
     return test_finish();
 }

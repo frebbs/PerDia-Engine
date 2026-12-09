@@ -192,7 +192,8 @@ static bool uit_encloses(void)
 
 static void test_layout(void)
 {
-    const UiStyle styles[2] = { ui_style_neon(), ui_style_clean() };
+    UiStyle styles[2] = { ui_style_neon(), ui_style_clean() };
+    styles[1].shadow = 0.0f;   /* the soft shadow reaches past the panel on purpose: this is about the panel */
     for (int k = 0; k < 2; k++) {
         for (int a = 0; a < HUD_ANCHOR_COUNT; a++) {
             Ui ui;

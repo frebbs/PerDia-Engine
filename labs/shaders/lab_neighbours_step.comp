@@ -1,0 +1,143 @@
+// =============================================================================
+// labs/shaders/lab_neighbours_step.comp: soft spheres in a box, one step,
+// through a neighbour grid (the NEIGHBOURS lab, labs/game/lab_neighbours.c)
+//
+// job.x 0, START: thread i puts particle i on a 64 x 64 x 64 lattice in one
+// end of the box (a dam: a block of spheres about to fall), a little out of
+// line (look.w of a spacing, from a hash of its number) so it does not stand
+// as a perfect stack, at rest.
+// job.x 1, STEP: thread k takes the particle in place k of the grid's sorted
+// order (render/gpu_neighbours.h): sorted[k] is its place, order[k] its
+// number. Through engine_neighbours.glsl it meets every particle within the
+// grid's cell (3 sphere radii and more) and
+//   - counts them (itself too): the colour, from blue (alone) to red (crowded);
+//   - for each it OVERLAPS (centres closer than two radii) adds a spring
+//     pushing them apart, k (2r - d) along the line between the centres, and
+//     a damper on their speed towards each other, -c (v - v_other) . n: the
+//     soft-sphere (discrete element) contact of Cundall and Strack (1979);
+// the walls push back the same way; then gravity and a little air drag,
+// and one step of symplectic Euler: v += a dt, then x += v dt.
+// Mass 1. Stable while sqrt(2 k) dt stays well under 2 (the lab: 0.42).
+// Velocities are read from vel_in and written to vel_out (the lab swaps them
+// every step): a neighbour's speed is read while it is being changed
+// otherwise. The places are read from 'sorted' (a copy the build made) and
+// written to 'points', each thread its own particle's: no thread reads what
+// another writes. The point's colour and light go in its second vec4
+// (render3d/depth3d_points.h's Depth3Point).
+// =============================================================================
+#version 450
+#extension GL_GOOGLE_include_directive : require
+layout(local_size_x = 256) in;
+
+const uint THREADS = 256u;
+
+layout(std430, set = 0, binding = 0) readonly buffer Sorted {
+    vec4 sorted[];
+};
+layout(std430, set = 0, binding = 1) readonly buffer Start {
+    uint start[];
+};
+layout(std430, set = 0, binding = 2) readonly buffer Order {
+    uint order[];
+};
+layout(std430, set = 0, binding = 3) readonly buffer VelIn {
+    vec4 vel_in[];
+};
+layout(std430, set = 1, binding = 0) buffer Points {
+    vec4 points[];   // two a particle: place and radius, colour and light
+};
+layout(std430, set = 1, binding = 1) buffer VelOut {
+    vec4 vel_out[];
+};
+
+#define NB_START(s)  start[s]
+#define NB_SORTED(k) sorted[k]
+#include "engine_neighbours.glsl"
+
+layout(set = 2, binding = 0) uniform Step {
+    NeighbourGrid grid;
+    vec4  body;   // x: dt, y: a sphere's radius, z: the springs' stiffness, w: their damping
+    vec4  pull;   // xyz: gravity, w: air drag (1 / s)
+    vec4  box;    // xyz: the box's size (from 0), w: an upward kick this step (0: none)
+    vec4  look;   // x: neighbours at full colour, y: each point's light, z: the lattice's spacing, w: its jitter
+    uvec4 job;    // x: 0 start, 1 step; y: particles; z: groups along x; w: the lattice's side
+};
+
+// A number in 0..1 from 'n' (the lowbias32 mix; labs/game/lab_neighbours.c has the same).
+float hash01(uint n)
+{
+    n ^= n >> 16u;
+    n *= 0x7feb352du;
+    n ^= n >> 15u;
+    n *= 0x846ca68bu;
+    n ^= n >> 16u;
+    return float(n >> 8u) / 16777216.0;
+}
+
+// Blue alone, cyan, yellow, red crowded (t from 0 to 1).
+vec3 crowd_colour(float t)
+{
+    vec3 alone = vec3(0.15, 0.35, 1.6), some = vec3(0.2, 1.2, 1.4), many = vec3(1.6, 1.3, 0.25), full = vec3(1.9, 0.3, 0.12);
+    if (t < 0.35) return mix(alone, some, t / 0.35);
+    if (t < 0.7) return mix(some, many, (t - 0.35) / 0.35);
+    return mix(many, full, (t - 0.7) / 0.3);
+}
+
+void start_particle(uint i)
+{
+    uint side = job.w;
+    uvec3 at = uvec3(i % side, (i / side) % side, i / (side * side));
+    vec3 jitter = vec3(hash01(3u * i), hash01(3u * i + 1u), hash01(3u * i + 2u)) - 0.5;
+    vec3 p = vec3(look.z * 2.0) + (vec3(at) + jitter * 2.0 * look.w) * look.z;
+    points[2u * i] = vec4(p, body.y);
+    points[2u * i + 1u] = vec4(crowd_colour(0.5), look.y);
+    vel_out[i] = vec4(0.0);
+}
+
+// The walls' push on a sphere at p moving at v (each wall a spring and a damper).
+vec3 walls(vec3 p, vec3 v)
+{
+    vec3 f = vec3(0.0);
+    for (int a = 0; a < 3; a++) {
+        float low = body.y - p[a], high = p[a] - (box[a] - body.y);
+        if (low > 0.0) f[a] += body.z * low - body.w * v[a];
+        if (high > 0.0) f[a] -= body.z * high + body.w * v[a];
+    }
+    return f;
+}
+
+void main()
+{
+    uint k0 = (gl_WorkGroupID.x + gl_WorkGroupID.y * job.z) * THREADS + gl_LocalInvocationID.x;
+    if (k0 >= job.y) return;
+    if (job.x == 0u) {
+        start_particle(k0);
+        return;
+    }
+    vec3 p = sorted[k0].xyz;
+    uint me = order[k0];
+    vec3 v = vel_in[me].xyz;
+    float touch = 2.0 * body.y;
+    vec3 force = vec3(0.0);
+    uint near = 0u;
+    NB_FOR_EACH_NEIGHBOUR(grid, p, k, q)
+        vec3 d = p - q.xyz;
+        float d2 = dot(d, d);
+        if (d2 < 1.0 / (grid.origin.w * grid.origin.w)) near++;   // within the cell's side: the colour
+        if (k == k0 || d2 >= touch * touch || d2 < 1e-12) continue;
+        float dist = sqrt(d2);
+        vec3 n = d / dist;   // from the other to this one
+        float closing = dot(v - vel_in[order[k]].xyz, n);
+        force += (body.z * (touch - dist) - body.w * closing) * n;
+    NB_END_FOR_EACH
+    force += walls(p, v);
+    v += (force + pull.xyz - pull.w * v) * body.x;
+    if (box.w > 0.0) {   // a splash: up, and a little sideways, by the particle's own hash
+        vec2 side = vec2(hash01(me * 7u + 1u), hash01(me * 7u + 2u)) - 0.5;
+        v += box.w * vec3(side.x * 0.6, 0.6 + 0.4 * hash01(me * 7u), side.y * 0.6);
+    }
+    p = clamp(p + v * body.x, vec3(0.0), box.xyz);
+    points[2u * me] = vec4(p, body.y);
+    points[2u * me + 1u] = vec4(crowd_colour(clamp(float(near - 1u) / look.x, 0.0, 1.0)), look.y);
+    vel_out[me] = vec4(v, 0.0);
+}

@@ -47,10 +47,12 @@ static void ships_listener(void *ctx, const GameEvent *e);   /* earns the craft 
 static bool open_window_and_gpu(App *app, const char *title)
 {
     /* A snapshot run plays by itself: its window must not take the keyboard
-     * from whatever the person at the computer is doing. */
+     * from whatever the person at the computer is doing. A hidden run's
+     * window is never shown at all (core/host.h, HIDDEN RUNS). */
     const bool focusable = !snap_requested() && !bench_in_window() && !startup_check_requested();
     HostWindow opened;
-    const HostOpenResult result = host_open_window_and_gpu(title, GAME_WIDTH / 2, GAME_HEIGHT / 2, focusable, 0, &opened);
+    const HostOpenResult result = host_open_window_and_gpu(title, GAME_WIDTH / 2, GAME_HEIGHT / 2, focusable, app->hidden, 0,
+                                                           &opened);
     app->display = opened.display;
     app->window = opened.window;
     app->gpu = opened.gpu;
@@ -129,6 +131,18 @@ static void load_audio(App *app)
     }
 }
 
+/* Who hears about game events. The 'ctx' pointers are the addresses of
+ * structs INSIDE app, so they stay valid until app_shutdown. Order matters a
+ * little: sounds first, then achievements. */
+static void subscribe_listeners(App *app)
+{
+    event_bus_init(&app->bus);
+    event_bus_subscribe(&app->bus, sound_events_listener, &app->audio);
+    event_bus_subscribe(&app->bus, achievements_listener, &app->achievements);
+    event_bus_subscribe(&app->bus, stats_listener, &app->stats);
+    event_bus_subscribe(&app->bus, ships_listener, app);
+}
+
 bool app_init(App *app, const char *title)
 {
     /* Start from a known state. 'memset' writes zero into every byte of the
@@ -139,6 +153,10 @@ bool app_init(App *app, const char *title)
      * slip up: 'sizeof app' would be just 8 (the size of a pointer). */
     memset(app, 0, sizeof *app);
     const Uint64 init_start = SDL_GetTicksNS();   /* for the "started in" log line */
+    /* A snapshot run is hidden unless PERDIA_HIDDEN=0 (core/host.h, HIDDEN
+     * RUNS); PERDIA_HIDDEN=1 hides any run. Decided before SDL_Init: it
+     * chooses SDL's video driver. */
+    app->hidden = host_hidden_prepare(snap_requested());
 
     /* Bring up only the SDL subsystems we need. SDL functions return true on
      * success and false on failure, with details in SDL_GetError(). */
@@ -150,7 +168,8 @@ bool app_init(App *app, const char *title)
     /* '&app->renderer' is the ADDRESS of the renderer that lives inside app.
      * renderer_init fills it in place. On any failure, app_shutdown is safe:
      * it checks each pointer for NULL. */
-    if (!open_window_and_gpu(app, title) || !renderer_init(&app->renderer, app->gpu, app->window)) {
+    if (!open_window_and_gpu(app, title) || !(app->hidden ? renderer_init_offscreen(&app->renderer, app->gpu, app->window)
+                                                           : renderer_init(&app->renderer, app->gpu, app->window))) {
         startup_fail(STARTUP_RENDERER, SDL_GetError());   /* (ignored when a step above recorded its own reason) */
         app_shutdown(app);
         return false;
@@ -159,18 +178,11 @@ bool app_init(App *app, const char *title)
     /* A snapshot run plays by itself (a scene, the bot). A gamepad lying on
      * the desk, or keys meant for another window, must not steer it into the
      * menus, and nothing it does may end up in the player's files. */
-    app->unattended = snap_requested() || bench_requested() || startup_check_requested();   /* (a benchmark and a --check too; PERDIA_SNAP alone, with no moment to save, is no snapshot run) */
+    app->unattended = snap_requested() || bench_requested() || startup_check_requested() || app->hidden;   /* (a benchmark and a --check too; PERDIA_SNAP alone, with no moment to save, is no snapshot run) */
     app_started_up(app->unattended);   /* the game's GAME_STARTED_UP, before its files are read */
     load_progress(app);
 
-    /* Who hears about game events. The 'ctx' pointers are the addresses of
-     * structs INSIDE app, so they stay valid until app_shutdown. Order
-     * matters a little: sounds first, then achievements. */
-    event_bus_init(&app->bus);
-    event_bus_subscribe(&app->bus, sound_events_listener, &app->audio);
-    event_bus_subscribe(&app->bus, achievements_listener, &app->achievements);
-    event_bus_subscribe(&app->bus, stats_listener, &app->stats);
-    event_bus_subscribe(&app->bus, ships_listener, app);
+    subscribe_listeners(app);
 
     /* Images are optional too: any that fail to load are drawn as vectors. */
     art_load(&app->art, app->gpu);
@@ -312,7 +324,7 @@ void app_shutdown(App *app)
 #endif
         art_release(&app->art, app->gpu);   /* loaded after the renderer, released before it */
         renderer_shutdown(&app->renderer);
-        if (app->window != NULL) {
+        if (app->window != NULL && !app->hidden) {   /* a hidden run's window was never claimed */
             SDL_ReleaseWindowFromGPUDevice(app->gpu, app->window);
         }
         /* Every GPU object the game and the engine made should be released

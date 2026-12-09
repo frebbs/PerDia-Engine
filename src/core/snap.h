@@ -56,8 +56,15 @@
  *
  * WHY not a desktop screenshot: a screenshot tool grabs whatever window is
  * active, which may be someone else's work. This reads the game's own frame
- * from the GPU (renderer_capture_*), so it can only ever see the game; and
- * the window is created unfocusable, so it never takes the keyboard.
+ * from the GPU (renderer_capture_*), so it can only ever see the game.
+ *
+ * NO WINDOW IS SHOWN: a snapshot run is a HIDDEN RUN (core/host.h, HIDDEN
+ * RUNS): SDL's "offscreen" video driver, a window that is never on any
+ * screen, the frame drawn straight into the capture's texture with no
+ * swapchain, so it can never take the keyboard or cover anybody's work.
+ * PERDIA_HIDDEN=0 shows the window (an unfocusable one) to watch the run;
+ * PERDIA_HIDDEN=1 hides any run, a benchmark's too (which then times no
+ * present).
  *
  * A snapshot run is UNATTENDED (App.unattended): it reads no keyboard and no
  * gamepad, and writes no save, score, achievement or stats file. So a

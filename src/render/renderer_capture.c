@@ -8,6 +8,12 @@
  * capture was asked for (render/layer.h: none unless set), and copies it into
  * a download buffer the CPU can read once the GPU has finished.
  *
+ * An OFFSCREEN renderer (renderer_init_offscreen: a hidden run) has no
+ * window to draw into: renderer_offscreen_target hands renderer_end_frame
+ * the capture texture when there is one (the frame is then drawn once,
+ * straight into it, and only downloaded: renderer_capture_download), else a
+ * texture of the window's size in pixels.
+ *
  * Ownership: the texture, the buffer and the fence are the Renderer's
  * (released by renderer_shutdown). The mapped pixels are BORROWED until
  * renderer_capture_unmap.
@@ -91,8 +97,14 @@ void renderer_capture_record(Renderer *r)
     postfx_composite(&r->postfx, r->cmd, r->capture_texture, &full);
     /* The interface layers the capture was asked to take (render/layer.h):
      * none by default, so a recording shows the world alone. */
-    renderer_draw_overlay(r, r->capture_texture, &full, r->capture_layers);
+    renderer_draw_overlay(r, r->capture_texture, &full, width, height, r->capture_layers);
+    renderer_capture_download(r);
+}
 
+void renderer_capture_download(Renderer *r)
+{
+    Uint32 width, height;
+    renderer_capture_size(r, &width, &height);
     SDL_GPUCopyPass *copy = SDL_BeginGPUCopyPass(r->cmd);
     SDL_GPUTextureRegion from = {
         .texture = r->capture_texture, .w = width, .h = height, .d = 1,
@@ -101,11 +113,65 @@ void renderer_capture_record(Renderer *r)
     SDL_DownloadFromGPUTexture(copy, &from, &to);
     SDL_EndGPUCopyPass(copy);
 
-    if (r->capture_fence != NULL) {   /* a frame nobody read: forget its fence */
-        SDL_ReleaseGPUFence(r->gpu, r->capture_fence);
-    }
+    /* The frame before, if nobody read it: WAITED for, then forgotten. The
+     * wait is what keeps the CPU at most one frame ahead of the GPU in a
+     * capture run. Without it (decided 2026-12-08, after hidden captures
+     * filled a 20 GB card in seconds) nothing held a hidden run back, and
+     * every download into a buffer the GPU had not finished with made SDL
+     * add another buffer of the capture's size behind it (a transfer
+     * buffer is CYCLED, and SDL never gives the extra ones back): about a
+     * gigabyte a second at 1920 x 1080, outside the GPU ledger. */
+    SDL_GPUFence *previous = r->capture_fence;
     r->capture_fence = SDL_SubmitGPUCommandBufferAndAcquireFence(r->cmd);
     r->cmd = NULL;
+    if (previous != NULL) {
+        SDL_WaitForGPUFences(r->gpu, true, &previous, 1);
+        SDL_ReleaseGPUFence(r->gpu, previous);
+    }
+}
+
+SDL_GPUTexture *renderer_offscreen_target(Renderer *r, Uint32 *width, Uint32 *height)
+{
+    if (r->capture_texture != NULL) {   /* a snapshot or recording: its texture is the frame's picture */
+        renderer_capture_size(r, width, height);
+        return r->capture_texture;
+    }
+    /* The window's size in pixels: what a visible window would have drawn.
+     * (int: SDL's type; clamped, so a texture of it can always be made.) */
+    int w = 0, h = 0;
+    if (r->window == NULL || !SDL_GetWindowSizeInPixels(r->window, &w, &h) || w <= 0 || h <= 0) {
+        w = GAME_WIDTH;
+        h = GAME_HEIGHT;
+    }
+    const Uint32 tw = SDL_clamp((Uint32)w, (Uint32)RENDERER_CAPTURE_MIN, (Uint32)RENDERER_CAPTURE_MAX);
+    const Uint32 th = SDL_clamp((Uint32)h, (Uint32)RENDERER_CAPTURE_MIN, (Uint32)RENDERER_CAPTURE_MAX);
+    if (r->offscreen_texture != NULL && (tw != r->offscreen_width || th != r->offscreen_height)) {
+        /* A new size: the old texture goes (SDL keeps it alive until the
+         * GPU has finished the frames that still draw into it). */
+        gpu_release_texture(r->gpu, r->offscreen_texture);
+        r->offscreen_texture = NULL;
+    }
+    if (r->offscreen_texture == NULL) {
+        SDL_GPUTextureCreateInfo info = {
+            .type                 = SDL_GPU_TEXTURETYPE_2D,
+            .format               = r->output_format,   /* RENDERER_OFFSCREEN_FORMAT: the composite writes it */
+            .usage                = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET,
+            .width                = tw,
+            .height               = th,
+            .layer_count_or_depth = 1,
+            .num_levels           = 1,
+        };
+        r->offscreen_texture = gpu_create_texture(r->gpu, &info, "renderer.offscreen");
+        if (r->offscreen_texture == NULL) {
+            SDL_Log("Offscreen: the frame's texture (%ux%u) could not be made: %s", tw, th, SDL_GetError());
+            return NULL;
+        }
+        r->offscreen_width = tw;
+        r->offscreen_height = th;
+    }
+    *width = tw;
+    *height = th;
+    return r->offscreen_texture;
 }
 
 const void *renderer_capture_map(Renderer *r)

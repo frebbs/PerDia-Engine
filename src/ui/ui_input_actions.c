@@ -18,6 +18,8 @@
 #include "core/tuning.h"   /* tune.menu_stick_threshold */
 #include "input/input.h"
 
+_Static_assert(INPUT_TYPED_REPEAT == UI_TYPED_REPEAT, "a game's typed keys are read by ui_input_type");
+
 void ui_input_from_actions(UiInput *out, const struct Input *in)
 {
     SDL_zerop(out);
@@ -42,4 +44,9 @@ void ui_input_from_actions(UiInput *out, const struct Input *in)
      * a press. Read from the Input, so a bot's or a replay's Input turns a
      * page exactly as a player's does. */
     out->tab = (in->down[ACTION_MENU_PAGE_NEXT] ? 1 : 0) - (in->down[ACTION_MENU_PAGE_PREV] ? 1 : 0);
+    /* A number scrubbed finer or coarser, and typed into (ui/ui_number.h):
+     * the keyboard's own keys, read by place; a pad has none. */
+    out->fine = in->shift;
+    out->coarse = in->ctrl;
+    ui_input_type(out, in->typed, SDL_clamp(in->typed_count, 0, INPUT_TYPED_MAX));
 }

@@ -1,0 +1,62 @@
+// =============================================================================
+// assets/shaders/engine_neighbours_list.comp: every particle's neighbours
+// within a radius, through a built grid (render/gpu_neighbours.h: the check
+// against the CPU, and the timing of a search)
+//
+// One thread a particle IN THE SORTED ORDER (thread k takes sorted[k], which
+// is particle order[k]): threads side by side then search cells side by side,
+// and read the same memory, the way a search over a grid is meant to run.
+// It counts the particles q with |q - p|^2 < radius^2 (itself among them),
+// the sum taken as (dx * dx + dy * dy) + dz * dz without fusing ('precise':
+// core/neighbours.c's order), into counts[me], and writes the first job.y of
+// their numbers into list[me * job.y ...] (job.y 0: counts only, the timing).
+// =============================================================================
+#version 450
+#extension GL_GOOGLE_include_directive : require
+layout(local_size_x = 256) in;
+
+const uint THREADS = 256u;
+
+layout(std430, set = 0, binding = 0) readonly buffer Sorted {
+    vec4 sorted[];
+};
+layout(std430, set = 0, binding = 1) readonly buffer Start {
+    uint start[];
+};
+layout(std430, set = 0, binding = 2) readonly buffer Order {
+    uint order[];
+};
+layout(std430, set = 1, binding = 0) buffer Counts {
+    uint counts[];
+};
+layout(std430, set = 1, binding = 1) buffer List {
+    uint list[];
+};
+
+#define NB_START(s)  start[s]
+#define NB_SORTED(k) sorted[k]
+#include "engine_neighbours.glsl"
+
+layout(set = 2, binding = 0) uniform Search {
+    NeighbourGrid grid;
+    uvec4 job;      // x: particles, y: numbers kept a particle, z: groups along x, w: unused
+    vec4  reach;    // x: radius^2 (the CPU's float), yzw: unused
+};
+
+void main()
+{
+    uint k0 = (gl_WorkGroupID.x + gl_WorkGroupID.y * job.z) * THREADS + gl_LocalInvocationID.x;
+    if (k0 >= job.x) return;
+    vec3 p = sorted[k0].xyz;
+    uint me = order[k0];
+    uint found = 0u;
+    NB_FOR_EACH_NEIGHBOUR(grid, p, k, q)
+        precise vec3 d = q.xyz - p;
+        precise float d2 = (d.x * d.x + d.y * d.y) + d.z * d.z;
+        if (d2 < reach.x) {
+            if (found < job.y) list[me * job.y + found] = order[k];
+            found++;
+        }
+    NB_END_FOR_EACH
+    counts[me] = found;
+}

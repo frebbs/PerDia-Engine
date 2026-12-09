@@ -166,8 +166,8 @@ picture is made of the interface's pieces ([screens and HUD](05-screens-and-hud.
 1080p, bloom, a quality preset LOW to ULTRA, large text, reduced flashing) as `settings.cfg` in the program's own
 folder (`SDL_GetPrefPath(org, app)`, or under `PERDIA_SAVE_DIR`), and `host_settings_apply` puts it into force: the
 window (fullscreen, the monitor; never in an unattended run), the swapchain's present mode, the renderer's bloom,
-1080p cap and `RenderStyle`, and the `Ui`'s access options. `ui/ui_settings.h` gives three ready-made pages for a
-`UiScreen` (DISPLAY, GRAPHICS, ACCESS) whose words are a `UiSettingsWords` table (NULL: the engine's English set; a
+1080p cap and `RenderStyle`, the mixer's volumes and narration (below), and the `Ui`'s access options.
+`ui/ui_settings.h` gives four ready-made pages for a `UiScreen` (DISPLAY, GRAPHICS, SOUND, ACCESS) whose words are a `UiSettingsWords` table (NULL: the engine's English set; a
 host may hand its own). The quality is the lit pass's: `depth3_scene_quality(&scene, settings.quality)` before
 `depth3_end` (HIGH is the engine's look; LOW a smaller shadow map and cube map and less ground detail; ULTRA bigger
 maps). The whole of it in a host (the HOST SETTINGS lab shows the pages over a lit scene):
@@ -232,6 +232,19 @@ int main(int argc, char **argv)
 Escape opens the screen here, and the screen's own back (Esc too) shuts it: a screen ignores the back of the very
 press that opened it, and the check that it is shut keeps an Escape that shuts it from opening it again. `host_settings_apply` changes only what
 differs from the Host's window state, so it may be called on every change; call it from the update, never the draw.
+
+**A host's sound.** `HostDesc.audio = true` opens a mixer into `host.audio` (`audio/host_audio.h`); with no sound
+device, and in every unattended run, it is off and each call below is safe and does nothing, so a host never asks first.
+`host_audio_voice_play(&h->audio, "voice/intro.ogg")` speaks one Ogg Vorbis clip (decoded on a worker thread, so no
+frame waits for it; a new clip replaces the one speaking with a short fade; false and silence when the file is not
+there, or narration is switched off); `host_audio_voice_stop`, `_pause`, `_playing`, `_position` and `_length` do the
+rest. While the voice speaks everything else is lowered and comes back after (the duck: `host_audio_set_duck` to change
+it). Sounds are mono samples handed over or loaded once (`host_audio_sound_add`, `host_audio_sound_load`) and played by
+number (`host_audio_sound_play`). Sound made as the program runs comes from a LIVE SOURCE: `host_audio_live_add(&h->audio,
+pull, ctx, gain)` registers a callback the mixer pulls mono samples from **on the audio thread** (quick, no allocation,
+no log; what it shares with the update is an `SDL_AtomicInt` or a number written whole; the header has the rules). The
+volumes (master, narration, sounds) and narration on / off are `HostSettings`, put into force by `host_settings_apply`
+and changed on the SOUND page. The HOST AUDIO lab plays a clip over a live tone and a chime.
 
 `HostDesc.frames` makes a run unattended (that many frames, an unfocusable window) and `snap_path` saves one of them
 as a `.bmp`. `rec_path` records a run of frames as `<rec_path>_00000.bmp` and on, on a FIXED clock: every frame is

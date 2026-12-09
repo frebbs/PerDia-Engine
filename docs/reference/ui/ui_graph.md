@@ -7,7 +7,7 @@
 - [About](#about) · [Example](#example)
 - Types: [`UiSeries`](#uiseries)
 - Constants: [`UI_SERIES_MAX`](#ui_series_max), [`UI_GRAPH_MAX_SEGMENTS`](#ui_graph_max_segments), [`UI_GRAPH_MAX_SERIES`](#ui_graph_max_series), [`UI_GRAPH_MAX_GRID`](#ui_graph_max_grid)
-- Functions: [`ui_series_clear`](#ui_series_clear), [`ui_series_push`](#ui_series_push), [`ui_series_at`](#ui_series_at), [`ui_series_latest`](#ui_series_latest), [`ui_series_range`](#ui_series_range), [`ui_graph_nice_step`](#ui_graph_nice_step), [`ui_graph_nice_range`](#ui_graph_nice_range), [`ui_graph`](#ui_graph), [`ui_plot_xy`](#ui_plot_xy)
+- Functions: [`ui_series_clear`](#ui_series_clear), [`ui_series_push`](#ui_series_push), [`ui_series_at`](#ui_series_at), [`ui_series_latest`](#ui_series_latest), [`ui_series_latest_finite`](#ui_series_latest_finite), [`ui_graph_format`](#ui_graph_format), [`ui_series_range`](#ui_series_range), [`ui_graph_nice_step`](#ui_graph_nice_step), [`ui_graph_nice_range`](#ui_graph_nice_range), [`ui_graph`](#ui_graph), [`ui_plot_xy`](#ui_plot_xy)
 
 ## About
 
@@ -124,10 +124,26 @@ float ui_series_at(const UiSeries *s, int i);
 
 ### `ui_series_latest`
 
-The newest sample; 0 when empty.
+The newest sample; 0 when empty. It may be NaN or an infinity (any float is kept): ui_series_latest_finite is the one to print.
 
 ```c
 float ui_series_latest(const UiSeries *s);
+```
+
+### `ui_series_latest_finite`
+
+The newest FINITE sample (NaN and infinities skipped, newest first), written to '\*value'. False, and '\*value' left alone, when the series holds no finite sample. What the graphs' top line shows, so that a value that went bad for a moment does not print "nan".
+
+```c
+bool ui_series_latest_finite(const UiSeries *s, float *value);
+```
+
+### `ui_graph_format`
+
+'v' as the graphs write a value: three significant figures (12.3, 0.00456, 1.2e+06), and a dash "-" for NaN or an infinity (plain ASCII, never "nan" or "inf"). 'out' is 'size' bytes (16 hold any). Pure.
+
+```c
+void ui_graph_format(char *out, size_t size, float v);
 ```
 
 ### `ui_series_range`
@@ -156,7 +172,7 @@ void ui_graph_nice_range(float lo, float hi, int lines, float *min, float *max, 
 
 ### `ui_graph`
 
-A GRAPH AGAINST TIME, as a row of the open panel ('height' units tall for the plot, scaled with the HUD, plus a line of words above it): 'label' and the latest value of each series (in its colour) on the top line, then each of 'series_count' series (at most UI_GRAPH_MAX_SERIES; 'series': an array of that many pointers, each may be NULL) drawn as a line in 'colors[i]' (an array as long: BORROWED), the newest sample at the right edge, one sample's step across being the width over the longest series' count. The plot runs from 'min' at the bottom to 'max' at the top (min >= max: from all the series' samples, ui_graph_nice_range); a sample outside is drawn at the edge. Grid lines at nice numbers, faint, with their values at the left; the zero line brighter when zero is inside. A reading piece: it takes its place in a tick's pass and draws in a frame's.
+A GRAPH AGAINST TIME, as a row of the open panel ('height' units tall for the plot, scaled with the HUD, plus a line of words above it): 'label' and the newest finite value of each series (in its colour; a dash when it has none) on the top line, then each of 'series_count' series (at most UI_GRAPH_MAX_SERIES; 'series': an array of that many pointers, each may be NULL) drawn as a line in 'colors[i]' (an array as long: BORROWED), the newest sample at the right edge, one sample's step across being the width over the longest series' count. The plot runs from 'min' at the bottom to 'max' at the top (min >= max: from all the series' samples, ui_graph_nice_range); a sample outside is drawn at the edge. Grid lines at nice numbers, faint, with their values at the left; the zero line brighter when zero is inside. A reading piece: it takes its place in a tick's pass and draws in a frame's.
 
 ```c
 void ui_graph(Ui *ui, const char *label, const UiSeries *const *series, const Color *colors, int series_count, float min, float max, float height);
@@ -164,7 +180,7 @@ void ui_graph(Ui *ui, const char *label, const UiSeries *const *series, const Co
 
 ### `ui_plot_xy`
 
-A PLOT OF ONE SERIES AGAINST ANOTHER, as a row of the open panel like ui_graph: the point (x's sample, y's sample), paired from the newest backwards (as many as the shorter series holds), joined into a trail in 'color' that fades towards the oldest, the newest point marked. 'x_min' .. 'x_max' across and 'y_min' .. 'y_max' up (either pair with min >= max: found from its samples). Grid lines at nice numbers both ways, the zero lines brighter; the label and the newest pair on the top line. 'x' or 'y' NULL: an empty plot.
+A PLOT OF ONE SERIES AGAINST ANOTHER, as a row of the open panel like ui_graph: the point (x's sample, y's sample), paired from the newest backwards (as many as the shorter series holds), joined into a trail in 'color' that fades towards the oldest, the newest point marked. 'x_min' .. 'x_max' across and 'y_min' .. 'y_max' up (either pair with min >= max: found from its samples). Grid lines at nice numbers both ways, the zero lines brighter; the label and the newest pair with both values finite on the top line (dashes when there is none). 'x' or 'y' NULL: an empty plot.
 
 ```c
 void ui_plot_xy(Ui *ui, const char *label, const UiSeries *x, const UiSeries *y, Color color, float x_min, float x_max, float y_min, float y_max, float height);

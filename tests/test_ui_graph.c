@@ -4,7 +4,10 @@
  * What is checked:
  *   - THE RING BUFFER: pushing fills it in order, going round drops the
  *     oldest, the samples are read oldest first, the latest, clearing, and
- *     the range over a window (non-finite samples left out);
+ *     the range over a window (non-finite samples left out), and the newest
+ *     finite sample (what the top line prints: a NaN never shows as "nan");
+ *   - THE NUMBERS AS WRITTEN: three significant figures, a dash for NaN and
+ *     the infinities;
  *   - THE NICE NUMBERS: the step is 1, 2 or 5 times a power of ten and cuts
  *     the span into about the parts asked for; a range is widened out to
  *     whole steps, and a range of no width, a reversed one and a NaN are
@@ -83,6 +86,53 @@ static void test_series(void)
     CHECK(SDL_memcmp(s, &g_grt_b, sizeof *s) == 0);
 }
 
+/* The newest finite sample, which the top line of a graph prints. */
+static void test_latest_finite(void)
+{
+    UiSeries *s = &g_grt_a;
+    ui_series_clear(s);
+    float v = 7.0f;
+    CHECK(!ui_series_latest_finite(s, &v) && v == 7.0f);   /* empty: false, left alone */
+    ui_series_push(s, NAN);
+    ui_series_push(s, INFINITY);
+    CHECK(!ui_series_latest_finite(s, &v) && v == 7.0f);   /* nothing finite: the same */
+
+    ui_series_push(s, 2.5f);
+    ui_series_push(s, NAN);                                /* the case that printed "nan" */
+    CHECK(isnan(ui_series_latest(s)));
+    CHECK(ui_series_latest_finite(s, &v) && v == 2.5f);    /* the one before the NaN */
+    ui_series_push(s, -INFINITY);
+    CHECK(ui_series_latest_finite(s, &v) && v == 2.5f);
+    ui_series_push(s, -4.0f);
+    CHECK(ui_series_latest_finite(s, &v) && v == -4.0f);   /* a finite newest is the newest */
+
+    /* Round the ring with NaN only after one finite sample: still found,
+     * across the wrap. */
+    ui_series_clear(s);
+    ui_series_push(s, 9.0f);
+    for (int i = 0; i < UI_SERIES_MAX - 1; i++) ui_series_push(s, NAN);
+    CHECK(s->count == UI_SERIES_MAX && ui_series_latest_finite(s, &v) && v == 9.0f);
+    ui_series_push(s, NAN);                                /* the 9 falls off the end */
+    v = 7.0f;
+    CHECK(!ui_series_latest_finite(s, &v) && v == 7.0f);
+}
+
+/* How a value is written: never "nan" or "inf" on screen. */
+static void test_format(void)
+{
+    char text[16];
+    ui_graph_format(text, sizeof text, 12.345f);
+    CHECK(SDL_strcmp(text, "12.3") == 0);
+    ui_graph_format(text, sizeof text, 0.004567f);
+    CHECK(SDL_strcmp(text, "0.00457") == 0);
+    ui_graph_format(text, sizeof text, NAN);
+    CHECK(SDL_strcmp(text, "-") == 0);
+    ui_graph_format(text, sizeof text, INFINITY);
+    CHECK(SDL_strcmp(text, "-") == 0);
+    ui_graph_format(text, sizeof text, -INFINITY);
+    CHECK(SDL_strcmp(text, "-") == 0);
+}
+
 static void test_nice_step(void)
 {
     CHECK(grt_near(ui_graph_nice_step(10.0f, 5), 2.0f));
@@ -159,7 +209,8 @@ static void test_pieces(void)
 {
     grt_fill();
     Ui ui;
-    const UiStyle clean = ui_style_clean();
+    UiStyle clean = ui_style_clean();
+    clean.shadow = 0.0f;   /* the soft shadow reaches past the panel on purpose: this is about what is in it */
     ui_init(&ui, &clean);
 
     /* The tick's pass lays out the same rows, and draws nothing. */
@@ -206,6 +257,8 @@ static void test_pieces(void)
 int main(void)
 {
     test_series();
+    test_latest_finite();
+    test_format();
     test_nice_step();
     test_nice_range();
     test_pieces();

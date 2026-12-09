@@ -227,7 +227,8 @@ static void test_paragraph(void)
 {
     static const char LONG[] = "The quick brown fox jumps over the lazy dog, then turns round and does it again and again, "
                                "until the words run to several lines of the panel.";
-    const UiStyle styles[2] = { ui_style_neon(), ui_style_clean() };
+    UiStyle styles[2] = { ui_style_neon(), ui_style_clean() };
+    styles[1].shadow = 0.0f;   /* the soft shadow reaches past the panel on purpose: this is about the words */
     for (int k = 0; k < 2; k++) {
         float height[2][2];   /* [short or long][tick or frame] */
         for (int text = 0; text < 2; text++) {

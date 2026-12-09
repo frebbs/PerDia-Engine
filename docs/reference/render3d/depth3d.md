@@ -206,7 +206,7 @@ What the shader needs to know about this frame's scene.
 ```c
 typedef struct Depth3Scene {
     Vec3  eye;
-    /* The camera's ORIENTATION: where its right, up and forward (the way it looks) point in the world, each of length 1 and at right angles (render3d/orient3d.h). Any orientation, rolled too. A camera that only turns and nods: basis3_from_yaw_pitch_roll(yaw, pitch, 0.0f) (yaw 0 looks north, +z; pitch > 0 looks down, as View3). A craft that keeps a Quat: quat_to_basis(q). A basis that is not orthonormal skews the picture (basis3_orthonormalise tidies one). */
+    /* The camera's ORIENTATION: where its right, up and forward (the way it looks) point in the world, each of length 1 and at right angles (render3d/orient3d.h). Any orientation, rolled too. A camera that only turns and nods: basis3_from_yaw_pitch_roll(yaw, pitch, 0.0f) (yaw 0 looks north, +z; pitch > 0 looks down, as View3). A craft that keeps a Quat: quat_to_basis(q). A basis that is not orthonormal skews the picture (basis3_orthonormalise tidies one). A MIRRORED basis (basis3_mirrored: right = forward x up) draws a right-handed world as it is seen (x right, y up, z towards the viewer): the pass culls nothing by winding, and its camera-facing quads keep their pictures' right way round. */
     Basis3 view;
     float fov_x;            /* the horizontal field of view, radians */
     float near;             /* nothing nearer than this is drawn (the game's units); > 0 */
@@ -228,6 +228,7 @@ typedef struct Depth3Scene {
     /* REFLECTIONS (render3d/depth3d_reflect.c): the sky drawn into a CUBE MAP round the eye, which shiny faces (depth3_material_shine) mirror. Made again only when the sky changes (its colours, sun, planet, black hole, wormhole; not the eye's moving or a black hole's disc turning). Needs the engine's sky box (sky_box > 0): it is what is drawn into the cube. */
     int   sky_cube;            /* texels a side of each of its six faces, kept between 16 and 1024 (0: no reflections; shiny faces still take their highlights) */
     float reflect_strength;    /* how bright the reflections are (1: as the sky; 0: none) */
+    float reflect_studio;      /* THE STUDIO: shiny faces also mirror a photographer's studio (a dark floor, grey walls, a soft lamp overhead, a strip of light on one wall: a formula of the direction, engine_lit3d.glsl's studio_light), times this. For a world whose sky is black (space), where a mirror would show nothing; needs no cube map. 0: none */
     /* SUN SHADOWS: a square shadow map fitted round the eye (depth3_shadow_matrix). */
     int   shadow_map_size;     /* texels a side, kept between 64 and 8192 (0: no shadows; the map is then tiny and unused) */
     float shadow_range;        /* metres from the NEAR map's middle to its edge (sharp shadows) */
@@ -247,6 +248,11 @@ typedef struct Depth3Scene {
     float detail_tile[DEPTH3_MAX_DETAILS];   /* metres one repeat of detail 1, 2... covers (0 counts as 2) */
     /* SPECULAR ANTI-ALIASING: a shiny face's highlight (depth3_material_shine, a textured surface's or a model's) is widened and dimmed where its normal changes within one pixel (fine relief seen from afar or at a grazing angle), which otherwise glitters from frame to frame (engine_lit3d.glsl, antialiased_gloss). 1: as measured (depth3_scene_default); 0: off, every highlight as sharp as its gloss says; above 1 widens more. */
     float specular_aa;
+    /* AMBIENT OCCLUSION (render3d/depth3d_ao_internal.h): corners, creases and the ground under a thing get less of the ambient light, worked out from the picture's depth and laid on the opaque picture before anything blended. 'ambient_occlusion' is its strength: 0 none (depth3_scene_default), 1 as measured, up to 2; 'ambient_occlusion_radius' how far, in metres, a thing shades what is near it (0: half a metre): about a third of the size of the things in view. The LOW quality preset turns it off (depth3_scene_quality). */
+    float ambient_occlusion;
+    float ambient_occlusion_radius;
+    /* THE HIGHLIGHT'S CEILING: the brightest a highlight of the sun or a lamp may be, in units of that light's own brightness. A polished face's highlight is 65 times its light by the rule (a point of light seen in a mirror); a light with a size is mirrored as a disc no brighter than itself. 6 (depth3_scene_default); 0: no ceiling (engine_lit3d.glsl, highlight). */
+    float highlight_max;
     Depth3Light lights[DEPTH3_MAX_LIGHTS];
     int   light_count;
     /* LIGHTS FADE with their distance from the eye: gone at this many metres, fading over the last fifth (0: they never fade; a Depth3Lamp may have its own). It also sets how deep the light clusters reach (depth3d_lights.h). */
@@ -356,12 +362,12 @@ typedef struct Depth3 {
     SDL_GPUGraphicsPipeline   *mesh_shadow_pipeline;
     bool                       mesh_shadow_failed;   /* it could not be made (logged once): meshes cast no shadows */
     Uint32                     mesh_ids;             /* meshes made on this pass so far: the next one's Depth3Mesh.id is one more */
-    SDL_GPUBuffer             *instance_buffer;
-    SDL_GPUTransferBuffer     *instance_transfer;
+    SDL_GPUBuffer *instance_buffer; SDL_GPUTransferBuffer *instance_transfer;   /* this frame's instances, and their upload */
     struct Depth3InstanceItem *instances;
     Uint32                     instance_count;      /* instances this frame */
     Uint32                     instances_dropped;   /* instances (and terrain draws) refused this frame: should stay 0 */
-    Uint32                     instances_anchored;  /* copies of ANCHORED meshes added this frame, collecting passes too (depth3_mesh_set_anchored: how a test sees the flag at work) */
+    Uint32                     instances_anchored;  /* copies of ANCHORED meshes added this frame (collecting passes too) */
+    Depth3GpuRun gpu_runs[DEPTH3_MAX_GPU_RUNS]; Uint32 gpu_run_count;   /* this frame's (render3d/depth3d_gpu_run.h) */
     /* OWNED objects for the GPU GROUND (render3d/depth3d_terrain.h), made by the first depth3_terrain_init on this pass: its pipelines and the list of this frame's terrain draws (DEPTH3_MAX_TERRAINS, allocated once). */
     SDL_GPUGraphicsPipeline   *terrain_pipeline;
     SDL_GPUGraphicsPipeline   *terrain_shadow_pipeline;
@@ -401,6 +407,13 @@ typedef struct Depth3 {
     struct Depth3VolumePass   *volume;
     Uint32                     volume_count;
     Uint32                     volume_dropped;
+    /* OWNED objects for POINT SETS (render3d/depth3d_points.h), made by the first set (NULL until then): the frame's list and the pipeline, in a struct private to depth3d_points.c and depth3d_points_gpu.c. Then this frame's count and how many were refused (should stay 0). */
+    struct Depth3PointsPass   *points;
+    Uint32                     points_count;
+    Uint32                     points_dropped;
+    /* OWNED: HEIGHT FIELDS (render3d/depth3d_field.h): list and pipeline (NULL until a field); count, refused (stays 0). */
+    struct Depth3FieldPass    *field;
+    Uint32                     field_count, field_dropped;
     /* This frame's vertices: the mapped transfer buffer, or the caller's array (collecting). */
     Depth3Vertex *vertices;
     Uint32        count, capacity;

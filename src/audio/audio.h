@@ -39,18 +39,17 @@
 
 #include <stdbool.h>
 #include <SDL3/SDL.h>
+#include "audio/audio_out.h"   /* AUDIO_SAMPLE_RATE, AUDIO_CHANNELS, AUDIO_MIX_FRAMES: shared with a host's mixer */
 #include "audio/sfx.h"
 #include "audio/music.h"
 
-/* The mixer's fixed sizes and format: every buffer in Audio is sized from
- * these at compile time, so mixing never allocates. */
+/* The mixer's fixed sizes (the format and the chunk are audio/audio_out.h's):
+ * every buffer in Audio is sized from these at compile time, so mixing
+ * never allocates. */
 enum {
-    AUDIO_SAMPLE_RATE = 48000,
-    AUDIO_CHANNELS    = 2,      /* stereo: samples are stored L, R, L, R... */
     AUDIO_MAX_VOICES  = 24,     /* sounds that can play at once */
     AUDIO_SAME_START  = 3,      /* M14: copies of one sound that may start together...   */
     AUDIO_SAME_WINDOW = 2400,   /* ...within this many samples of each other (50 ms)      */
-    AUDIO_MIX_FRAMES  = 1024,   /* frames mixed per chunk (1 frame = L + R) */
     AUDIO_MAX_MUSIC   = 12,     /* music slots: one per track (audio/music_stream.h has the list); only a few are loaded at once */
     AUDIO_MAX_SFX_SETS = 4,     /* sound sets: 0 = retro synth, 1.. = generated samples */
     AUDIO_SFX_SET_RETRO = 0,

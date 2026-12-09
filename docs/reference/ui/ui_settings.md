@@ -6,19 +6,21 @@
 
 - [About](#about) · [Example](#example)
 - Types: [`UiSettingsWords`](#uisettingswords), [`UiSettingsPages`](#uisettingspages)
-- Constants: [`UI_SETTINGS_MAX_DISPLAYS`](#ui_settings_max_displays)
-- Functions: [`ui_settings_display`](#ui_settings_display), [`ui_settings_graphics`](#ui_settings_graphics), [`ui_settings_access`](#ui_settings_access), [`ui_settings_display_page`](#ui_settings_display_page-ui_settings_graphics_page-ui_settings_access_page), [`ui_settings_graphics_page`](#ui_settings_display_page-ui_settings_graphics_page-ui_settings_access_page), [`ui_settings_access_page`](#ui_settings_display_page-ui_settings_graphics_page-ui_settings_access_page)
+- Constants: [`UI_SETTINGS_MAX_DISPLAYS`](#ui_settings_max_displays-ui_settings_volume_step), [`UI_SETTINGS_VOLUME_STEP`](#ui_settings_max_displays-ui_settings_volume_step)
+- Functions: [`ui_settings_display`](#ui_settings_display), [`ui_settings_graphics`](#ui_settings_graphics), [`ui_settings_sound`](#ui_settings_sound), [`ui_settings_access`](#ui_settings_access), [`ui_settings_display_page`](#ui_settings_display_page-ui_settings_graphics_page-ui_settings_sound_page-ui_settings_access_page), [`ui_settings_graphics_page`](#ui_settings_display_page-ui_settings_graphics_page-ui_settings_sound_page-ui_settings_access_page), [`ui_settings_sound_page`](#ui_settings_display_page-ui_settings_graphics_page-ui_settings_sound_page-ui_settings_access_page), [`ui_settings_access_page`](#ui_settings_display_page-ui_settings_graphics_page-ui_settings_sound_page-ui_settings_access_page)
 - Variables: [`ui_settings_words_english`](#ui_settings_words_english)
 
 ## About
 
-Three pages of ordinary pieces (ui/ui.h) on a HostSettings (core/host_settings.h), for a host's options screen (ui/ui_screen.h):
+Four pages of ordinary pieces (ui/ui.h) on a HostSettings (core/host_settings.h), for a host's options screen (ui/ui_screen.h):
 
 ```text
 DISPLAY    FULLSCREEN (a toggle), VSYNC (ON / OFF / MAILBOX), MONITOR
            (AUTO, 1, 2 ... with the chosen monitor's name under it) and
            RENDER AT MOST 1080P (a toggle);
 GRAPHICS   QUALITY (LOW / MEDIUM / HIGH / ULTRA) and BLOOM;
+SOUND      NARRATION (a toggle) and three sliders, 0 to 100 in fives:
+           MASTER VOLUME, NARRATION VOLUME and SOUNDS VOLUME;
 ACCESS     LARGE TEXT and REDUCE FLASHING.
 ```
 
@@ -26,7 +28,7 @@ Each is a function that returns true on the tick something changed: the host the
 
 THE WORDS ARE THE CALLER'S, as on every screen of the engine: a page prints only the words of the UiSettingsWords it is handed. NULL hands it ui_settings_words_english, the engine's plain English set, offered as ui_help's layout is: an optional, ready-made part a host may replace whole (a copy of the English set with its own words). The words are in the vector font's characters (printable ASCII, capitals).
 
-IN A SCREEN. A UiScreenPage's function takes (Ui \*, void \*ctx); the three adapters ui_settings_\*_page take a UiSettingsPages as their ctx and add to its 'changed'. A screen whose pages are all these three hands ui_screen a UiSettingsPages; a host with pages of its own as well calls the bool functions from its own page functions instead.
+IN A SCREEN. A UiScreenPage's function takes (Ui \*, void \*ctx); the four adapters ui_settings_\*_page take a UiSettingsPages as their ctx and add to its 'changed'. A screen whose pages are all of these hands ui_screen a UiSettingsPages; a host with pages of its own as well calls the bool functions from its own page functions instead.
 
 The monitors are SDL's (SDL_GetDisplays, at most UI_SETTINGS_MAX_DISPLAYS): with no video (a test) the list is AUTO alone. A saved monitor that is not there now is shown as AUTO and left as it is until another is chosen.
 
@@ -48,17 +50,17 @@ if (pages.changed) s->changes++;   // a host: host_settings_apply, then host_set
 
 ## Declarations
 
-### `UI_SETTINGS_MAX_DISPLAYS`
+### `UI_SETTINGS_MAX_DISPLAYS`, `UI_SETTINGS_VOLUME_STEP`
 
-The most monitors the MONITOR choice lists (more are not offered).
+The most monitors the MONITOR choice lists (more are not offered), and how far one push moves a volume's slider.
 
 ```c
-enum { UI_SETTINGS_MAX_DISPLAYS = 8 };
+enum { UI_SETTINGS_MAX_DISPLAYS = 8, UI_SETTINGS_VOLUME_STEP = 5 };
 ```
 
 ### `UiSettingsWords`
 
-Every word the three pages print. Each a BORROWED string (literals, usually); a note left NULL is not shown.
+Every word the four pages print. Each a BORROWED string (literals, usually); a note left NULL is not shown.
 
 ```c
 typedef struct UiSettingsWords {
@@ -73,6 +75,11 @@ typedef struct UiSettingsWords {
     const char *quality_items[HOST_QUALITY_COUNT];   /* in HostQuality's order: "LOW" .. "ULTRA" */
     const char *bloom;                               /* "BLOOM" */
     const char *graphics_note;                       /* under the graphics page */
+    const char *narration;                           /* "NARRATION" */
+    const char *volume_master;                       /* "MASTER VOLUME" */
+    const char *volume_voice;                        /* "NARRATION VOLUME" */
+    const char *volume_sounds;                       /* "SOUNDS VOLUME" */
+    const char *sound_note;                          /* under the sound page */
     const char *large_text;                          /* "LARGE TEXT" */
     const char *reduce_flashing;                     /* "REDUCE FLASHING" */
     const char *access_note;                         /* under the access page */
@@ -103,6 +110,14 @@ The GRAPHICS page's pieces on '\*s'. True on the tick one changed.
 bool ui_settings_graphics(Ui *ui, HostSettings *s, const UiSettingsWords *words);
 ```
 
+### `ui_settings_sound`
+
+The SOUND page's pieces on '\*s': the narration's toggle and the three volumes as sliders from 0 to 100, in steps of UI_SETTINGS_VOLUME_STEP. True on the tick one changed.
+
+```c
+bool ui_settings_sound(Ui *ui, HostSettings *s, const UiSettingsWords *words);
+```
+
 ### `ui_settings_access`
 
 The ACCESS page's pieces on '\*s'. True on the tick one changed.
@@ -123,12 +138,13 @@ typedef struct UiSettingsPages {
 } UiSettingsPages;
 ```
 
-### `ui_settings_display_page`, `ui_settings_graphics_page`, `ui_settings_access_page`
+### `ui_settings_display_page`, `ui_settings_graphics_page`, `ui_settings_sound_page`, `ui_settings_access_page`
 
-The three pages as UiScreenPage functions (ui/ui_screen.h): 'ctx' is a UiSettingsPages.
+The four pages as UiScreenPage functions (ui/ui_screen.h): 'ctx' is a UiSettingsPages.
 
 ```c
 void ui_settings_display_page(Ui *ui, void *ctx);
 void ui_settings_graphics_page(Ui *ui, void *ctx);
+void ui_settings_sound_page(Ui *ui, void *ctx);
 void ui_settings_access_page(Ui *ui, void *ctx);
 ```

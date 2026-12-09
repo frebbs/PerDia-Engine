@@ -6,8 +6,8 @@
 
 - [About](#about) · [Example](#example)
 - Types: [`GpuComputeDesc`](#gpucomputedesc), [`GpuCompute`](#gpucompute), [`GpuComputeBinds`](#gpucomputebinds), [`GpuComputeTexture`](#gpucomputetexture)
-- Constants: [`GPU_COMPUTE_MAX_SAMPLERS`](#gpu_compute_max_samplers-gpu_compute_max_storage-gpu_compute_max_uniforms-), [`GPU_COMPUTE_MAX_STORAGE`](#gpu_compute_max_samplers-gpu_compute_max_storage-gpu_compute_max_uniforms-), [`GPU_COMPUTE_MAX_UNIFORMS`](#gpu_compute_max_samplers-gpu_compute_max_storage-gpu_compute_max_uniforms-), [`GPU_COMPUTE_MAX_THREADS`](#gpu_compute_max_samplers-gpu_compute_max_storage-gpu_compute_max_uniforms-), [`GPU_COMPUTE_MAX_SIZE_2D`](#gpu_compute_max_samplers-gpu_compute_max_storage-gpu_compute_max_uniforms-), [`GPU_COMPUTE_MAX_SIZE_3D`](#gpu_compute_max_samplers-gpu_compute_max_storage-gpu_compute_max_uniforms-)
-- Functions: [`gpu_compute_desc_ok`](#gpu_compute_desc_ok), [`gpu_compute_binds_ok`](#gpu_compute_binds_ok), [`gpu_compute_groups`](#gpu_compute_groups), [`gpu_compute_load`](#gpu_compute_load), [`gpu_compute_release`](#gpu_compute_release), [`gpu_compute_dispatch`](#gpu_compute_dispatch), [`gpu_compute_texture_size_ok`](#gpu_compute_texture_size_ok), [`gpu_compute_texture_2d`](#gpu_compute_texture_2d), [`gpu_compute_texture_3d`](#gpu_compute_texture_3d), [`gpu_compute_texture_release`](#gpu_compute_texture_release), [`gpu_compute_texture_sprite`](#gpu_compute_texture_sprite), [`gpu_compute_buffer`](#gpu_compute_buffer)
+- Constants: [`GPU_COMPUTE_MAX_SAMPLERS`](#gpu_compute_max_samplers-gpu_compute_max_storage-gpu_compute_max_uniforms-), [`GPU_COMPUTE_MAX_STORAGE`](#gpu_compute_max_samplers-gpu_compute_max_storage-gpu_compute_max_uniforms-), [`GPU_COMPUTE_MAX_UNIFORMS`](#gpu_compute_max_samplers-gpu_compute_max_storage-gpu_compute_max_uniforms-), [`GPU_COMPUTE_MAX_THREADS`](#gpu_compute_max_samplers-gpu_compute_max_storage-gpu_compute_max_uniforms-), [`GPU_COMPUTE_MAX_SIZE_2D`](#gpu_compute_max_samplers-gpu_compute_max_storage-gpu_compute_max_uniforms-), [`GPU_COMPUTE_MAX_SIZE_3D`](#gpu_compute_max_samplers-gpu_compute_max_storage-gpu_compute_max_uniforms-), [`GPU_COMPUTE_ROW_GROUPS`](#gpu_compute_row_groups)
+- Functions: [`gpu_compute_desc_ok`](#gpu_compute_desc_ok), [`gpu_compute_binds_ok`](#gpu_compute_binds_ok), [`gpu_compute_groups`](#gpu_compute_groups), [`gpu_compute_split_groups`](#gpu_compute_split_groups), [`gpu_compute_load`](#gpu_compute_load), [`gpu_compute_release`](#gpu_compute_release), [`gpu_compute_dispatch`](#gpu_compute_dispatch), [`gpu_compute_texture_size_ok`](#gpu_compute_texture_size_ok), [`gpu_compute_texture_2d`](#gpu_compute_texture_2d), [`gpu_compute_texture_3d`](#gpu_compute_texture_3d), [`gpu_compute_texture_release`](#gpu_compute_texture_release), [`gpu_compute_texture_sprite`](#gpu_compute_texture_sprite), [`gpu_compute_buffer`](#gpu_compute_buffer), [`gpu_compute_submit_wait`](#gpu_compute_submit_wait), [`gpu_compute_buffer_read`](#gpu_compute_buffer_read)
 
 ## About
 
@@ -175,6 +175,22 @@ How many groups of 'threads' cover 'size' items (rounded up; 0 for 0).
 Uint32 gpu_compute_groups(Uint32 size, Uint32 threads);
 ```
 
+### `GPU_COMPUTE_ROW_GROUPS`
+
+The most groups a dispatch puts along x when it splits a long run of groups into rows (a power of two below 65535, the least every GPU takes along one direction: maxComputeWorkGroupCount).
+
+```c
+enum { GPU_COMPUTE_ROW_GROUPS = 32768 };
+```
+
+### `gpu_compute_split_groups`
+
+Lays 'groups' groups out as rows of at most GPU_COMPUTE_ROW_GROUPS: '\*x' along x, '\*y' rows (rounded up; both 0 for 0). The shader numbers its group gl_WorkGroupID.x + gl_WorkGroupID.y \* x (told x in a uniform) and skips the numbers past 'groups' in the last row. Pure.
+
+```c
+void gpu_compute_split_groups(Uint32 groups, Uint32 *x, Uint32 *y);
+```
+
 ### `gpu_compute_load`
 
 Zeroes '\*out', then reads the compiled compute shader 'filename' ("x.comp.spv") from "&lt;exe dir>/shaders/" and makes its pipeline with the counts in 'desc' (copied), tagged 'tag' in the GPU ledger (a string literal). False (logged) if 'gpu' is NULL, 'desc' is not gpu_compute_desc_ok, the file is missing or the GPU refused it; '\*out' is then left zeroed.
@@ -245,4 +261,20 @@ Makes a storage buffer of 'bytes' that compute shaders read and write (and graph
 
 ```c
 SDL_GPUBuffer *gpu_compute_buffer(SDL_GPUDevice *gpu, Uint32 bytes, const char *tag);
+```
+
+### `gpu_compute_submit_wait`
+
+Submits 'cmd' (a command buffer of the caller's own, from SDL_AcquireGPUCommandBuffer: never the frame's) and waits until the GPU has run it. False if 'gpu' or 'cmd' is NULL, or (logged) if the submit or the wait failed; 'cmd' is used up either way (submitted, or cancelled when 'gpu' is NULL).
+
+```c
+bool gpu_compute_submit_wait(SDL_GPUDevice *gpu, SDL_GPUCommandBuffer *cmd);
+```
+
+### `gpu_compute_buffer_read`
+
+Copies 'bytes' from 'buffer' at 'offset' into 'out' (the caller's memory), through a transfer buffer made and released for the call, waiting for the GPU (it sees everything submitted before it). False (logged) if 'gpu', 'buffer' or 'out' is NULL, 'bytes' is 0 or the GPU refused.
+
+```c
+bool gpu_compute_buffer_read(SDL_GPUDevice *gpu, SDL_GPUBuffer *buffer, Uint32 offset, void *out, Uint32 bytes);
 ```

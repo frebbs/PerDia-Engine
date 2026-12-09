@@ -65,7 +65,7 @@ enum {
     PERF_GRAPH_FRAMES = 240,    /* frames drawn in the graph */
     PERF_LINE_LEN     = 96,     /* one line of text, with its '\0' (room to spare: see PERF_PANEL_CHARS) */
     PERF_PANEL_CHARS  = 46,     /* the characters of a line that fit the panel's width */
-    PERF_GPU_LINES    = 2,      /* the GPU ledger's lines (perf_overlay_gpu_lines) */
+    PERF_GPU_LINES    = 3,      /* the GPU ledger's lines (perf_overlay_gpu_lines) */
     PERF_GAME_LINES   = 3,      /* lines a game may add */
     PERF_LINES        = 6 + PERF_GPU_LINES + PERF_GAME_LINES,   /* the engine's six at most, the ledger's, the game's */
 };
@@ -146,7 +146,7 @@ PerfSummary perf_overlay_summarise(const PerfSample *ring, int capacity, int hea
 
 ### `perf_overlay_gpu_lines`
 
-The panel's GPU lines from the ledger's numbers 't' (gpu_ledger_totals): the memory alive and its peak ("GPU MEM 412.3 MB  PEAK 530.1 MB"), then the objects alive and those created in the last frame ("GPU OBJECTS 63 CREATED LAST FRAME 0"). Writes at most 'max' lines (PERF_GPU_LINES has room for both) into 'lines', the caller's array, and returns how many. Each is at most PERF_PANEL_CHARS characters whatever the numbers: memory is given in GB from 1024 MB up, and a count past 99999 is shown as 99999. Pure (the tests call it).
+The panel's GPU lines from the ledger's numbers 't' (gpu_ledger_totals): the memory alive and its peak ("GPU MEM 412.3 MB  PEAK 530.1 MB"), then the objects alive and those created in the last frame ("GPU OBJECTS 63 CREATED LAST FRAME 0"), and when the budget (render/gpu_budget.h) refused anything, a third: how many makes and their bytes ("GPU REFUSED 2  ASKED 1.5 GB"). Writes at most 'max' lines (PERF_GPU_LINES has room for all) into 'lines', the caller's array, and returns how many. Each is at most PERF_PANEL_CHARS characters whatever the numbers: memory is given in GB from 1024 MB up, and a count past 99999 is shown as 99999. Pure (the tests call it).
 
 ```c
 int perf_overlay_gpu_lines(const GpuLedgerTotals *t, char lines[][PERF_LINE_LEN], int max);

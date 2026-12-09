@@ -522,7 +522,7 @@ TF(demo_label_size, 8.0f, 100.0f,
    "text size of the DEMO label, units")
 TF(demo_game_over, 0.0f, 12.0f,
    "seconds of GAME OVER shown before the demo leaves")
-TF(demo_seconds, 0.0f, 600.0f,
+TF(demo_seconds, 0.0f, 3600.0f,
    "longest a demo runs before going back to the title")
 TF(title_idle_seconds, 0.0f, 600.0f,
    "seconds idle on the title before the demo starts")

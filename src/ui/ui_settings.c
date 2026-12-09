@@ -23,6 +23,11 @@ const UiSettingsWords ui_settings_words_english = {
     .quality_items = { "LOW", "MEDIUM", "HIGH", "ULTRA" },
     .bloom = "BLOOM",
     .graphics_note = "QUALITY SETS THE SHADOWS, REFLECTIONS AND GROUND DETAIL OF THE 3D PICTURE.",
+    .narration = "NARRATION",
+    .volume_master = "MASTER VOLUME",
+    .volume_voice = "NARRATION VOLUME",
+    .volume_sounds = "SOUNDS VOLUME",
+    .sound_note = "WHILE THE NARRATION SPEAKS, THE OTHER SOUNDS ARE LOWERED.",
     .large_text = "LARGE TEXT",
     .reduce_flashing = "REDUCE FLASHING",
     .access_note = "LARGE TEXT DRAWS THE INTERFACE BIGGER. REDUCE FLASHING STOPS BLINKS AND SOFTENS FLASHES.",
@@ -107,6 +112,27 @@ bool ui_settings_graphics(Ui *ui, HostSettings *s, const UiSettingsWords *words)
     return changed;
 }
 
+/* One volume as a slider: the piece wants a float it can point at, the
+ * setting is a whole number 0 .. 100. True on the tick it changed. */
+static bool volume_slider(Ui *ui, const char *label, int *volume)
+{
+    float v = (float)SDL_clamp(*volume, 0, 100);
+    if (!ui_slider(ui, label, &v, 0.0f, 100.0f, (float)UI_SETTINGS_VOLUME_STEP)) return false;
+    *volume = (int)(v + 0.5f);   /* the nearest whole number: v is never negative */
+    return true;
+}
+
+bool ui_settings_sound(Ui *ui, HostSettings *s, const UiSettingsWords *words)
+{
+    const UiSettingsWords *w = words_or_english(words);
+    bool changed = ui_toggle(ui, w->narration, &s->narration);
+    changed = volume_slider(ui, w->volume_master, &s->volume_master) || changed;   /* the piece first, as above */
+    changed = volume_slider(ui, w->volume_voice, &s->volume_voice) || changed;
+    changed = volume_slider(ui, w->volume_sounds, &s->volume_sounds) || changed;
+    if (w->sound_note != NULL) ui_note(ui, w->sound_note, UI_ROLE_DIM);
+    return changed;
+}
+
 bool ui_settings_access(Ui *ui, HostSettings *s, const UiSettingsWords *words)
 {
     const UiSettingsWords *w = words_or_english(words);
@@ -126,6 +152,12 @@ void ui_settings_graphics_page(Ui *ui, void *ctx)
 {
     UiSettingsPages *p = ctx;
     if (ui_settings_graphics(ui, p->settings, p->words)) p->changed = true;
+}
+
+void ui_settings_sound_page(Ui *ui, void *ctx)
+{
+    UiSettingsPages *p = ctx;
+    if (ui_settings_sound(ui, p->settings, p->words)) p->changed = true;
 }
 
 void ui_settings_access_page(Ui *ui, void *ctx)

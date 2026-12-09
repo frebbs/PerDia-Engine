@@ -174,15 +174,19 @@ static bool create_buffers(Renderer *r, SDL_GPUDevice *gpu)
     return true;
 }
 
-bool renderer_init(Renderer *r, SDL_GPUDevice *gpu, SDL_Window *window)
+/* renderer_init and renderer_init_offscreen: 'offscreen' true draws into a
+ * texture of RENDERER_OFFSCREEN_FORMAT, false into the window's swapchain. */
+static bool renderer_init_to(Renderer *r, SDL_GPUDevice *gpu, SDL_Window *window, bool offscreen)
 {
     memset(r, 0, sizeof *r);
     r->gpu    = gpu;
     r->window = window;
+    r->offscreen = offscreen;
 
     /* 0. Post-processing first: it decides the anti-aliasing sample count,
-     *    which the shape pipeline below must match. */
-    r->output_format = SDL_GetGPUSwapchainTextureFormat(gpu, window);
+     *    which the shape pipeline below must match. The picture's format is
+     *    the window's, or the offscreen one (no window was claimed). */
+    r->output_format = offscreen ? RENDERER_OFFSCREEN_FORMAT : SDL_GetGPUSwapchainTextureFormat(gpu, window);
     if (!postfx_init(&r->postfx, gpu, r->output_format)) {
         return false;
     }
@@ -195,6 +199,16 @@ bool renderer_init(Renderer *r, SDL_GPUDevice *gpu, SDL_Window *window)
     /* The real font's atlases are NOT made here: a game that never draws
      * real text never pays for them (render/sdffont.h: sdffont_renderer_use). */
     return true;
+}
+
+bool renderer_init(Renderer *r, SDL_GPUDevice *gpu, SDL_Window *window)
+{
+    return renderer_init_to(r, gpu, window, false);
+}
+
+bool renderer_init_offscreen(Renderer *r, SDL_GPUDevice *gpu, SDL_Window *window)
+{
+    return renderer_init_to(r, gpu, window, true);
 }
 
 void renderer_shutdown(Renderer *r)
@@ -219,6 +233,8 @@ void renderer_shutdown(Renderer *r)
     r->capture_fence   = NULL;
     r->capture_buffer  = NULL;
     r->capture_texture = NULL;
+    if (r->offscreen_texture) gpu_release_texture(r->gpu, r->offscreen_texture);
+    r->offscreen_texture = NULL;
     texture_release(&r->white, r->gpu);
     sdffont_renderer_shutdown(r);
     if (r->sampler)         gpu_release_sampler(r->gpu, r->sampler);
@@ -247,6 +263,7 @@ static void reset_batch(Renderer *r)
     r->offset       = vec2(0.0f, 0.0f);
     r->shape_texture = NULL;   /* the atlas mode lasts one frame at most */
     r->layer = RENDER_LAYER_SCENE; r->kind = RENDER_KIND_PLAIN;   /* render/layer.h */
+    r->clip = 0; r->clip_count = 1;   /* no clip in force; number 0 is "none" and is never written */
     renderer_reset_scale(r);
 }
 
@@ -306,7 +323,8 @@ static void draw_scene(Renderer *r)
     SDL_GPUColorTargetInfo target;
     postfx_scene_target(&r->postfx, &target);   /* fills 'target' in */
     SDL_GPURenderPass *pass = SDL_BeginGPURenderPass(r->cmd, &target, 1, NULL);
-    renderer_draw_runs(r, pass, 1u << RENDER_LAYER_SCENE, false);
+    const SDL_GPUViewport whole = { 0.0f, 0.0f, (float)r->postfx.width, (float)r->postfx.height, 0.0f, 1.0f };
+    renderer_draw_runs(r, pass, 1u << RENDER_LAYER_SCENE, false, &whole, r->postfx.width, r->postfx.height);
     SDL_EndGPURenderPass(pass);
 }
 
@@ -338,11 +356,15 @@ void renderer_end_frame(Renderer *r)
     upload_vertices(r);
     renderer_timing_poll(r);   /* a benchmark run: is the GPU still on an earlier frame? (renderer_timing.c) */
 
-    /* Wait for the window's next image. This is where vsync paces us. */
+    /* Wait for the window's next image. This is where vsync paces us. An
+     * offscreen renderer (a hidden run) waits for nothing: its picture is a
+     * texture of its own (render/renderer_capture.c). */
     SDL_GPUTexture *swapchain = NULL;
     Uint32 sw = 0, sh = 0;
     const Uint64 wait_start = SDL_GetTicksNS();   /* every frame: the benchmark and the performance overlay read it */
-    if (!SDL_WaitAndAcquireGPUSwapchainTexture(r->cmd, r->window, &swapchain, &sw, &sh)) {
+    if (r->offscreen) {
+        swapchain = renderer_offscreen_target(r, &sw, &sh);
+    } else if (!SDL_WaitAndAcquireGPUSwapchainTexture(r->cmd, r->window, &swapchain, &sw, &sh)) {
         SDL_Log("SDL_WaitAndAcquireGPUSwapchainTexture failed: %s", SDL_GetError());
     }
     r->timing.wait_ms = (double)(SDL_GetTicksNS() - wait_start) / 1e6;
@@ -377,10 +399,13 @@ void renderer_end_frame(Renderer *r)
             draw_scene(r);
             /* Passes 2+: bloom, tone mapping, and out to the window. */
             postfx_apply(&r->postfx, r->cmd, swapchain, &viewport);
-            /* Pass 3: the interface's layers, over the finished picture (render/layer.c). */
-            renderer_draw_overlay(r, swapchain, &viewport, RENDER_LAYERS_ALL & ~r->layers_hidden);
+            /* Pass 3: the interface's layers, over the finished picture
+             * (render/layer.c). A hidden run that captures drew straight
+             * into the capture: it takes the capture's layers only. */
+            const bool into_capture = swapchain == r->capture_texture;
+            renderer_draw_overlay(r, swapchain, &viewport, sw, sh, into_capture ? r->capture_layers : RENDER_LAYERS_ALL & ~r->layers_hidden);
             if (r->capture_texture != NULL) {
-                renderer_capture_record(r);   /* render/renderer_capture.c */
+                if (into_capture) renderer_capture_download(r); else renderer_capture_record(r);   /* render/renderer_capture.c */
                 return;   /* it submitted the command buffer */
             }
         }
@@ -458,7 +483,8 @@ static bool reserve(Renderer *r, SDL_GPUTexture *texture, Uint32 count)
     }
     /* Same texture, layer and kind as the run we're in (and not a flow run): just keep appending. */
     const DrawRun *last = r->run_count > 0 ? &r->runs[r->run_count - 1] : NULL;
-    if (last != NULL && last->texture == texture && !last->flow && last->layer == r->layer && last->kind == r->kind) {
+    if (last != NULL && last->texture == texture && !last->flow && last->layer == r->layer && last->kind == r->kind &&
+        last->clip == r->clip) {
         return true;
     }
     if (r->run_count == RENDERER_MAX_RUNS) {
@@ -470,7 +496,8 @@ static bool reserve(Renderer *r, SDL_GPUTexture *texture, Uint32 count)
         }
         return false;
     }
-    r->runs[r->run_count] = (DrawRun){ .texture = texture, .first = r->vertex_count, .layer = r->layer, .kind = r->kind };
+    r->runs[r->run_count] = (DrawRun){ .texture = texture, .first = r->vertex_count, .layer = r->layer, .kind = r->kind,
+                                       .clip = r->clip };
     r->run_count++;
     return true;
 }
@@ -485,7 +512,8 @@ static bool reserve_flow(Renderer *r, SDL_GPUTexture *texture, Uint32 count, con
         return false;
     }
     DrawRun *run = &r->runs[r->run_count++];
-    *run = (DrawRun){ .texture = texture, .first = r->vertex_count, .flow = (r->flow_pipeline != NULL), .layer = r->layer };
+    *run = (DrawRun){ .texture = texture, .first = r->vertex_count, .flow = (r->flow_pipeline != NULL), .layer = r->layer,
+                      .clip = r->clip };
     SDL_memcpy(run->params, params, sizeof run->params);
     return true;
 }
@@ -671,6 +699,16 @@ void renderer_textured_triangle(Renderer *r, const Texture *tex, Vec2 a, Vec2 b,
 void renderer_set_bloom(Renderer *r, bool on)
 {
     r->postfx.bloom_enabled = on;   /* read by postfx_apply at the frame's end */
+}
+
+void renderer_set_look(Renderer *r, const PostLook *look)
+{
+    postfx_set_look(&r->postfx, look);   /* read by postfx_apply at the frame's end */
+}
+
+PostLook renderer_look(const Renderer *r)
+{
+    return r->postfx.look;
 }
 
 void renderer_set_cap_1080(Renderer *r, bool on)

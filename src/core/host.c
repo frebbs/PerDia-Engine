@@ -78,8 +78,46 @@ SDL_DisplayID host_pick_display(int number)
     return chosen;
 }
 
-HostOpenResult host_open_window_and_gpu(const char *title, int width, int height, bool focusable, int display,
-                                        HostWindow *out)
+/* What the last host_hidden_prepare decided, and whether it set SDL's
+ * video driver (so a later visible run in the same process, a test, can
+ * take the hint back). File-level 'static': private to this file. */
+static bool g_hidden;
+static bool g_hidden_hint;
+
+bool host_hidden_asked(const char *value, bool by_default)
+{
+    if (value == NULL || value[0] == '\0') return by_default;
+    return SDL_strcmp(value, "0") != 0;
+}
+
+bool host_hidden_prepare(bool by_default)
+{
+    g_hidden = host_hidden_asked(SDL_getenv(HOST_HIDDEN_ENV), by_default);   /* borrowed: owned by the environment */
+    if (!g_hidden) {
+        if (g_hidden_hint) SDL_ResetHint(SDL_HINT_VIDEO_DRIVER);
+        g_hidden_hint = false;
+        return false;
+    }
+    if (SDL_WasInit(SDL_INIT_VIDEO) != 0) {
+        /* Too late to choose the driver: the window is still made hidden
+         * and never claimed, so it is never mapped on the desktop. */
+        SDL_Log("Hidden run: video already started (%s): the window is only hidden", SDL_GetCurrentVideoDriver());
+    } else {
+        /* "offscreen": SDL's driver with no display server at all. OVERRIDE
+         * beats an SDL_VIDEO_DRIVER in the environment. */
+        g_hidden_hint = SDL_SetHintWithPriority(SDL_HINT_VIDEO_DRIVER, "offscreen", SDL_HINT_OVERRIDE);
+    }
+    SDL_Log("Hidden run: no window is shown, every frame is drawn offscreen (%s=0 shows it)", HOST_HIDDEN_ENV);
+    return true;
+}
+
+bool host_hidden_active(void)
+{
+    return g_hidden;
+}
+
+HostOpenResult host_open_window_and_gpu(const char *title, int width, int height, bool focusable, bool hidden,
+                                        int display, HostWindow *out)
 {
     *out = (HostWindow){ 0 };
     /* HIGH_PIXEL_DENSITY asks for full-resolution pixels on HiDPI screens.
@@ -92,7 +130,8 @@ HostOpenResult host_open_window_and_gpu(const char *title, int width, int height
     SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_HEIGHT_NUMBER, height);
     SDL_SetBooleanProperty(props, SDL_PROP_WINDOW_CREATE_RESIZABLE_BOOLEAN, true);
     SDL_SetBooleanProperty(props, SDL_PROP_WINDOW_CREATE_HIGH_PIXEL_DENSITY_BOOLEAN, true);
-    SDL_SetBooleanProperty(props, SDL_PROP_WINDOW_CREATE_FOCUSABLE_BOOLEAN, focusable);
+    SDL_SetBooleanProperty(props, SDL_PROP_WINDOW_CREATE_FOCUSABLE_BOOLEAN, focusable && !hidden);
+    SDL_SetBooleanProperty(props, SDL_PROP_WINDOW_CREATE_HIDDEN_BOOLEAN, hidden);   /* a hidden run: never shown */
     if (out->display != 0) {
         SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_X_NUMBER, SDL_WINDOWPOS_CENTERED_DISPLAY(out->display));
         SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_Y_NUMBER, SDL_WINDOWPOS_CENTERED_DISPLAY(out->display));
@@ -122,7 +161,13 @@ HostOpenResult host_open_window_and_gpu(const char *title, int width, int height
     }
     SDL_Log("GPU driver: %s", SDL_GetGPUDeviceDriver(out->gpu));
 
-    /* Connect the window to the GPU device, so we can draw into the window. */
+    /* Connect the window to the GPU device, so we can draw into the window.
+     * Not in a hidden run: no swapchain, the frames go into a texture
+     * (renderer_init_offscreen), and the window is never shown. */
+    if (hidden) {
+        SDL_Log("Hidden run: video driver %s, no swapchain", SDL_GetCurrentVideoDriver());
+        return HOST_OPEN_OK;
+    }
     if (!SDL_ClaimWindowForGPUDevice(out->gpu, out->window)) {
         SDL_Log("SDL_ClaimWindowForGPUDevice failed: %s", SDL_GetError());
         return HOST_OPEN_NO_SWAPCHAIN;
@@ -148,6 +193,7 @@ bool host_init(Host *h, const HostDesc *desc)
     h->fixed_clock = h->desc.rec_fps > 0 && h->desc.frames > 0;
     if (h->desc.snap_at_frame <= 0) h->desc.snap_at_frame = h->desc.frames;
     h->tick_seconds = 1.0 / (double)h->desc.tick_rate;
+    h->hidden = host_hidden_prepare(h->desc.hidden);   /* before SDL_Init: it chooses the video driver */
     if (!SDL_Init(SDL_INIT_VIDEO)) {
         SDL_Log("SDL_Init failed: %s", SDL_GetError());
         return false;
@@ -157,12 +203,14 @@ bool host_init(Host *h, const HostDesc *desc)
     HostWindow opened;
     const bool unattended = h->desc.frames > 0;   /* plays by itself: never takes the keyboard */
     const HostOpenResult result = host_open_window_and_gpu(h->desc.title ? h->desc.title : "PerDia Engine", w, ht, !unattended,
-                                                           h->desc.display, &opened);
+                                                           h->hidden, h->desc.display, &opened);
     h->window = opened.window;   /* kept even on a failure: host_shutdown releases them */
     h->gpu = opened.gpu;
     h->display = opened.display;
     h->present = SDL_GPU_PRESENTMODE_VSYNC;   /* what SDL_ClaimWindowForGPUDevice sets */
-    if (result != HOST_OPEN_OK || !renderer_init(&h->renderer, h->gpu, h->window)) {
+    const bool drawing = result == HOST_OPEN_OK && (h->hidden ? renderer_init_offscreen(&h->renderer, h->gpu, h->window)
+                                                               : renderer_init(&h->renderer, h->gpu, h->window));
+    if (!drawing) {
         host_shutdown(h, NULL, NULL);
         return false;
     }
@@ -179,7 +227,10 @@ bool host_init(Host *h, const HostDesc *desc)
     if (h->fixed_clock) {
         SDL_Log("host: fixed clock, %d frames a second (%d ticks a second)", h->desc.rec_fps, h->desc.tick_rate);
     }
-    if (h->desc.fullscreen) host_set_fullscreen(h, true);
+    if (h->desc.fullscreen && !h->hidden) host_set_fullscreen(h, true);
+    /* Sound, when asked for and somebody is there to hear it. No device is
+     * not a failure: h->audio stays off and every call on it does nothing. */
+    if (h->desc.audio && !unattended && !h->hidden) (void)host_audio_init(&h->audio);
     h->running = true;
     return true;
 }
@@ -191,7 +242,7 @@ void host_quit(Host *h)
 
 void host_set_fullscreen(Host *h, bool on)
 {
-    if (h->window == NULL) return;
+    if (h->window == NULL || h->hidden) return;   /* a hidden run's window is never shown */
     if (on && h->display != 0) {   /* fullscreen on the chosen monitor: move there first */
         SDL_SetWindowPosition(h->window, SDL_WINDOWPOS_CENTERED_DISPLAY(h->display), SDL_WINDOWPOS_CENTERED_DISPLAY(h->display));
     }
@@ -217,7 +268,7 @@ SDL_GPUPresentMode host_present_mode(int vsync, bool mailbox_ok, bool immediate_
 
 void host_set_vsync(Host *h, int vsync)
 {
-    if (h->window == NULL || h->gpu == NULL) return;
+    if (h->window == NULL || h->gpu == NULL || h->hidden) return;   /* hidden: no swapchain to pace */
     const bool mailbox_ok = SDL_WindowSupportsGPUPresentMode(h->gpu, h->window, SDL_GPU_PRESENTMODE_MAILBOX);
     const bool immediate_ok = SDL_WindowSupportsGPUPresentMode(h->gpu, h->window, SDL_GPU_PRESENTMODE_IMMEDIATE);
     const SDL_GPUPresentMode mode = host_present_mode(vsync, mailbox_ok, immediate_ok);
@@ -232,7 +283,7 @@ void host_set_vsync(Host *h, int vsync)
 
 void host_set_display(Host *h, int number)
 {
-    if (h->window == NULL) return;
+    if (h->window == NULL || h->hidden) return;
     const SDL_DisplayID id = host_display_id(number);
     if (id == 0) {   /* the desktop's choice: the window stays where it is */
         if (number <= 0) h->display = 0;
@@ -323,10 +374,11 @@ static void tick_input(Host *h)
 }
 
 /* Nobody would see a frame now: the window is minimised, hidden or covered.
- * An unattended run draws every frame (it counts them). */
+ * An unattended run draws every frame (it counts them), and so does a
+ * hidden run (its window is hidden on purpose: its frames go offscreen). */
 static bool window_hidden(const Host *h)
 {
-    if (h->window == NULL || h->desc.frames > 0) return false;
+    if (h->window == NULL || h->desc.frames > 0 || h->hidden) return false;
     const SDL_WindowFlags flags = SDL_GetWindowFlags(h->window);
     return (flags & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_HIDDEN | SDL_WINDOW_OCCLUDED)) != 0;
 }
@@ -372,6 +424,7 @@ void host_run(Host *h, const HostCallbacks *cb, void *ctx)
     double accumulator = 0.0;
     while (h->running) {
         take_events(h, cb, ctx);
+        host_audio_update(&h->audio);   /* the voice's finished clips freed; nothing when off */
         float alpha = 0.0f;
         const int due = ticks_due(h, &accumulator, &previous_ns, &alpha);
         for (int t = 0; t < due && h->running; t++) {
@@ -391,14 +444,17 @@ void host_run(Host *h, const HostCallbacks *cb, void *ctx)
 
 void host_shutdown(Host *h, const HostCallbacks *cb, void *ctx)
 {
-    /* Released in the REVERSE order of creation, as the App does. */
+    /* Released in the REVERSE order of creation, as the App does. The mixer
+     * first: its thread stops, so no live source's callback (the caller's
+     * code) runs while the caller's own things are released below. */
+    host_audio_shutdown(&h->audio);   /* safe when it was never opened */
     if (h->gpu != NULL) {
         /* The GPU must have finished every frame before anything it may
          * still read is released. */
         SDL_WaitForGPUIdle(h->gpu);
         if (cb != NULL && cb->gpu_shutdown != NULL) cb->gpu_shutdown(ctx, h);   /* the caller's, while the device lives */
         renderer_shutdown(&h->renderer);
-        if (h->window != NULL) SDL_ReleaseWindowFromGPUDevice(h->gpu, h->window);
+        if (h->window != NULL && !h->hidden) SDL_ReleaseWindowFromGPUDevice(h->gpu, h->window);   /* hidden: never claimed */
         /* Everything made through the ledger's wrappers should be gone:
          * anything alive is a leak, logged by tag (gpu_ledger_leaked says how many). */
         (void)gpu_ledger_report_leaks();

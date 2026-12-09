@@ -51,6 +51,7 @@
 #pragma once
 
 #include <stdbool.h>
+#include <stddef.h>    /* size_t */
 #include "render/renderer.h"   /* Color */
 #include "ui/ui.h"
 
@@ -93,8 +94,20 @@ void ui_series_push(UiSeries *s, float value);
  * 'i' out of that range: 0. */
 float ui_series_at(const UiSeries *s, int i);
 
-/* The newest sample; 0 when empty. */
+/* The newest sample; 0 when empty. It may be NaN or an infinity (any float
+ * is kept): ui_series_latest_finite is the one to print. */
 float ui_series_latest(const UiSeries *s);
+
+/* The newest FINITE sample (NaN and infinities skipped, newest first),
+ * written to '*value'. False, and '*value' left alone, when the series holds
+ * no finite sample. What the graphs' top line shows, so that a value that
+ * went bad for a moment does not print "nan". */
+bool ui_series_latest_finite(const UiSeries *s, float *value);
+
+/* 'v' as the graphs write a value: three significant figures (12.3, 0.00456,
+ * 1.2e+06), and a dash "-" for NaN or an infinity (plain ASCII, never "nan"
+ * or "inf"). 'out' is 'size' bytes (16 hold any). Pure. */
+void ui_graph_format(char *out, size_t size, float v);
 
 /* The smallest and largest of the newest 'window' samples (window 0 or
  * less, or more than are held: all of them), finite ones only. False, and
@@ -116,8 +129,8 @@ void ui_graph_nice_range(float lo, float hi, int lines, float *min, float *max, 
 
 /* A GRAPH AGAINST TIME, as a row of the open panel ('height' units tall
  * for the plot, scaled with the HUD, plus a line of words above it):
- * 'label' and the latest value of each series (in its colour) on the top
- * line, then each of 'series_count' series (at most UI_GRAPH_MAX_SERIES; 'series': an array of that
+ * 'label' and the newest finite value of each series (in its colour; a
+ * dash when it has none) on the top line, then each of 'series_count' series (at most UI_GRAPH_MAX_SERIES; 'series': an array of that
  * many pointers, each may be NULL) drawn as a line in 'colors[i]' (an
  * array as long: BORROWED), the newest sample at the right edge, one
  * sample's step across being the width over the longest series' count.
@@ -135,7 +148,7 @@ void ui_graph(Ui *ui, const char *label, const UiSeries *const *series, const Co
  * in 'color' that fades towards the oldest, the newest point marked.
  * 'x_min' .. 'x_max' across and 'y_min' .. 'y_max' up (either pair with
  * min >= max: found from its samples). Grid lines at nice numbers both
- * ways, the zero lines brighter; the label and the newest pair on the
- * top line. 'x' or 'y' NULL: an empty plot. */
+ * ways, the zero lines brighter; the label and the newest pair with both
+ * values finite on the top line (dashes when there is none). 'x' or 'y' NULL: an empty plot. */
 void ui_plot_xy(Ui *ui, const char *label, const UiSeries *x, const UiSeries *y, Color color,
                 float x_min, float x_max, float y_min, float y_max, float height);

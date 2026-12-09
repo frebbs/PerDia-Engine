@@ -15,12 +15,17 @@
  *     defaults, the full list refusing and counting;
  *   - shape_veil and shape_streak: dithered polygons by default, one
  *     blended quad each after depth3_set_blend;
- *   - the scene's specular anti-aliasing is on by default.
+ *   - the scene's specular anti-aliasing is on by default;
+ *   - a MIRRORED camera (orient3d.h: a right-handed host's) draws its
+ *     world as seen: x right, y up, z towards the eye, a turn counter-
+ *     clockwise about +z counter-clockwise on the picture; its frustum
+ *     agrees with the projection; a billboard's picture is not mirrored.
  * ============================================================================= */
 
 #include "test_common.h"
 
 #include <SDL3/SDL.h>
+#include "core/config.h"   /* GAME_WIDTH, GAME_HEIGHT: the picture depth3_project draws on */
 #include "render3d/depth3d_blend.h"
 #include "render3d/shape3d.h"
 
@@ -126,6 +131,66 @@ static void test_instance(void)
                                    .facing = DEPTH3_BLEND_FIXED, .soft = -1.0f };
     depth3_blend_instance(&pane, eye, &view, &in);
     CHECK(in.u[2] == 1.5f && in.v[1] == 1.0f && in.flags == 0.0f && in.soft == 0.0f);
+}
+
+/* THE MIRRORED CAMERA. A right-handed world (x right, y up, z towards the
+ * viewer) seen from +z through basis3_mirrored of the engine's camera facing
+ * -z: a point at +x is right of the middle, one at +y above it, one at +z
+ * nearer (a smaller depth means farther: depth is near / distance). A point
+ * going counter-clockwise round +z (x towards y) goes counter-clockwise on
+ * the picture too (the picture's y runs DOWN, so the signed area of its
+ * path, worked with y turned up, is positive). The frustum from the matrix
+ * keeps what is on the picture, and a billboard's u is the picture's right. */
+/* Within a hundredth of a pixel (a picture's places are hundreds of units:
+ * near()'s 1e-4 is below a float's rounding there). */
+static bool near_px(float a, float b)
+{
+    return SDL_fabsf(a - b) < 0.01f;
+}
+
+static void test_mirrored_view(void)
+{
+    const Basis3 facing_south = basis3_from_yaw_pitch_roll(SDL_PI_F, 0.0f, 0.0f);
+    Depth3Scene s;
+    depth3_scene_default(&s);
+    s.eye = vec3(0.0f, 0.0f, 10.0f);
+    s.view = basis3_mirrored(&facing_south);
+    const float mid_x = (float)GAME_WIDTH * 0.5f, mid_y = (float)GAME_HEIGHT * 0.5f;
+    Vec2 at;
+    float d_mid = 0.0f, d_near = 0.0f;
+    CHECK(depth3_project(&s, vec3(0.0f, 0.0f, 0.0f), &at, &d_mid) && near_px(at.x, mid_x) && near_px(at.y, mid_y));
+    CHECK(depth3_project(&s, vec3(1.0f, 0.0f, 0.0f), &at, NULL) && at.x > mid_x + 10.0f && near_px(at.y, mid_y));
+    CHECK(depth3_project(&s, vec3(0.0f, 1.0f, 0.0f), &at, NULL) && near_px(at.x, mid_x) && at.y < mid_y - 10.0f);
+    CHECK(depth3_project(&s, vec3(0.0f, 0.0f, 1.0f), &at, &d_near) && d_near > d_mid);   /* +z: nearer the eye */
+    float area = 0.0f;
+    Vec2 last = { 0 };
+    for (int i = 0; i <= 16; i++) {
+        const float a = (float)i * SDL_PI_F / 8.0f;
+        CHECK(depth3_project(&s, vec3(SDL_cosf(a), SDL_sinf(a), 0.0f), &at, NULL));
+        if (i > 0) area += (last.x - mid_x) * (mid_y - at.y) - (at.x - mid_x) * (mid_y - last.y);
+        last = at;
+    }
+    CHECK(area > 0.0f);   /* counter-clockwise on the picture */
+    float m[16];
+    depth3_view_projection(&s, (float)GAME_WIDTH / (float)GAME_HEIGHT, m);
+    Depth3Frustum f;
+    depth3_frustum_from_matrix(m, true, &f);
+    CHECK(depth3_sphere_visible(&f, vec3(0.0f, 0.0f, 0.0f), 0.1f) && !depth3_sphere_visible(&f, vec3(0.0f, 0.0f, 20.0f), 0.1f));
+    CHECK(depth3_sphere_visible(&f, vec3(5.0f, 0.0f, 0.0f), 0.1f) && !depth3_sphere_visible(&f, vec3(40.0f, 0.0f, 0.0f), 0.1f));
+    CHECK(depth3_sphere_visible(&f, vec3(-5.0f, 0.0f, 0.0f), 0.1f) && !depth3_sphere_visible(&f, vec3(-40.0f, 0.0f, 0.0f), 0.1f));
+    /* A billboard ahead: u to the picture's right (+x here), v up; turned a quarter, u goes up. */
+    Depth3BlendQuad q = { .centre = vec3(0.0f, 0.0f, 0.0f), .u = vec3(0.0f, 0.0f, 2.0f), .v = vec3(3.0f, 0.0f, 0.0f),
+                          .color = { 1, 1, 1, 1 }, .mode = DEPTH3_BLEND_ALPHA, .facing = DEPTH3_BLEND_FACE_EYE };
+    Depth3BlendInstance in;
+    depth3_blend_instance(&q, s.eye, &s.view, &in);
+    CHECK(near(in.u[0], 2.0f) && near(in.u[1], 0.0f) && near(in.v[1], 3.0f));
+    q.turn = SDL_PI_F * 0.5f;
+    depth3_blend_instance(&q, s.eye, &s.view, &in);
+    CHECK(near(in.u[1], 2.0f) && near(in.v[0], -3.0f));   /* as through the engine's own camera (test_instance) */
+    /* The eye on the centre: the camera's own right and up. */
+    q.turn = 0.0f;
+    depth3_blend_instance(&q, q.centre, &s.view, &in);
+    CHECK(near(in.u[0], 2.0f) && near(in.v[1], 3.0f));
 }
 
 static void test_fade(void)
@@ -250,6 +315,7 @@ int main(void)
     printf("test_depth3d_blend\n");
     test_order();
     test_instance();
+    test_mirrored_view();
     test_fade();
     test_list();
     test_shapes();

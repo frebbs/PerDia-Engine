@@ -280,6 +280,15 @@ static void next_line(VecFontFace face, const char *text, int start, float unit,
                span_units(face, text + start, n + 1) * unit <= max_width) {
             n++;
         }
+        /* A sensible place in what fits (just after a dash, a slash, ...,
+         * past the first two letters) is taken before the full width. */
+        for (int k = n - 1; start + n < j && k >= 2; k--) {
+            const char c = text[start + k - 1];
+            if (c == '-' || c == '/' || c == '_' || c == '.' || c == ',' || c == ')' || c == ']' || c == '=') {
+                n = k;
+                break;
+            }
+        }
         *length = n;
         *next   = (start + n == j) ? skip_break(text, j) : start + n;
         return;

@@ -71,6 +71,12 @@ Uint32 gpu_compute_groups(Uint32 size, Uint32 threads)
     return (size - 1) / threads + 1;   /* rounded up, without the overflow of size + threads - 1 */
 }
 
+void gpu_compute_split_groups(Uint32 groups, Uint32 *x, Uint32 *y)
+{
+    *x = groups < GPU_COMPUTE_ROW_GROUPS ? groups : GPU_COMPUTE_ROW_GROUPS;
+    *y = groups == 0 ? 0 : gpu_compute_groups(groups, *x);
+}
+
 bool gpu_compute_load(GpuCompute *out, SDL_GPUDevice *gpu, const char *filename, const GpuComputeDesc *desc,
                       const char *tag)
 {
@@ -247,4 +253,55 @@ SDL_GPUBuffer *gpu_compute_buffer(SDL_GPUDevice *gpu, Uint32 bytes, const char *
     SDL_GPUBuffer *b = gpu_create_buffer(gpu, &info, tag);   /* counted, with its bytes */
     if (b == NULL) SDL_Log("gpu_compute_buffer: SDL_CreateGPUBuffer failed: %s", SDL_GetError());
     return b;
+}
+
+bool gpu_compute_submit_wait(SDL_GPUDevice *gpu, SDL_GPUCommandBuffer *cmd)
+{
+    if (cmd == NULL) return false;
+    if (gpu == NULL) {
+        SDL_CancelGPUCommandBuffer(cmd);
+        return false;
+    }
+    /* A FENCE is a flag the GPU raises when it has run the command buffer;
+     * waiting on it stops this thread until then. Released after. */
+    SDL_GPUFence *fence = SDL_SubmitGPUCommandBufferAndAcquireFence(cmd);
+    if (fence == NULL) {
+        SDL_Log("gpu_compute_submit_wait: the submit failed: %s", SDL_GetError());
+        return false;
+    }
+    const bool done = SDL_WaitForGPUFences(gpu, true, &fence, 1);
+    if (!done) SDL_Log("gpu_compute_submit_wait: waiting for the GPU failed: %s", SDL_GetError());
+    SDL_ReleaseGPUFence(gpu, fence);
+    return done;
+}
+
+bool gpu_compute_buffer_read(SDL_GPUDevice *gpu, SDL_GPUBuffer *buffer, Uint32 offset, void *out, Uint32 bytes)
+{
+    if (gpu == NULL || buffer == NULL || out == NULL || bytes == 0) return false;
+    /* A DOWNLOAD transfer buffer: memory the GPU copies into and the CPU
+     * maps afterwards. OWNED here, released below. */
+    const SDL_GPUTransferBufferCreateInfo info = { .usage = SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD, .size = bytes };
+    SDL_GPUTransferBuffer *tb = gpu_create_transfer(gpu, &info, "gpu_compute.read");
+    SDL_GPUCommandBuffer *cmd = tb != NULL ? SDL_AcquireGPUCommandBuffer(gpu) : NULL;
+    if (cmd == NULL) {
+        SDL_Log("gpu_compute_buffer_read: no transfer buffer or command buffer: %s", SDL_GetError());
+        gpu_release_transfer(gpu, tb);   /* safe on NULL */
+        return false;
+    }
+    SDL_GPUCopyPass *copy = SDL_BeginGPUCopyPass(cmd);
+    const SDL_GPUBufferRegion from = { .buffer = buffer, .offset = offset, .size = bytes };
+    const SDL_GPUTransferBufferLocation to = { .transfer_buffer = tb, .offset = 0 };
+    SDL_DownloadFromGPUBuffer(copy, &from, &to);
+    SDL_EndGPUCopyPass(copy);
+    bool ok = gpu_compute_submit_wait(gpu, cmd);
+    if (ok) {
+        const void *mapped = SDL_MapGPUTransferBuffer(gpu, tb, false);
+        ok = mapped != NULL;
+        if (ok) {
+            SDL_memcpy(out, mapped, bytes);
+            SDL_UnmapGPUTransferBuffer(gpu, tb);
+        }
+    }
+    gpu_release_transfer(gpu, tb);
+    return ok;
 }

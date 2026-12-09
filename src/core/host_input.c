@@ -51,6 +51,10 @@ void host_input_event(HostInput *in, const SDL_Event *e)
 {
     switch (e->type) {
     case SDL_EVENT_KEY_DOWN:
+        /* Every key down, auto-repeats too, in order: what a text field types. */
+        if (in->typed_now_count < HOST_TYPED_MAX && key_in_range((int)e->key.scancode)) {
+            in->typed_now[in->typed_now_count++] = (Uint16)((unsigned)e->key.scancode | (e->key.repeat ? HOST_TYPED_REPEAT : 0u));
+        }
         if (e->key.repeat) break;   /* auto-repeat while a key is held: not a new press */
         bit_set(in->down_now, (int)e->key.scancode, true);
         bit_set(in->latched, (int)e->key.scancode, true);   /* seen by the next tick even if released first */
@@ -110,6 +114,9 @@ void host_input_tick(HostInput *in)
     in->mouse_dy = in->pending_dy;
     in->wheel = in->pending_wheel;
     in->pending_dx = in->pending_dy = in->pending_wheel = 0.0f;
+    SDL_memcpy(in->typed, in->typed_now, sizeof in->typed);
+    in->typed_count = in->typed_now_count;
+    in->typed_now_count = 0;
 }
 
 bool host_key(const HostInput *in, SDL_Scancode key)

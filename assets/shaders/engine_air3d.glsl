@@ -28,7 +28,7 @@ vec3 air_sunlight(vec3 world)
     if (!air_on()) return vec3(1.0);
     vec3 p = world - air_centre.xyz;
     float r = length(p);
-    float mu = dot(p, sun_dir.xyz) / max(r, 1.0);
+    float mu = dot(p, sun_dir.xyz) / max(r, 1e-7 * air_centre.w);   // (any unit of length: depth3d_air.c's SIZE_FLOOR)
     if (air_mix.x <= 0.0) return vec3(air_sun_seen(r, mu));
     return mix(vec3(air_sun_seen(r, mu)), air_sun_through(r, mu), air_mix.x);
 }

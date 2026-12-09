@@ -57,7 +57,9 @@ WAITING FOR THE GAME'S MOMENT: a game that defines GAME_SNAP_READY(world) in gam
 
 NAMED VIEWS (PERDIA_VIEW=name): a game may offer cameras of its own for such pictures (the station from outside, the inside of one room) and pick one by the variable's value: snap_view_is("outside"), or snap_view_arg("room:") for "room:CAFE" (gives "CAFE"). Read in the builds that have the scenes only; in any other build there is no view, so a player's environment can never move the camera. The view itself is the game's: depth3_look_at (render3d/depth3d.h) aims the lit pass's camera.
 
-WHY not a desktop screenshot: a screenshot tool grabs whatever window is active, which may be someone else's work. This reads the game's own frame from the GPU (renderer_capture_\*), so it can only ever see the game; and the window is created unfocusable, so it never takes the keyboard.
+WHY not a desktop screenshot: a screenshot tool grabs whatever window is active, which may be someone else's work. This reads the game's own frame from the GPU (renderer_capture_\*), so it can only ever see the game.
+
+NO WINDOW IS SHOWN: a snapshot run is a HIDDEN RUN (core/host.h, HIDDEN RUNS): SDL's "offscreen" video driver, a window that is never on any screen, the frame drawn straight into the capture's texture with no swapchain, so it can never take the keyboard or cover anybody's work. PERDIA_HIDDEN=0 shows the window (an unfocusable one) to watch the run; PERDIA_HIDDEN=1 hides any run, a benchmark's too (which then times no present).
 
 A snapshot run is UNATTENDED (App.unattended): it reads no keyboard and no gamepad, and writes no save, score, achievement or stats file. So a gamepad lying on the desk cannot steer it, and it cannot change a player's settings. It is a snapshot run only when it can save something: PERDIA_SNAP with PERDIA_SNAP_AT or PERDIA_SNAP_REC, in a build that has the scenes (snap_requested). PERDIA_SNAP alone is an ordinary run.
 

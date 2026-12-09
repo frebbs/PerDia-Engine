@@ -258,7 +258,7 @@ void tr_people_step(Traffic *t, float dt, Vec2 eye)
         p->coarse = vec2_length(vec2_sub(at, eye)) > t->desc.full_radius;
         st->coarse += p->coarse ? 1 : 0;
         if (!p->coarse || (t->steps + (Uint64)i) % TRAFFIC_COARSE_STEPS == 0) {
-            const float pdt = p->coarse ? dt * TRAFFIC_COARSE_STEPS : dt;
+            const float pdt = p->coarse ? dt * (float)TRAFFIC_COARSE_STEPS : dt;
             if (p->state == TRAFFIC_PERSON_INSIDE && !p->want_route) {
                 wake(t, p);
             } else if (p->state == TRAFFIC_PERSON_WALKING) {

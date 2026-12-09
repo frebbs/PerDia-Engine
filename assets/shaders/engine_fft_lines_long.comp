@@ -1,0 +1,10 @@
+// =============================================================================
+// assets/shaders/engine_fft_lines_long.comp: one axis of a Fourier transform, for lines of 2048 and 4096
+// (render/gpu_fft.h; the body is engine_fft_lines.glsl)
+// =============================================================================
+#version 450
+#extension GL_GOOGLE_include_directive : require
+
+#define FFT_TILE 4096u   // complex floats in a group's shared memory (32 KB)
+
+#include "engine_fft_lines.glsl"

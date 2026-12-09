@@ -116,6 +116,8 @@ void depth3_volume_draw(Depth3 *d, SDL_GPURenderPass *pass, SDL_GPUCommandBuffer
     if (v->texture == NULL) return;
     Depth3VolumeUniforms u;
     depth3_volume_pack(v, &u);
+    u.surface_light[0] = fu->reflect_info[3];   /* a surface mirrors the scene's studio ... */
+    u.surface_light[1] = fu->detail[3];         /* ... and its highlight has the scene's ceiling */
     SDL_BindGPUGraphicsPipeline(pass, p->pipeline);
     const SDL_GPUTextureSamplerBinding samplers[2] = {
         { .texture = scene, .sampler = nearest },        /* the opaque picture: its alpha is the depth */

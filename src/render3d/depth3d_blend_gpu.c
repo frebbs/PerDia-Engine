@@ -33,10 +33,15 @@
  * volumes and the quads go far to near by their centres: the quads are one
  * sorted run, drawn in pieces, each volume between the quads farther and
  * nearer than it.
+ *
+ * POINT SETS (render3d/depth3d_points.h) are drawn in this pass too, and a
+ * frame with a set and nothing else runs it: the sets not marked 'over'
+ * first, then the quads and the volumes, then the sets marked 'over'.
  * ============================================================================= */
 #include "render3d/depth3d_blend.h"
 #include "render3d/depth3d_blend_internal.h"
 #include "render3d/depth3d_volume_internal.h"   /* the volumes, drawn in this same pass (depth3d_volume.h) */
+#include "render3d/depth3d_points_internal.h"   /* the point sets, the same (depth3d_points.h) */
 
 #include "render/gpu_ledger.h"   /* gpu_create_... / gpu_release_...: every GPU object counted */
 #include "render/postfx.h"       /* POSTFX_HDR_FORMAT */
@@ -200,6 +205,7 @@ void depth3_blend_shutdown(Depth3 *d)
         gpu_release_transfer(d->gpu, p->transfer);
         gpu_release_sampler(d->gpu, p->nearest);
         if (p->scene != NULL) gpu_release_texture(d->gpu, p->scene);
+        depth3_ao_shutdown(d, &p->ao);
     }
     SDL_free(p);   /* SDL_free(NULL) is safe */
     d->blend = NULL;
@@ -210,14 +216,22 @@ void depth3_blend_shutdown(Depth3 *d)
 
 bool depth3_blend_prepare(Depth3 *d, const Depth3Scene *scene)
 {
-    const bool volumes = depth3_volume_prepare(d);   /* volumes to draw: this pass runs for them too */
-    if (d->blend == NULL && volumes) d->blend = SDL_calloc(1, sizeof *d->blend);   /* zeroed: no GPU object yet */
+    /* Volumes or point sets to draw: this pass runs for them too (both are readied, whatever the first says). */
+    bool volumes = depth3_volume_prepare(d);
+    if (depth3_points_prepare(d, scene)) volumes = true;
+    /* AMBIENT OCCLUSION (depth3d_ao.c) is laid on the picture in this pass, from the same scene copy: a scene
+     * that asks for it makes the pass run with nothing blended. */
+    const bool wants_ao = d->gpu != NULL && depth3_ao_strength(scene) > 0.0f;
+    if (d->blend == NULL && (volumes || wants_ao)) d->blend = SDL_calloc(1, sizeof *d->blend);   /* zeroed: no GPU object yet */
     struct Depth3BlendPass *p = d->blend;
     if (p == NULL) return false;
     p->draw_count = 0;
-    if ((d->blend_count == 0 && !volumes) || d->gpu == NULL || !ensure_objects(d) || !ensure_scene(d)) return false;
+    p->ao.on = false;
+    if ((d->blend_count == 0 && !volumes && !wants_ao) || d->gpu == NULL || !ensure_objects(d) || !ensure_scene(d)) return false;
     p->near = SDL_max(scene->near, 1e-6f);
-    if (d->blend_count == 0) return true;   /* volumes alone */
+    const bool ao = depth3_ao_prepare(d, &p->ao, scene);
+    if (d->blend_count == 0 && !volumes) return ao;   /* occlusion alone, or (it could not be made) nothing */
+    if (d->blend_count == 0) return true;   /* volumes or points alone */
     depth3_blend_order(p->quads, d->blend_count, scene->eye, p->keys);
     /* cycle = true: last frame's instances may still be read by the GPU. */
     Depth3BlendInstance *dst = SDL_MapGPUTransferBuffer(d->gpu, p->transfer, true);
@@ -281,6 +295,7 @@ static void draw_all(Depth3 *d, SDL_GPURenderPass *pass, SDL_GPUCommandBuffer *c
     const Vec3 eye = vec3(fu->eye_time[0], fu->eye_time[1], fu->eye_time[2]);
     depth3_volume_order(d, eye, volumes);   /* nothing written when there is none */
     Uint32 next = 0;                        /* the first quad not drawn yet */
+    depth3_points_draw(d, pass, cmd, vu, false);   /* the point sets under everything blended */
     for (Uint32 i = 0; i < d->volume_count && depth3_volumes(d) != NULL; i++) {
         Uint32 end = next;
         while (end < p->draw_count && p->keys[end].distance2 >= volumes[i].distance2) end++;
@@ -289,12 +304,13 @@ static void draw_all(Depth3 *d, SDL_GPURenderPass *pass, SDL_GPUCommandBuffer *c
         depth3_volume_draw(d, pass, cmd, vu, fu, volumes[i].index, p->scene, p->nearest);
     }
     draw_quads(d, pass, cmd, vu, fu, next, p->draw_count - next);
+    depth3_points_draw(d, pass, cmd, vu, true);    /* ... and those over it */
 }
 
 void depth3_blend_pass(Depth3 *d, SDL_GPUCommandBuffer *cmd, const Depth3VertexUniforms *vu, const Depth3FragmentUniforms *fu)
 {
-    const struct Depth3BlendPass *p = d->blend;
-    if (p == NULL || (p->draw_count == 0 && depth3_volumes(d) == NULL)) return;
+    struct Depth3BlendPass *p = d->blend;
+    if (p == NULL || (p->draw_count == 0 && depth3_volumes(d) == NULL && depth3_point_sets(d) == NULL && !p->ao.on)) return;
     const bool msaa = d->color_msaa != NULL;
     if (!msaa) {
         /* No multisampling: the main pass drew straight into the picture,
@@ -306,6 +322,7 @@ void depth3_blend_pass(Depth3 *d, SDL_GPUCommandBuffer *cmd, const Depth3VertexU
         };
         SDL_BlitGPUTexture(cmd, &blit);
     }
+    depth3_ao_compute(d, &p->ao, cmd, p->scene, p->nearest, p->near);   /* a pass of its own, from the scene copy */
     /* The same targets as the main pass, LOADED: what it drew is kept. */
     const SDL_GPUColorTargetInfo color = {
         .texture = msaa ? d->color_msaa : d->color,
@@ -325,6 +342,7 @@ void depth3_blend_pass(Depth3 *d, SDL_GPUCommandBuffer *cmd, const Depth3VertexU
         SDL_Log("depth3: the blended pass could not begin: %s", SDL_GetError());
         return;
     }
+    depth3_ao_apply(d, &p->ao, pass, cmd, p->scene, p->nearest);   /* the opaque picture shaded, before any light is added */
     draw_all(d, pass, cmd, vu, fu);   /* the quads and the volumes, far to near */
     /* The picture's alpha back to 1: it goes into the 2D batch as an opaque picture. */
     SDL_BindGPUGraphicsPipeline(pass, p->alpha_pipeline);

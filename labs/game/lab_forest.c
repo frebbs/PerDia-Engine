@@ -118,7 +118,7 @@ static void lab_forest_start(LabForest *s, Uint64 seed)
     s->wooded = false;
     for (int ring = 0; ring < RINGS && !s->wooded; ring++) {
         for (int w = 0; w < WAYS && !s->wooded; w++) {
-            const double a = 2.0 * SDL_PI_D * (double)w / WAYS;
+            const double a = 2.0 * SDL_PI_D * (double)w / (double)WAYS;
             const DVec3 dir = away(s->village, SDL_sin(a), SDL_cos(a), FIELDS_OUT + RING_FIRST + RING_STEP * (double)ring);
             Flora3Here here = { 0 };
             flora3_surface_rule(&rule, dir, &here);
@@ -357,7 +357,7 @@ static void lab_forest_check(void)
     run_lab(&run, lab_find("forest"), 1, LAB_TEST_TICKS);
     const LabForest *s = LAB_AS(LabForest, &run.state);
     CHECK(s->wooded && s->flights == 0 && s->toggles == 0 && run.events_seen == 0 && s->clock > 0.0f);
-    CHECK(dvec3_distance(s->clearing, s->village) * RADIUS < FIELDS_OUT + RING_FIRST + RING_STEP * RINGS);
+    CHECK(dvec3_distance(s->clearing, s->village) * RADIUS < FIELDS_OUT + RING_FIRST + RING_STEP * (double)RINGS);
     static PlanetSurface3 surf;   /* the rule borrows it: static, as the draw side's */
     surf = s->surface;
     static Flora3SurfaceRule rule;

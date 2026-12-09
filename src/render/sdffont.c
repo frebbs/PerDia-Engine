@@ -74,11 +74,11 @@ int sdffont_utf8_next(const char **text)
  * a binary search of the face's sorted pairs. 0 for most pairs. */
 static int kern_between(const SdfBakedFace *b, int left, int right)
 {
-    const int key = left * 256 + right;
+    const int key = left * 65536 + right;   /* one number a pair, in the pairs' sorted order */
     int lo = 0, hi = b->kern_count - 1;
     while (lo <= hi) {
         const int mid = lo + (hi - lo) / 2;
-        const int at = b->kerns[mid].left * 256 + b->kerns[mid].right;
+        const int at = b->kerns[mid].left * 65536 + b->kerns[mid].right;
         if (at == key) {
             return b->kerns[mid].adjust;
         }

@@ -21,6 +21,7 @@
 
 #include "render3d/depth3d_blend.h"
 #include "render3d/depth3d_internal.h"   /* the uniform blocks the second pass pushes again */
+#include "render3d/depth3d_ao_internal.h"   /* Depth3Ao: the ambient occlusion this pass lays on the picture */
 
 /* What depth3_begin sets the helpers' 'soft' to, metres. */
 #define DEPTH3_BLEND_SOFT_DEFAULT 0.4f
@@ -42,6 +43,7 @@ struct Depth3BlendPass {
     Uint32                   draw_count;       /* instances written this frame (depth3_blend_prepare) */
     float                    near;             /* this frame's near plane: a depth is near / distance ahead */
     bool                     failed;           /* the GPU objects could not be made (logged once): nothing blended is drawn */
+    Depth3Ao                 ao;               /* AMBIENT OCCLUSION (depth3d_ao_internal.h): laid on the opaque picture, first in this pass */
     Depth3BlendQuad          quads[DEPTH3_BLEND_MAX_QUADS];   /* this frame's, as added */
     Depth3BlendKey           keys[DEPTH3_BLEND_MAX_QUADS];    /* their order, worked out by depth3_blend_prepare */
 };

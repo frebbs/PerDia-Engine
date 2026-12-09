@@ -15,7 +15,7 @@
  * floats, with an unused 'pad' where needed. */
 typedef struct DownParams {
     float texel[2];    /* size of ONE source pixel in texture coordinates (1/width, 1/height) */
-    float first_pass;  /* 1.0 on the first pass: applies the threshold and tames tiny bright spots */
+    float ceiling;     /* above 0 on the first pass only (it applies the threshold and tames tiny bright spots): the brightest a pixel is to the glow */
     float threshold;   /* brightness below which nothing blooms */
 } DownParams;
 /* The layout is CHECKED when the code compiles: a block's bytes follow
@@ -24,13 +24,13 @@ typedef struct DownParams {
  * the picture is only wrong. sizeof gives a struct's bytes, offsetof a
  * member's distance from its start; a wrong one stops the build. */
 _Static_assert(sizeof(DownParams) == 16, "bloom_down.frag, block Params: 16 bytes");
-_Static_assert(offsetof(DownParams, first_pass) == 8, "bloom_down.frag, block Params: first_pass");
+_Static_assert(offsetof(DownParams, ceiling) == 8, "bloom_down.frag, block Params: ceiling");
 _Static_assert(offsetof(DownParams, threshold) == 12, "bloom_down.frag, block Params: threshold");
 
 typedef struct UpParams {
     float texel[2];   /* source pixel size, as above */
     float radius;     /* filter spread, in source pixels */
-    float pad;
+    float spread;     /* 0..1: the share the wider level gets in the mix */
 } UpParams;
 _Static_assert(sizeof(UpParams) == 16, "bloom_up.frag, block Params: 16 bytes");
 _Static_assert(offsetof(UpParams, radius) == 8, "bloom_up.frag, block Params: radius");
@@ -41,13 +41,14 @@ typedef struct CompositeParams {
     float crt;          /* 0 = off, 1 = on */
     float scanlines;    /* number of scanlines across the image height */
     float texel[2];     /* size of one output pixel in texture coordinates (1/width, 1/height) */
-    float pad[2];       /* unused: GPU uniform blocks come in 16-byte steps, so the struct
+    float tone;         /* a PostTone: which tone map */
+    float pad;          /* unused: GPU uniform blocks come in 16-byte steps, so the struct
                          * is padded to 32 bytes to match the shader's block exactly */
 } CompositeParams;
 _Static_assert(sizeof(CompositeParams) == 32, "composite.frag, block Params: 32 bytes");
 _Static_assert(offsetof(CompositeParams, scanlines) == 12, "composite.frag, block Params: scanlines");
 _Static_assert(offsetof(CompositeParams, texel) == 16, "composite.frag, block Params: texel");
-_Static_assert(offsetof(CompositeParams, pad) == 24, "composite.frag, block Params: pad");
+_Static_assert(offsetof(CompositeParams, tone) == 24, "composite.frag, block Params: tone");
 
 /* ---------------------------------------------------------------------------
  * Creation helpers
@@ -55,11 +56,12 @@ _Static_assert(offsetof(CompositeParams, pad) == 24, "composite.frag, block Para
 
 /* Builds a pipeline that draws one full-screen triangle (no vertex buffer:
  * fullscreen.vert makes up the corners from the vertex number) with the
- * given fragment shader. 'additive' turns on "result = src + dst" blending,
- * used to ADD each upsampled bloom level onto the next. */
+ * given fragment shader. 'mixing' turns on "result = src * a + dst * (1 - a)"
+ * blending (a: the alpha the shader writes), used to MIX each upsampled
+ * bloom level into the next. */
 static SDL_GPUGraphicsPipeline *make_pipeline(SDL_GPUDevice *gpu, SDL_GPUShader *vs,
                                               const char *frag_file, Uint32 num_samplers,
-                                              SDL_GPUTextureFormat format, bool additive)
+                                              SDL_GPUTextureFormat format, bool mixing)
 {
     SDL_GPUShader *fs = shader_load(gpu, frag_file, SDL_GPU_SHADERSTAGE_FRAGMENT, num_samplers, 1);
     if (fs == NULL) {
@@ -67,12 +69,12 @@ static SDL_GPUGraphicsPipeline *make_pipeline(SDL_GPUDevice *gpu, SDL_GPUShader 
     }
 
     SDL_GPUColorTargetDescription target = { .format = format };
-    if (additive) {
+    if (mixing) {
         target.blend_state.enable_blend          = true;
-        target.blend_state.src_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
-        target.blend_state.dst_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
+        target.blend_state.src_color_blendfactor = SDL_GPU_BLENDFACTOR_SRC_ALPHA;
+        target.blend_state.dst_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
         target.blend_state.color_blend_op        = SDL_GPU_BLENDOP_ADD;
-        target.blend_state.src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
+        target.blend_state.src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ZERO;   /* the target's alpha stays 1 */
         target.blend_state.dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
         target.blend_state.alpha_blend_op        = SDL_GPU_BLENDOP_ADD;
     }
@@ -117,8 +119,10 @@ static SDL_GPUTexture *make_target(SDL_GPUDevice *gpu, Uint32 width, Uint32 heig
         .sample_count         = samples,
     };
     SDL_GPUTexture *tex = gpu_create_texture(gpu, &info, "postfx.target");   /* render/gpu_ledger.h: counted */
-    if (tex == NULL) {
+    static bool told;   /* logged once: a pass that asks again every frame (a refusal by the GPU budget) would fill the log */
+    if (tex == NULL && !told) {
         SDL_Log("Creating a %ux%u HDR texture failed: %s", width, height, SDL_GetError());
+        told = true;
     }
     return tex;
 }
@@ -145,6 +149,24 @@ static void release_targets(PostFx *fx)
     fx->height = 0;
 }
 
+PostLook postfx_look_default(void)
+{
+    return (PostLook){ .bloom_strength = 1.0f, .bloom_threshold = 0.6f, .bloom_spread = 0.6f, .bloom_ceiling = 12.0f,
+                       .exposure = 1.0f, .tone = POST_TONE_FILM };
+}
+
+void postfx_set_look(PostFx *fx, const PostLook *look)
+{
+    /* Every number kept where the shaders can work with it: a threshold or
+     * a ceiling of 0 would divide by 0 or mark every pass as "not the first". */
+    fx->look.bloom_strength  = SDL_clamp(look->bloom_strength, 0.0f, 8.0f);
+    fx->look.bloom_threshold = SDL_clamp(look->bloom_threshold, 0.0f, 64.0f);
+    fx->look.bloom_spread    = SDL_clamp(look->bloom_spread, 0.0f, 0.95f);
+    fx->look.bloom_ceiling   = SDL_clamp(look->bloom_ceiling, 0.25f, 4096.0f);
+    fx->look.exposure        = SDL_clamp(look->exposure, 0.01f, 64.0f);
+    fx->look.tone            = look->tone == POST_TONE_NEUTRAL ? POST_TONE_NEUTRAL : POST_TONE_FILM;
+}
+
 /* ---------------------------------------------------------------------------
  * Init / shutdown / resize
  * --------------------------------------------------------------------------- */
@@ -154,9 +176,7 @@ bool postfx_init(PostFx *fx, SDL_GPUDevice *gpu, SDL_GPUTextureFormat output_for
     memset(fx, 0, sizeof *fx);
     fx->gpu            = gpu;
     fx->bloom_enabled  = true;
-    fx->bloom_strength  = 0.8f;
-    fx->bloom_threshold = 0.6f;
-    fx->exposure       = 1.0f;
+    fx->look           = postfx_look_default();
 
     /* Not every GPU can render into every format. RGBA16F is supported by
      * practically all Vulkan GPUs, but asking first gives a clear message. */
@@ -342,8 +362,8 @@ void postfx_apply(PostFx *fx, SDL_GPUCommandBuffer *cmd, SDL_GPUTexture *output,
         for (int i = 0; i < fx->bloom_levels; i++) {
             DownParams p = {
                 .texel = { 1.0f / (float)src_w, 1.0f / (float)src_h },
-                .first_pass = (i == 0) ? 1.0f : 0.0f,
-                .threshold  = fx->bloom_threshold,
+                .ceiling    = (i == 0) ? fx->look.bloom_ceiling : 0.0f,
+                .threshold  = fx->look.bloom_threshold,
             };
             run_pass(fx, cmd, fx->down_pipeline, fx->bloom[i], SDL_GPU_LOADOP_DONT_CARE, NULL,
                      &src, 1, &p, sizeof p);
@@ -353,12 +373,14 @@ void postfx_apply(PostFx *fx, SDL_GPUCommandBuffer *cmd, SDL_GPUTexture *output,
         }
 
         /* 2. Upsample: from the smallest level back up, blur each level and
-         *    ADD it onto the next bigger one. bloom[0] ends up holding the
-         *    sum of all levels: a tight glow plus ever wider halos. */
+         *    MIX it into the next bigger one. bloom[0] ends up holding a
+         *    weighted average of all levels (weights that add up to 1): a
+         *    tight glow plus ever wider, ever fainter halos. */
         for (int i = fx->bloom_levels - 1; i > 0; i--) {
             UpParams p = {
                 .texel  = { 1.0f / (float)fx->bloom_width[i], 1.0f / (float)fx->bloom_height[i] },
                 .radius = 1.0f,
+                .spread = fx->look.bloom_spread,
             };
             run_pass(fx, cmd, fx->up_pipeline, fx->bloom[i - 1], SDL_GPU_LOADOP_LOAD, NULL,
                      &fx->bloom[i], 1, &p, sizeof p);
@@ -377,15 +399,16 @@ void postfx_composite(PostFx *fx, SDL_GPUCommandBuffer *cmd, SDL_GPUTexture *out
      * pass the scene twice and add zero of it. */
     bool bloom = fx->bloom_enabled && fx->bloom_levels > 0;
     CompositeParams p = {
-        .bloom_strength = bloom ? fx->bloom_strength : 0.0f,
-        .exposure       = fx->exposure,
+        .bloom_strength = bloom ? fx->look.bloom_strength : 0.0f,
+        .exposure       = fx->look.exposure,
         .crt            = fx->crt_enabled ? 1.0f : 0.0f,
         /* One scanline every 3 real pixels, whatever the window size, so
          * the lines stay crisp instead of forming moire patterns. */
         .scanlines      = SDL_max(viewport->h / 3.0f, 1.0f),
         /* The CRT colour fringe is measured in real pixels (see composite.frag). */
         .texel          = { 1.0f / SDL_max(viewport->w, 1.0f), 1.0f / SDL_max(viewport->h, 1.0f) },
-        .pad            = { 0.0f, 0.0f },
+        .tone           = (float)fx->look.tone,
+        .pad            = 0.0f,
     };
     SDL_GPUTexture *inputs[2] = { fx->scene, bloom ? fx->bloom[0] : fx->scene };
     run_pass(fx, cmd, fx->composite_pipeline, output, SDL_GPU_LOADOP_CLEAR, viewport,

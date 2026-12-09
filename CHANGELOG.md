@@ -10,10 +10,304 @@ outside game in the gate are changed in the same branch, and TECH_DEBT.md's migr
 Other games catch up when they are next worked on.
 
 Newest first. "Must" = the game does not build or behaves differently until it is done. "May" = new and optional.
-A branch writes its entry under `## Unreleased`; the merge to `main` gives it its number and date and raises `VERSION`
-(PLAN.md, "Who gives out a version number").
+A branch writes its entry under `## Unreleased
 
-## Unreleased
+## 0.131 (2026-12-09): air in any unit of length
+
+- Depth3Air works in any unit of length: its floors are a share of its radius, not a metre (`test_depth3d_air`, any
+  unit; a scaled-unit world's air was thousands of km thick).
+- Migration: none.
+
+## 0.130 (2026-12-09): water over a glass floor and a screen
+
+- **May:** a height field's water can stand on a clear GLASS FLOOR over a SCREEN (`Depth3FieldWater.screen`,
+  `screen_reach`, `frame`): the light goes on through the glass and is bent again out of the water; a lamp at H spreads
+  the picture M times, so the screen is 1/M^2 as bright and the lens kd/M strong (light conserved). The eye sees the
+  screen through the water; it is also drawn round the tank as one quad, with the frame's shadow and the lamp's own
+  light past it. `depth3_field_screen_light` is the CPU sum, tested against the lens law; the FIELD lab's tank stands on
+  legs over a screen.
+- Migration: none (screen 0 is the old opaque floor).
+
+## 0.129 (2026-12-09): meshes and instances written on the GPU
+
+- **May:** meshes and instances written on the GPU: `depth3_mesh_init_gpu_written` (a mesh whose vertex buffer a
+  compute shader writes), `depth3_instances_buffer_create`/`_upload`/`_release`, `depth3_gpu_instance` and
+  `depth3_mesh_draw_gpu` (a run of copies from a shader-written buffer, one instanced draw a pass, shadows, culled by
+  one sphere; at most 16 a frame). New `render3d/depth3d_gpu_run.h`; `Depth3Mesh.gpu_written`. Lab: GPU WRITTEN.
+- Migration: none (added only).
+
+## 0.128 (2026-12-09): height fields: water in a tank
+
+- **May:** height fields in the lit pass (`render3d/depth3d_field.h`): a grid of values in a GPU buffer a compute shader
+  may write, drawn by a vertex shader that reads it. Two looks: water in a tank (refraction to a lined floor, caustics
+  by the lens law from a lamp or the sun, Beer-Lambert tint, Fresnel reflection of the sky cube and the studio, glints)
+  and a coloured map. Pure CPU sums tested against the lens law (`tests/test_field3d.c`); the FIELD lab.
+- Migration: none.
+
+## 0.127 (2026-12-09): numbers scrubbed, typed and held
+
+- **May:** every `ui_slider` and `ui_stepper` number can be SCRUBBED (press and move left or right: a range in 400
+  units, faster with speed, Shift x0.1, Ctrl x10, on the step and in range, a left-right pointer; a click without
+  movement is a click as before; touchpads too), TYPED (double click, or Enter on the focused number: a small field;
+  Enter keeps, clamped and on the step; Esc cancels) and HELD (an arrow held repeats, accelerating to tens and
+  hundreds where the range has room). `ui/ui_number.h`; the UI NUMBERS lab; `halls.ui_number`.
+- `UiInput` gains fine, coarse, edit and text[]; `HostInput` and `Input` gain the typed keys (and Shift/Ctrl).
+  The labs' demo may run longer (demo_seconds up to 3600; the labs use 1200).
+- Migration: Enter on a focused stepper now opens its text field (a pad's confirm still adds one). A host that reads
+  raw keys for its own shortcuts skips them while `ui_wants_keys()` is true.
+
+## 0.126 (2026-12-09): mirrored camera bases
+
+- **May:** `basis3_mirrored` and `basis3_is_mirrored` (`render3d/orient3d.h`) give a host whose world is right-handed
+  (x right, y up, z towards the viewer) a camera that draws it as seen. The lit pass, the interface's views and vast
+  views draw a mirrored `Depth3Scene.view` as given; camera-facing blended quads keep their pictures the right way
+  round through one. No lab: two small helpers, tested in `test_render3d` and `test_depth3d_blend`.
+- Migration: none (nothing changes for a game whose camera keeps right = up x forward).
+
+## 0.125 (2026-12-09): graphs that never print "nan", clang quiet
+
+- **May:** the top line of `ui_graph` and `ui_plot_xy` shows each series' newest FINITE value (for a plot, the newest
+  pair with both values finite), and a dash "-" when there is none; it no longer prints "nan" after a bad sample. New:
+  `ui_series_latest_finite` (the newest finite sample) and `ui_graph_format` (a value as the graphs write it: three
+  significant figures, "-" for NaN or an infinity).
+- Builds with zero warnings under clang 23: the `-Wenum-float-conversion` warnings in the traffic and flora3d files and
+  the forest lab are gone (enum constants cast to the float type they already converted to; no change in behaviour).
+  TD-050 resolved; TD-053 opened (other readouts that print with printf).
+- Migration: none.
+
+## 0.124 (2026-12-08): panels that scroll, text that fits, a quieter look
+
+- **May:** PANELS THAT SCROLL (`ui/ui_scroll.h`; lab `UI SCROLL`, group ui; test `ui_scroll`). A panel whose rows are
+  taller than the room the picture leaves it (its height less its margins; `ui_panel_max_height` gives it less) keeps
+  the room's height and its rows scroll inside it, cut cleanly at its edges with a soft fade where there is more: the
+  wheel or a touchpad over it (a slider or stepper under the pointer still takes the wheel first), a slim bar that is
+  dragged or pressed, the keys and a pad (the focus walking to a piece out of sight scrolls to it; the bar is a focus
+  stop of its own), eased, kept per panel. `ui_panel_footer` starts a foot that never scrolls (the coach card's
+  buttons are one); `ui_scroll_to`, `ui_scroll_to_last` and `ui_last_panel` steer and read it. A spotlight or a lit
+  formula part in such a panel is scrolled into view once. A piece out of sight is neither pointed at nor drawn. A
+  panel that fits looks and draws exactly as before.
+- **May:** CLIPS in the renderer (`render/layer.h`: `renderer_set_clip`, `renderer_put_clip`, `renderer_clip`,
+  `renderer_run_clip`; `render/renderer_patch.h`: `renderer_rewrite_clip`): what is drawn while a clip is in force is
+  cut to its box by a GPU scissor, with an optional fade at its top and bottom (ui.frag); a change of clip starts a run.
+- **Must** (a game that used it): `UI_PARAGRAPH_LINES` is gone; `ui_paragraph` shows every line, however many (a long
+  word breaks after a dash or a slash). `renderer_draw_runs` and `renderer_draw_overlay` take the target's size.
+- Text that fits: card buttons (`ui_card_button`) show four lines of their words, then end at a word with "..." and
+  carry the whole text as their tip; tips hold 20 lines, a coach task 8.
+- The look (a game that keeps its own `UiStyle` is not changed): `UiStyle.text_title` (a panel's title: the top of a
+  type scale, never below `text_heading`), `.title_bold` and `.shadow` (a soft shadow under a panel), also as
+  `text_title`, `title_bold` and `shadow` in a style file. The clean and default (holo) looks have more padding and
+  line height, round panels with a soft shadow, quieter rules and softly round buttons; the default's panels were
+  square with a line round them. A game that built its `UiStyle` from zero gets no shadow and titles at the heading's
+  size.
+
+## 0.123 (2026-12-08): a GPU memory budget
+
+- **May:** A GPU MEMORY BUDGET (`render/gpu_budget.h`; lab `GPU BUDGET`, group lit; test `perf`). Every buffer,
+  texture and transfer buffer made through the ledger's wrappers (`gpu_create_buffer`, `_texture`, `_transfer`) is
+  weighed BEFORE SDL is asked, and refused (NULL, SDL not called, nothing written as made) when the program's live GPU
+  bytes would pass its budget (min(8 GB, 45 % of the card), `PERDIA_GPU_BUDGET_MB` overriding it) or the card would be
+  left with less than 2.5 GB free (at most a quarter of the card; read from `/sys/class/drm/card*/device/mem_info_vram_*`
+  at most every 100 ms, where amdgpu or xe writes them; elsewhere only the budget applies). The first refusal of each
+  tag is logged with its numbers; all are counted: `GpuLedgerTotals.refused` and `.refused_bytes`,
+  `GpuLedgerTag.refused`, `gpu_ledger_refused` (how many, and the latest tag, for a host to tell the person), the
+  ledger's log line, and a third GPU line on the performance overlay when any were refused. The decision is pure
+  (`gpu_budget_decide`, `gpu_budget_program_limit`, `gpu_budget_reserve`); `gpu_budget_set_program_limit` sets
+  the budget from code.
+- **Fixed:** a hidden run that captured (a snapshot, a recording, `--frames`) filled the card's memory in seconds,
+  outside the GPU ledger: nothing held the CPU back, and every frame's download into the capture's transfer buffer,
+  still in use by the GPU, made SDL add another buffer of the capture's size behind it (about 1 GB a second at
+  1920 x 1080; SDL never gives them back). Each captured frame now waits for the one before it
+  (`renderer_capture_download`), and an offscreen renderer that does not capture lets the GPU be at most two frames
+  behind (`RENDERER_OFFSCREEN_IN_FLIGHT`). Measured with the kernel's per-process numbers: a hidden capture run of
+  the labs stays at about 250 MB instead of passing 7 GB in six seconds.
+- **Must** (a game or host that makes GPU objects through the wrappers): handle a NULL from every create (skip the
+  pass, keep the CPU's answer, show nothing): a refusal by the budget returns NULL like a failure of the GPU.
+
+## 0.122 (2026-12-08): hidden runs
+
+- **May:** HIDDEN RUNS (`core/host.h`; test `hidden_run`): `PERDIA_HIDDEN=1` or `HostDesc.hidden` runs with no
+  window on any screen and no way to take the focus: SDL's offscreen video driver, a hidden window never claimed by
+  the GPU, every frame drawn into a texture (`renderer_init_offscreen`) that snapshots and recordings read; no
+  waiting for the display, no input, no sound from a host, no startup dialog. The App runs every snapshot run hidden
+  (`PERDIA_HIDDEN=0` shows it); `perdia_view` runs `--frames` and `--rec` hidden. Benchmarks and `--check` stay
+  visible unless `PERDIA_HIDDEN=1` (a hidden benchmark does not time presenting).
+- **Must** (a host calling `host_open_window_and_gpu` itself): it takes a `hidden` argument after `focusable`. A host
+  sets `.hidden` in its `HostDesc` for its unattended runs, and must not start SDL's video itself before
+  `host_init`.
+
+## 0.121 (2026-12-08): a camera across vast ranges of scale
+
+- **May:** A CAMERA AND DRAWING ACROSS VAST RANGES OF SCALE (`render3d/vast3d.h`, `render3d/depth3d_vast.h`; lab
+  `VAST SCALE`, group lit; test `vast3d`), for a host that zooms from hundreds of megaparsecs to a planet. Places in
+  two levels (an anchor and an offset in doubles: a point 1 m from the eye at 1e20 m drawn to a micrometre); a target
+  camera keeping the logarithm of its distance (eased zoom at the same pace at every scale, zoom at a point, a fly-to
+  on van Wijk and Nuij's zoom-out, pan, zoom-in path that can follow a moving goal, `vast3_camera_arrived`); the
+  target rebased onto the nearest of a host's declared anchors (`vast3_camera_rebase_nearest`, `vast3_camera_rebase`);
+  drawing relative to the eye in units of the view (`vast3_scene`, `vast3_points_frame`); scale layers cross-faded
+  in log scale (`vast3_layer_weights`); a scale bar in AU, parsecs or light years (`vast3_scale_bar`,
+  `vast3_format_length`). The lit pass is unchanged: its depth was already reversed with no far plane.
+- **May:** POINT SETS IN CHUNKS (`Depth3Points.chunks`, `chunk_count`, `chunk_points`; `vast3_points_chunks`): a
+  set split into runs of neighbouring points, each read with its own offset from a table worked out in doubles each
+  frame, so a galaxy is steady seen from any of its stars (a neighbour off by 7 px in one frame, 0.12 px chunked, at
+  4K). Sets without chunks are drawn as before.
+- Migration: nothing to change for existing games; a host using the vast camera declares its anchors and calls
+  `vast3_camera_rebase_nearest` after `vast3_camera_tick`.
+
+## 0.120 (2026-12-08): a GPU neighbour grid and a GPU prefix sum
+
+- **May:** A NEIGHBOUR GRID ON THE GPU (`render/gpu_neighbours.h`; lab `NEIGHBOURS`, group lit; test `neighbours`):
+  particles counting-sorted into a uniform grid in a box or a hashed grid without bounds, rebuilt every frame (count
+  with atomics, scan, scatter), leaving each cell's count and start, the particles' order and sorted positions; any
+  compute shader searches the 27 cells round a point through `assets/shaders/engine_neighbours.glsl`
+  (`NB_FOR_EACH_NEIGHBOUR`). A search's radius is at most `neighbour_grid_reach` (a hair under the cell; 3 % under
+  for a hashed grid, whose particles stay within 65536 cells of its origin). About 0.2 ms to build and 0.8 ms to
+  search a million particles on an RX 7900 XT. `gpu_neighbours_check` holds it to the CPU reference.
+- **May:** `render/gpu_scan.h`: the exclusive prefix sum of a GPU buffer, up to 2^26 numbers. CPU references
+  `core/neighbours.h` and `core/prefix_sum.h`; `gpu_compute_split_groups` for dispatches of more than 32768 groups.
+- The engine's shader folder is now an include path of every shader (`perdia_add_shader`): a game's or host's shader
+  may `#include "engine_neighbours.glsl"` and the other engine includes by name (a game's own `engine_*.glsl` would be
+  taken first); a change to any of them recompiles every shader.
+- Labs: the list of the labs' GPU releases (`lab_gpu_on_release`) grows instead of stopping at a fixed 16, so every
+  lab the demo or NEXT LAB opens has its GPU objects freed at quit (a long demo ended with GPU LEAK lines);
+  `LAB_GPU_MAX_RELEASES` is removed. Nothing a game supplies or calls changed.
+
+Migration: nothing to change.
+
+## 0.119 (2026-12-08): a Fourier transform and a Poisson solver on the GPU
+
+- **May:** A FAST FOURIER TRANSFORM ON THE GPU (`render/gpu_fft.h`; lab `FFT`, group lit; test `fft`): complex to
+  complex, 1D, 2D and 3D power-of-two grids (sides to 4096, at most 2^27 cells: 512^3 is 1 GiB), in place in a
+  storage buffer of vec2 floats, forward and normalised inverse; one dispatch an axis, whole lines in shared memory,
+  radix 4. `gpu_fft_run_real` reads every imaginary part as 0 on the first axis (real data). The 32 KB long-line
+  shader (lines of 2048 and 4096) is optional: a GPU that refuses it keeps sides to 1024 (`gpu_fft_supports`).
+  `gpu_fft_check` compares with the CPU, `gpu_fft_time` times it: about 2.8 ms for 256^3 there and back, 23 ms for
+  512^3, on an RX 7900 XT. The test runs a C copy of the shader's index maths against the CPU transform on 14 shapes,
+  and reads the shader files to keep its constants equal (`gpu_fft_uniforms`, `gpu_fft_twiddles`).
+- **May:** A PERIODIC POISSON SOLVER ON THE GPU (`render/gpu_poisson.h`): phi_k = -4 pi G rho_k / k^2 with the
+  mean's mode zeroed, the potential and optionally the pull (g_x, g_y, g_z), spectral or finite differences
+  (`POISSON_SPECTRAL`, `POISSON_FINITE`); for a particle-mesh simulation. About 5 ms for 256^3 with the pull.
+- **May:** the same in doubles on the CPU (`core/fft.h`, `core/poisson.h`), the reference the tests and checks use;
+  `gpu_compute_submit_wait` and `gpu_compute_buffer_read` (`render/gpu_compute.h`) for checks that wait for the GPU.
+- Nothing a game supplies or calls changed. A game built with `SHADERS` gets the new engine shaders beside it.
+
+## 0.118 (2026-12-08): dragging pieces
+
+- **May:** DRAGGING PIECES FOR THE INTERFACE (`ui/ui_drag.h`; lab `UI DRAG`, group ui; test `ui_drag`): cards that
+  are picked up and slots that take them (in the layout with `ui_drag_card` / `ui_drag_slot`, or at a box the
+  caller gives each pass with `ui_drag_slot_at`: a gap in a drawn formula, a place on a graph), and a row of cards
+  put in order by dragging (`ui_drag_sort`). The caller owns which card lies where: `ui_drag_end` reports the drop,
+  and the caller keeps it or calls `ui_drag_reject` (the card shakes and glides back); `UiDragAnswer` does the
+  keeping for cards, slots and an answer key, with tries counted. Works with the pointer (held, or tap then tap), the
+  keys and a gamepad; still with REDUCE FLASHING, and `UiDrag.still` takes the glides away. A card or a slot is lit
+  by its name (`ui_spotlight`), so the coach card's arrow points at it. Nothing a game supplies or calls changed.
+
+## 0.117 (2026-12-08): typeset maths
+
+- **May:** TYPESET MATHS IN THE INTERFACE (lab `FORMULA`, group ui; tests `formula`, `ui_formula`).
+  `render/formula.h`: a formula written as a line of TeX-like markup (fractions, powers and indices, roots, brackets
+  that grow, Greek, dots, arrows, hats and bars over letters, sums, products and integrals with limits, the usual
+  signs, words) is laid out as a textbook prints it into a caller-owned `Formula`, pure and without allocation
+  (`formula_layout`), and drawn by `formula_draw`. `\part{name}{...}` names a part: lit by name, found by name or
+  under a point. Too wide, a formula is made smaller, then broken at its outermost signs; malformed markup is shown as
+  its plain text. `ui/ui_formula.h`: `ui_formula` (rows of a panel), `ui_formula_at` (a place and a size), a
+  `UiFormula` of the boxes and the part under the pointer, `ui_formula_part` (a `UiRect`, as `ui_spotlight_at`
+  takes), `ui_formula_tip` (a hover tip for one part). The real font now bakes Greek and the signs of mathematics
+  Inter has (`SDFFONT_BAKED_EXTRA`, 74 more glyphs a face).
+- **Must** (only code that reads the baked font tables itself): `SdfBakedKern.left` / `.right` are 16 bits, a pair's
+  sort key is `left * 65536 + right`, `SDFFONT_BAKED_GLYPHS` is 265 (`SDFFONT_BAKED_BASIC` is the old 191).
+
+## 0.116 (2026-12-08): an arrow from the coach card
+
+- **May:** AN ARROW FROM THE COACH CARD, AND TARGETS THAT ARE NO PIECE (`ui/ui_teach.h`; lab `UI TEACH`, six steps;
+  test `ui_teach`). `ui_coach` draws an arrow from the card to what is lit (the accent with a rim of the other
+  lightness, nodding with the light, still with REDUCE FLASHING, over everything); `UiCoach.no_arrow` turns it off
+  for a step. `ui_spotlight_at(ui, rect)` and `ui_point_at(ui, x, y, radius)` light a box or a point the caller
+  gives each pass (a projected point of its world, a place on a graph), after its usual `ui_spotlight` call: lit and
+  pointed at with no lag, the card standing still beside it while it moves. `ui_arrow_plan` is the arrow's geometry
+  as a pure function, `ui_coach_arrow` the arrow of the pass. A target beyond the picture is pointed at up to the
+  edge.
+- **Must** (nothing to build; what is seen changes): a tour's card stands 88 units from its lit piece (was 26) with
+  the arrow between; `.no_arrow = true` on a step keeps the old look. `UiCoach.spare` is two bytes (was three);
+  `Ui.teach_spare` is gone.
+
+## 0.115 (2026-12-08): sound for hosts
+
+- **May:** SOUND FOR HOSTS (`audio/host_audio.h`; lab `HOST AUDIO`, group sound; tests `host_audio`,
+  `host_settings`). `HostDesc.audio` opens a mixer into `Host.audio` (off, and every call a no-op, with no device
+  and in unattended runs): a narrating VOICE (`host_audio_voice_play` / `_stop` / `_pause` / `_playing` /
+  `_paused` / `_position` / `_length`: one Ogg Vorbis clip by path, decoded on a worker thread, replaced with a
+  short fade that always completes; a clip counts as playing no longer than its length plus 2 s of real time, so a
+  lost device cannot hold a host that waits for it), SOUNDS (`host_audio_sound_add` / `_load` / `_play`), LIVE
+  SOURCES pulled on the audio thread (`host_audio_live_add` / `_set_gain` / `_remove`; samples that are not
+  finite play as silence) and a DUCK that lowers the rest while an audible voice speaks (`host_audio_set_duck`,
+  `audio/duck.h`). `HostSettings`: `volume_master`, `volume_voice`, `volume_sounds` (0..100) and `narration`,
+  in `settings.cfg` (a file without them keeps 80, 100, 70 and on); `ui_settings_sound` and
+  `ui_settings_sound_page`. `AUDIO_SAMPLE_RATE`, `AUDIO_CHANNELS` and `AUDIO_MIX_FRAMES` are now in
+  `audio/audio_out.h` (`audio/audio.h` includes it); the game mixer's sound is unchanged.
+- **Must** (only a host with a `UiSettingsWords` table of its own that shows the SOUND page): add `narration`,
+  `volume_master`, `volume_voice`, `volume_sounds` and `sound_note`.
+
+## 0.114 (2026-12-08): a volume drawn as a lit surface
+
+- **May:** A VOLUME AS A LIT SURFACE (`render3d/depth3d_volume.h`, "A SURFACE"): `Depth3Volume.surface` (a level
+  above 0), `surface_shine`, `surface_gloss`. The march stops where the texel's a times the density first reaches
+  the level (the field's isosurface, refined by halving the last step five times); there the texel's rgb is the
+  surface's colour, its normal is the field's gradient, and it is lit by the sun (with its own shadow on itself,
+  from a short march towards the sun through the same field), the ambient light, a highlight and the scene's
+  studio. For the skin of an orbital, a star or a drop from the texture a compute shader already fills. It is
+  still drawn in the blended sub-pass and writes no depth. Lab `ISOSURFACE`.
+- Migration: nothing to change.
+
+## 0.113 (2026-12-08): ambient occlusion
+
+- **May:** AMBIENT OCCLUSION in the lit pass: `Depth3Scene.ambient_occlusion` (its strength: 0 none, the default;
+  1 as measured; up to 2) and `ambient_occlusion_radius` (metres a thing shades what is near it; 0.5). Corners,
+  creases and the ground under a thing get less of the ambient light, so things stand on the floor instead of
+  floating over it. Worked out from the opaque picture's depth at half size (`engine_ao3d.frag`: twelve samples
+  on a turned spiral), blurred among pixels of like depth and multiplied into the opaque picture before the
+  blended quads, volumes and point sets, whose light is not darkened; what glows is left alone. It rides on the
+  blended sub-pass (a scene that asks for it runs that pass even with nothing blended). The LOW quality preset
+  turns it off. Lab `AMBIENT OCCLUSION`.
+- Migration: nothing to change.
+
+## 0.112 (2026-12-08): the picture's look: a glow that spreads light, a neutral tone map, a studio to mirror
+
+- **Behaves differently:** THE GLOW SPREADS LIGHT AND MAKES NONE. The bloom's levels were ADDED to each other, so a
+  bright pixel came back up to six times over (once a level) and its glow drowned what was near it; they are now
+  MIXED with weights that add up to 1 (`bloom_up.frag`), and `bloom_strength` is the share of a bright pixel's
+  light laid round it as glow, whatever the number of levels. The glow also has a CEILING: a pixel counts for at
+  most `bloom_ceiling` (12) in it, so a sharp highlight or a heap of additive points glows no wider than a lamp.
+  A game whose look leaned on the old sum raises `bloom_strength` (below).
+- **Behaves differently:** A HIGHLIGHT HAS A CEILING (`Depth3Scene.highlight_max`, 6 by `depth3_scene_default`; 0:
+  none). A polished face's highlight was up to 65 times its light (a point of light in a mirror: a white flash);
+  it is now cut off at the ceiling, as a light with a size is mirrored: a small even disc. Satin faces, whose peak
+  is under it, are unchanged.
+- **May:** `PostLook` (`render/postfx.h`) and `renderer_set_look` / `renderer_look` (`render/renderer.h`): the
+  picture's look as a game's or a host's own choice: `bloom_strength`, `bloom_threshold`, `bloom_spread` (how much
+  of the glow goes to the wider levels), `bloom_ceiling`, `exposure` and `tone`. `POST_TONE_FILM` is the curve as
+  before; `POST_TONE_NEUTRAL` (the Khronos "PBR Neutral" curve) shows colours up to about 0.76 as they are and
+  compresses brighter ones with their hue kept (a bright red stays red where the film curve turns it orange, then
+  white): for a picture that must be read. Lab `LOOK`.
+- **May:** `Depth3Scene.reflect_studio`: shiny faces mirror a photographer's studio (a dark floor, grey walls, a
+  soft lamp overhead, a strip of light on one wall), a formula of the direction that needs no cube map: for a world
+  under a black sky, where a mirror showed nothing but its highlights. Lab `REFLECTIONS` (FIRE: sky, studio, none).
+- Migration: a game that read or wrote `PostFx.bloom_strength`, `bloom_threshold` or `exposure` uses
+  `renderer_look` and `renderer_set_look`. For the old amount of glow, set `bloom_strength` to about 3.
+
+## 0.111 (2026-12-08): point sets, drawn straight from a GPU buffer
+
+- **May:** `render3d/depth3d_points.h`: POINT SETS in the lit pass. `depth3_points(d, &set)` draws `count` points of
+  a storage buffer (`Depth3Point`, 32 bytes: place, radius, HDR light) as soft round spots facing the eye, their light
+  added to the picture, depth-tested against the opaque scene and never written. The vertex shader reads each point
+  from the buffer by its number, so the CPU lists nothing per point per frame and a set is one draw call: a million
+  points where a retained mesh stops at 32,768 copies. The buffer is the caller's: `depth3_points_buffer_create` makes
+  one a compute shader (`render/gpu_compute.h`) may write, `depth3_points_upload` fills one from the CPU. A point
+  smaller than `min_pixels` is drawn at that size and dimmed so its light is kept; one larger than `max_pixels` is
+  drawn at that size. Sets are drawn in the blended sub-pass, before the quads and the volumes or (`over`) after
+  them; at most 16 a frame. A collecting pass keeps the frame's sets (`depth3_point_sets`). Lab `POINTS`: 400,000
+  stars from one buffer.
+- Decided 2026-12-08: the engine is GPU first (CLAUDE.md, "Working rules").
+- Migration: nothing to change.
 
 ## 0.110 (2026-12-06): no line of the interface under a unit thick
 

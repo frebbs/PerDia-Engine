@@ -94,13 +94,18 @@ set(PERDIA_GAME_BAKE_TEXT
 )
 
 # The labs' own shaders (labs/shaders/), compiled into <build>/labs/shaders/ like
-# the engine's: the COMPUTE lab's compute shaders (render/gpu_compute.h).
+# the engine's: the COMPUTE lab's compute shaders (render/gpu_compute.h), the FFT lab's and NEIGHBOURS'.
 set(PERDIA_GAME_SHADERS
         shaders/lab_gray_scott.comp
         shaders/lab_gray_scott_show.comp
         shaders/lab_cloud_points.comp
         shaders/lab_cloud_fill.comp
         shaders/lab_cloud_march.comp
+        shaders/lab_fft_fill.comp
+        shaders/lab_fft_show.comp
+        shaders/lab_neighbours_step.comp
+        shaders/lab_gpu_written_sea.comp
+        shaders/lab_gpu_written_floats.comp
 )
 
 # The engine version these labs were last built with (CMakeLists.txt's VERSION).

@@ -6,9 +6,9 @@
 
 - [About](#about) · [Example](#example)
 - Types: [`SdfBakedGlyph`](#sdfbakedglyph), [`SdfBakedKern`](#sdfbakedkern), [`SdfBakedFace`](#sdfbakedface)
-- Constants: [`SDFFONT_BAKED_GLYPHS`](#sdffont_baked_glyphs)
-- Functions: [`sdffont_baked_index`](#sdffont_baked_index)
-- Variables: [`sdffont_baked_regular`](#sdffont_baked_regular-sdffont_baked_semibold), [`sdffont_baked_semibold`](#sdffont_baked_regular-sdffont_baked_semibold)
+- Constants: [`SDFFONT_BAKED_BASIC`](#sdffont_baked_basic-sdffont_baked_extras-sdffont_baked_glyphs), [`SDFFONT_BAKED_EXTRAS`](#sdffont_baked_basic-sdffont_baked_extras-sdffont_baked_glyphs), [`SDFFONT_BAKED_GLYPHS`](#sdffont_baked_basic-sdffont_baked_extras-sdffont_baked_glyphs)
+- Functions: [`sdffont_baked_index`](#sdffont_baked_index), [`sdffont_baked_codepoint`](#sdffont_baked_codepoint)
+- Variables: [`SDFFONT_BAKED_EXTRA`](#sdffont_baked_extra), [`sdffont_baked_regular`](#sdffont_baked_regular-sdffont_baked_semibold), [`sdffont_baked_semibold`](#sdffont_baked_regular-sdffont_baked_semibold)
 
 ## About
 
@@ -51,12 +51,38 @@ return index >= 0 ? index : sdffont_baked_index('?');
 
 ## Declarations
 
-### `SDFFONT_BAKED_GLYPHS`
+### `SDFFONT_BAKED_EXTRA`
 
-How many glyphs a face has: ASCII 32..126 (95), then Latin-1 160..255 (96).
+The glyphs past Latin-1 ("the extras"): what TYPESET MATHS needs (render/formula.h) and a text in Greek. Code points in RISING order, so sdffont_baked_index finds one by a binary search, and tools/bake_font.c (which includes this header for this one table) bakes them in the same order. Adding a character is adding its code point here, in its place: the build bakes it, and a font that lacks it stops the bake.
+
+```text
+U+0127          h with a stroke (the reduced Planck constant)
+U+0391..U+03C9  the Greek capitals and small letters (U+03A2 is no letter)
+U+03D1 U+03D5   the script theta and the straight phi
+U+03F5          the lunate epsilon
+U+2026          the ellipsis
+U+2032 U+2033   the prime and the double prime
+U+2113          the script l
+U+2190..U+2194  arrows left, up, right, down, left-right;  U+21D2: "implies"
+U+2202 partial d, U+220F product, U+2211 sum, U+2212 the minus sign,
+U+221A square root, U+221E infinity, U+222B integral,
+U+2248 almost equal, U+2260 not equal, U+2264 U+2265 less / greater or equal
+```
 
 ```c
-enum { SDFFONT_BAKED_GLYPHS = 191 };
+static const unsigned short SDFFONT_BAKED_EXTRA[] = { 0x0127, 0x0391, 0x0392, 0x0393, 0x0394, 0x0395, 0x0396, 0x0397, 0x0398, 0x0399, 0x039A, 0x039B, 0x039C, 0x039D, 0x039E, 0x039F, 0x03A0, 0x03A1, 0x03A3, 0x03A4, 0x03A5, 0x03A6, 0x03A7, 0x03A8, 0x03A9, 0x03B1, 0x03B2, 0x03B3, 0x03B4, 0x03B5, 0x03B6, 0x03B7, 0x03B8, 0x03B9, 0x03BA, 0x03BB, 0x03BC, 0x03BD, 0x03BE, 0x03BF, 0x03C0, 0x03C1, 0x03C2, 0x03C3, 0x03C4, 0x03C5, 0x03C6, 0x03C7, 0x03C8, 0x03C9, 0x03D1, 0x03D5, 0x03F5, 0x2026, 0x2032, 0x2033, 0x2113, 0x2190, 0x2191, 0x2192, 0x2193, 0x2194, 0x21D2, 0x2202, 0x220F, 0x2211, 0x2212, 0x221A, 0x221E, 0x222B, 0x2248, 0x2260, 0x2264, 0x2265, };
+```
+
+### `SDFFONT_BAKED_BASIC`, `SDFFONT_BAKED_EXTRAS`, `SDFFONT_BAKED_GLYPHS`
+
+How many glyphs a face has: ASCII 32..126 (95), then Latin-1 160..255 (96), then the extras above. 'sizeof array / sizeof array[0]' is the number of elements of an ARRAY (never of a pointer).
+
+```c
+enum {
+    SDFFONT_BAKED_BASIC  = 191,
+    SDFFONT_BAKED_EXTRAS = (int)(sizeof(SDFFONT_BAKED_EXTRA) / sizeof(SDFFONT_BAKED_EXTRA[0])),
+    SDFFONT_BAKED_GLYPHS = SDFFONT_BAKED_BASIC + SDFFONT_BAKED_EXTRAS,
+};
 ```
 
 ### `SdfBakedGlyph`
@@ -78,8 +104,8 @@ One kerning pair: when glyph number 'right' follows glyph number 'left' (indices
 
 ```c
 typedef struct SdfBakedKern {
-    unsigned char left, right;
-    short         adjust;
+    unsigned short left, right;   /* 16 bits each: a face has more than 256 glyphs */
+    short          adjust;
 } SdfBakedKern;
 ```
 
@@ -115,10 +141,20 @@ extern const SdfBakedFace sdffont_baked_semibold;
 
 ### `sdffont_baked_index`
 
-Which glyph of a face draws Unicode code point 'codepoint': 0..94 for ASCII 32..126, 95..190 for Latin-1 160..255, and -1 for anything else (the font has no such glyph). tools/bake_font.c writes the glyphs in this order.
+Which glyph of a face draws Unicode code point 'codepoint': 0..94 for ASCII 32..126, 95..190 for Latin-1 160..255, 191 and up for the extras (SDFFONT_BAKED_EXTRA, in its order), and -1 for anything else (the font has no such glyph). tools/bake_font.c writes the glyphs in this order.
 
 *(static inline: its body is in the header)*
 
 ```c
 static inline int sdffont_baked_index(int codepoint) { ... }
+```
+
+### `sdffont_baked_codepoint`
+
+The other way round: the code point glyph number 'index' draws (0 .. SDFFONT_BAKED_GLYPHS - 1), or -1 for a number out of range.
+
+*(static inline: its body is in the header)*
+
+```c
+static inline int sdffont_baked_codepoint(int index) { ... }
 ```

@@ -83,7 +83,7 @@ typedef struct Depth3FragmentUniforms {
     float shadow[4];   /* x: one texel of the shadow map (uv), y: the shadow's strength (0: none), z: 1 in a frame with
                         * blended quads (depth3d_blend.h): every opaque pixel then writes its depth into the picture's alpha */
     float air[4];      /* x: cloud speed, y: cloud cover, z: the fog's falloff with height, w: sun scatter */
-    float detail[4];   /* x: all details' strength, y: their relief (bump), z: specular anti-aliasing (Depth3Scene.specular_aa) */
+    float detail[4];   /* x: all details' strength, y: their relief (bump), z: specular anti-aliasing (Depth3Scene.specular_aa), w: the highlight's ceiling (highlight_max) */
     float detail_scale[DEPTH3_MAX_DETAILS / 4][4];   /* repeats per metre of detail 1, 2...; -1: no picture (skip) */
     /* The look (Depth3Look), packed four to a row: */
     float look_panel[4];   /* x, y: a panel; z, w: its ribs */
@@ -114,7 +114,7 @@ typedef struct Depth3FragmentUniforms {
     float hole[4];         /* xyz: towards it, w: the shadow's angular radius (0: none) */
     float hole_disc[4];    /* xyz: the disc's axis, w: its outer radius in M (0: no disc) */
     float hole_frame[4];   /* x: the observer's distance (M), y: the clock (M / c), z: brightness, w: hottest temperature (K) */
-    float reflect_info[4]; /* REFLECTIONS (depth3d_reflect.c): x 1 if the sky's cube is there, y its last mip level, z the strength */
+    float reflect_info[4]; /* REFLECTIONS (depth3d_reflect.c): x 1 if the sky's cube is there, y its last mip level, z the strength, w the studio's (reflect_studio) */
     /* THE WORMHOLE (Depth3Wormhole; engine_wormhole3d.glsl): */
     float worm[4];         /* xyz: towards it, w: the sphere's angular radius (0: none) */
     float worm_glow[4];    /* rgb: the glow, a: its width (radians) */
@@ -328,6 +328,13 @@ int depth3_mesh_order(const Depth3Mesh *a, const Depth3Mesh *b);
 void depth3_mesh_shadow_init(Depth3 *d, float slope_bias);
 /* Releases what depth3d_mesh.c made on the pass (safe if nothing). */
 void depth3_mesh_shutdown(Depth3 *d);
+/* The GPU-written runs (depth3d_mesh_gpu.c): which passes each is drawn in
+ * (Depth3GpuRun.passes, from the frame's culling), and the runs of pass 'p'
+ * drawn, one instanced draw each, with the mesh pipeline bound ('lit_cmd':
+ * the lit pass's command buffer, to push each mesh's block; NULL in a shadow
+ * pass). */
+void depth3_mesh_gpu_cull(Depth3 *d);
+void depth3_mesh_gpu_draw(const Depth3 *d, SDL_GPURenderPass *pass, SDL_GPUCommandBuffer *lit_cmd, int p);
 
 /* ---- The ground (depth3d_terrain_gpu.c) ---------------------------------------- */
 

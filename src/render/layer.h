@@ -38,17 +38,27 @@
  * share those runs. What is NOT smoothed in an interface layer: the slanted
  * sides of a filled triangle or polygon.
  *
+ * CLIPS. A run may also be CUT to a box of the picture (a panel that
+ * scrolls: ui/ui.h): renderer_set_clip puts a box in force, and what is
+ * drawn after it shows only inside that box, with an optional soft fade
+ * inside its top and bottom edges. The box is a SCISSOR on the GPU (no
+ * pixel outside it is even shaded) and the fade is ui.frag's; a clipped run
+ * in the scene is drawn with ui.frag too. A box can be written over after
+ * the shapes were drawn (render/renderer_patch.h: renderer_rewrite_clip):
+ * a panel learns where its edges are only once it closes.
+ *
  * ORDER. Within a layer, things are drawn in the order of the calls. The
  * layers themselves are drawn scene, then UI, then SHOW, whatever the order
- * of the calls. A change of layer or kind starts a new run (a draw call):
- * draw a layer's things together.
+ * of the calls. A change of layer, kind or clip starts a new run (a draw
+ * call): draw a layer's things together.
  *
- * Ownership: the layer and kind in force are two fields of the Renderer,
- * reset to the scene and PLAIN by renderer_begin_frame. The window's and
+ * Ownership: the layer, kind and clip in force are fields of the Renderer,
+ * reset to the scene, PLAIN and none by renderer_begin_frame (the frame's
+ * clips are a small fixed table in it, RENDERER_MAX_CLIPS). The window's and
  * the capture's choice of layers are kept across frames. The two pipelines
  * are the Renderer's (made in renderer_init, released in renderer_shutdown).
  * A collecting renderer (tests, no GPU) records layers and kinds the same
- * way: renderer_run_layer, renderer_run_kind.
+ * way: renderer_run_layer, renderer_run_kind, renderer_run_clip.
  *
  * Example (from labs/game/lab_layers.c):
  *     const RenderLayer before = renderer_set_layer(r, RENDER_LAYER_UI);
@@ -106,6 +116,26 @@ RenderLayer renderer_layer(const Renderer *r);
  * and put the old one back. */
 RenderKind renderer_set_kind(Renderer *r, RenderKind kind);
 
+/* Puts 'clip' in force (render/renderer.h: RenderClip; its box is taken
+ * through the scale and offset in force now, as a vertex would be): what is
+ * drawn after this call is cut to it, until another clip is put in force or
+ * the frame ends. Returns the NUMBER of the clip that was in force before
+ * (0: none), to put back with renderer_put_clip. When the frame's table is
+ * full (RENDERER_MAX_CLIPS) nothing is cut: no clip is put in force.
+ *     const Uint8 before = renderer_set_clip(r, (RenderClip){ .x = 100, .y = 200, .w = 400, .h = 300, .on = true });
+ *     ... shapes ...
+ *     renderer_put_clip(r, before);
+ * Clips do not nest: the box in force is the last one set, not the overlap. */
+Uint8 renderer_set_clip(Renderer *r, RenderClip clip);
+/* Puts the clip 'number' (as renderer_set_clip and renderer_clip return
+ * it; 0: none) in force again. A number not set this frame counts as none. */
+void renderer_put_clip(Renderer *r, Uint8 number);
+/* The number of the clip in force (0: none). */
+Uint8 renderer_clip(const Renderer *r);
+/* The clip of run 'run', for a test: true and '*out' (may be NULL) filled
+ * when the run is cut (its clip is on), false otherwise. */
+bool renderer_run_clip(const Renderer *r, Uint32 run, RenderClip *out);
+
 /* Which interface layers the WINDOW shows: a set of RENDER_LAYERS_ bits
  * (the default, also for a zeroed Renderer: RENDER_LAYERS_ALL). */
 void renderer_set_window_layers(Renderer *r, Uint32 layers);
@@ -157,14 +187,29 @@ void renderer_layer_shutdown(Renderer *r);
 /* Draws, into the open render 'pass', every run whose layer is in 'layer_bits'
  * (bits 1u << RenderLayer, the scene's included). 'overlay' true: with the
  * interface's pipeline (the pass draws into the window's format, no MSAA);
- * false: with the scene's pipelines. */
-void renderer_draw_runs(Renderer *r, SDL_GPURenderPass *pass, Uint32 layer_bits, bool overlay);
-/* One render pass over 'target' (kept as it is) inside 'viewport', drawing
- * the interface layers in 'layers'. No pass at all when no run is in them. */
-void renderer_draw_overlay(Renderer *r, SDL_GPUTexture *target, const SDL_GPUViewport *viewport, Uint32 layers);
+ * false: with the scene's pipelines. 'viewport' is where the picture lies
+ * in the pass's target of 'target_w' x 'target_h' pixels: a clipped run's
+ * box is turned into that target's pixels (a scissor), and the scissor is
+ * put back to the whole target after it. */
+void renderer_draw_runs(Renderer *r, SDL_GPURenderPass *pass, Uint32 layer_bits, bool overlay, const SDL_GPUViewport *viewport,
+                        Uint32 target_w, Uint32 target_h);
+/* One render pass over 'target' ('target_w' x 'target_h' pixels, kept as it
+ * is) inside 'viewport', drawing the interface layers in 'layers'. No pass
+ * at all when no run is in them. */
+void renderer_draw_overlay(Renderer *r, SDL_GPUTexture *target, const SDL_GPUViewport *viewport, Uint32 target_w, Uint32 target_h,
+                           Uint32 layers);
 /* The end of a captured frame (render/renderer_capture.c): the picture and
  * the capture's layers into the capture texture, its download, the submit. */
 void renderer_capture_record(Renderer *r);
+/* Its last step alone: the capture texture's download and the submit with
+ * the fence. A hidden run that drew the frame into the capture calls it. */
+void renderer_capture_download(Renderer *r);
+/* An offscreen renderer's picture for this frame (render/renderer_capture.c):
+ * the capture texture when there is one, else its own texture of the
+ * window's size in pixels (made, or made again, here). Its size in
+ * '*width' x '*height'. NULL (logged) when the texture could not be made:
+ * the frame is then not drawn. */
+SDL_GPUTexture *renderer_offscreen_target(Renderer *r, Uint32 *width, Uint32 *height);
 /* Letterboxing (render/renderer.c): where the game's 16:9 picture lies in a
  * target of 'sw' x 'sh' pixels, as large as fits and centred. The window's
  * frame and a capture of another size both ask it. */

@@ -44,9 +44,19 @@ static int next_char(const char *text, int at)
     return (int)(p - text);
 }
 
+/* Can a long word be broken just after 'c' (a dash, a slash, an
+ * underscore, a stop, a comma, a closing bracket)? */
+static bool breaks_after(char c)
+{
+    return c == '-' || c == '/' || c == '_' || c == '.' || c == ',' || c == ')' || c == ']' || c == '=';
+}
+
 /* A word too wide for a line, starting the line at 'start' with its first
  * letter at 'word': the index after the last character that still fits
- * (at least one character is taken, or nothing would ever move on). */
+ * (at least one character is taken, or nothing would ever move on). When
+ * what fits has a place to break SENSIBLY in it (just after a dash, a
+ * slash ...: breaks_after), past its first two letters, it breaks there
+ * instead: "kg/m^3" goes to the next line as "m^3", not as "^3". */
 static int hard_break(SdfFace face, const char *text, int start, int word, float size, float max_width, int flags)
 {
     int end = next_char(text, word);
@@ -54,6 +64,10 @@ static int hard_break(SdfFace face, const char *text, int start, int word, float
         const int more = next_char(text, end);
         if (!fits(face, text, start, more, size, max_width, flags)) break;
         end = more;
+    }
+    if (text[end] == '\0' || text[end] == ' ' || text[end] == '\n') return end;   /* the whole word fitted after all */
+    for (int at = end - 1; at > word + 1; at--) {
+        if (breaks_after(text[at])) return at + 1;
     }
     return end;
 }

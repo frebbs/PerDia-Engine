@@ -14,6 +14,8 @@
 #include "render3d/skin3d_internal.h"   /* skinned copies: their hooks (skin3d_gpu.c) */ /* the uniform blocks, the pipeline makers, the GPU geometry's hooks */
 #include "render3d/depth3d_blend_internal.h"   /* the blended sub-pass's hooks (render3d/depth3d_blend.h) */
 #include "render3d/depth3d_volume_internal.h"  /* the volumes' hooks (render3d/depth3d_volume.h) */
+#include "render3d/depth3d_points_internal.h"  /* the point sets' hooks (render3d/depth3d_points.h) */
+#include "render3d/depth3d_field_internal.h"   /* the height fields' hooks (render3d/depth3d_field.h) */
 #include "render3d/depth3d_sea_internal.h"     /* a planet's sea: its block of the lit shader (render3d/depth3d_sea.h) */
 #include "render3d/blackhole3d.h"      /* the black hole's distance and clock in its own units */
 
@@ -284,6 +286,8 @@ void depth3_shutdown(Depth3 *d)
     skin3_pass_shutdown(d);     /* the skinned copies' lists (a collecting pass may have them too) and GPU objects */
     depth3_blend_shutdown(d);   /* the blended quads' list (a collecting pass may have one too) and GPU objects */
     depth3_volume_shutdown(d);  /* the volumes' list (the same) and their pipeline (depth3d_volume_gpu.c) */
+    depth3_points_shutdown(d);  /* the point sets' list (the same) and their pipeline (depth3d_points_gpu.c) */
+    depth3_field_shutdown(d);   /* the height fields' list (the same) and their pipeline (depth3d_field_gpu.c) */
     depth3_space_shutdown(d);   /* the pattern spaces' runs (depth3d_space.c) */
     if (d->collecting || d->gpu == NULL) {
         SDL_memset(d, 0, sizeof *d);
@@ -329,7 +333,9 @@ static bool ensure_targets(Depth3 *d, Uint32 w, Uint32 h)
     }
     d->depth = make_texture(d->gpu, d->depth_format, SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET, d->samples, w, h);
     if (d->color == NULL || d->depth == NULL || (d->samples != SDL_GPU_SAMPLECOUNT_1 && d->color_msaa == NULL)) {
-        SDL_Log("depth3: render targets %u x %u failed: %s", (unsigned)w, (unsigned)h, SDL_GetError());
+        static bool told;   /* logged once: asked again every frame (a refusal by the GPU budget) it would fill the log */
+        if (!told) SDL_Log("depth3: render targets %u x %u failed: %s", (unsigned)w, (unsigned)h, SDL_GetError());
+        told = true;
         release_targets(d);
         return false;
     }
@@ -353,6 +359,7 @@ bool depth3_begin(Depth3 *d, Renderer *r)
     d->instance_count = 0;      /* the GPU geometry drawn this frame (depth3d_mesh.h, depth3d_terrain.h) */
     d->instances_dropped = 0;
     d->instances_anchored = 0;
+    d->gpu_run_count = 0;       /* the runs of GPU-written instances (depth3d_mesh.h) */
     d->terrain_count = 0;
     d->water_count = 0;
     d->sea_count = 0;
@@ -361,6 +368,8 @@ bool depth3_begin(Depth3 *d, Renderer *r)
     depth3_lights_begin(d);     /* no lights added yet (depth3d_lights.h) */
     depth3_blend_begin_frame(d);   /* no blended quads, their state back to its defaults (depth3d_blend.h) */
     depth3_volume_begin_frame(d);  /* no volumes (depth3d_volume.h) */
+    depth3_points_begin_frame(d);  /* no point sets (depth3d_points.h) */
+    depth3_field_begin_frame(d);   /* no height fields (depth3d_field.h) */
     depth3_space_begin_frame(d);   /* faces placed by the world until depth3_set_space (depth3d_space.h) */
     d->in_frame = false;
     if (d->collecting) {
@@ -489,7 +498,8 @@ static void fill_uniforms(const Depth3 *d, const Depth3Scene *s, Depth3FragmentU
          shadows ? SDL_clamp(s->shadow_strength, 0.0f, 1.0f) : 0.0f, 0.0f, 0.0f);
     set4(u->air, s->cloud_speed, SDL_clamp(s->cloud_cover, 0.0f, 1.0f), SDL_max(s->fog_falloff, 0.0f),
          SDL_max(s->sun_scatter, 0.0f));
-    set4(u->detail, SDL_max(s->detail_strength, 0.0f), SDL_max(s->detail_bump, 0.0f), SDL_max(s->specular_aa, 0.0f), 0.0f);
+    set4(u->detail, SDL_max(s->detail_strength, 0.0f), SDL_max(s->detail_bump, 0.0f), SDL_max(s->specular_aa, 0.0f), SDL_max(s->highlight_max, 0.0f));
+    u->reflect_info[3] = SDL_max(s->reflect_studio, 0.0f);   /* the studio needs no cube map (depth3d_reflect.c fills x, y, z) */
     for (int i = 0; i < DEPTH3_MAX_DETAILS; i++) {
         const bool on = i < d->detail_map.layers && (d->detail_map.loaded & (1u << i)) != 0;
         const float tile = s->detail_tile[i] > 0.0f ? s->detail_tile[i] : 2.0f;
@@ -578,7 +588,7 @@ static void write_sky_box(Depth3 *d, const Depth3Scene *scene)
 static void upload_frame(Depth3 *d, SDL_GPUCommandBuffer *cmd)
 {
     const Uint32 total = d->count + d->sky_count;   /* the sky box rides after the game's vertices */
-    if (total == 0 && d->instance_count == 0 && d->blend_count == 0 && !depth3_lights_pending(d)) return;
+    if (total == 0 && d->instance_count == 0 && d->gpu_run_count == 0 && d->blend_count == 0 && !depth3_lights_pending(d) && !depth3_points_chunks_pending(d)) return;
     SDL_GPUCopyPass *copy = SDL_BeginGPUCopyPass(cmd);
     if (total > 0) {
         const SDL_GPUTransferBufferLocation src = { .transfer_buffer = d->transfer, .offset = 0 };
@@ -588,6 +598,7 @@ static void upload_frame(Depth3 *d, SDL_GPUCommandBuffer *cmd)
     depth3_mesh_upload(d, copy);
     depth3_lights_upload(d, copy);
     depth3_blend_upload(d, copy);   /* nothing unless depth3_blend_prepare wrote instances */
+    depth3_points_upload_chunks(d, copy);   /* the point sets' chunk table, if any (depth3d_points_gpu.c) */
     SDL_EndGPUCopyPass(copy);
 }
 
@@ -630,7 +641,8 @@ static bool main_pass(Depth3 *d, SDL_GPUCommandBuffer *cmd, const Depth3Scene *s
         return false;
     }
     depth3_view_projection(scene, (float)d->width / (float)d->height, vu->view_projection);
-    if ((d->count > 0 || d->sky_count > 0 || d->instance_count > 0 || d->terrain_count > 0 || d->water_count > 0 || d->model_count > 0 || d->skin_count > 0) && shadow_ok) {
+    if ((d->count > 0 || d->sky_count > 0 || d->instance_count > 0 || d->gpu_run_count > 0 || d->terrain_count > 0 || d->water_count > 0 ||
+         d->model_count > 0 || d->skin_count > 0 || d->field_count > 0) && shadow_ok) {
         if (d->count > 0 && (d->cull.skip & RENDERER_SKIP_STREAM) == 0) {
             SDL_BindGPUGraphicsPipeline(pass, d->pipeline);
             const SDL_GPUBufferBinding binding = { .buffer = d->vertex_buffer, .offset = 0 };
@@ -641,6 +653,7 @@ static bool main_pass(Depth3 *d, SDL_GPUCommandBuffer *cmd, const Depth3Scene *s
         depth3_mesh_draw_lit(d, pass, cmd, vu, &uniforms);   /* the retained meshes' instances (depth3d_mesh.c) */
         depth3_model_draw_lit(d, pass, cmd, vu, &uniforms);   /* the textured models' copies (depth3d_model.c) */
         skin3_pass_draw_lit(d, pass, cmd, vu, &uniforms);     /* the skinned copies (skin3d_gpu.c) */
+        depth3_field_draw_lit(d, pass, cmd, vu, &uniforms);   /* the height fields, opaque (depth3d_field_gpu.c) */
         depth3_terrain_draw_lit(d, pass, cmd, scene, vu, &uniforms);   /* the ground (depth3d_terrain_gpu.c) */
         if (d->sky_count > 0) {
             /* The sky LAST of the opaque: the depth test leaves out, before

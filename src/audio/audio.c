@@ -89,11 +89,9 @@ void audio_mix(Audio *a, float *out, int frames)
     }
 
     /* Master volume, then a gentle "soft clip" so many loud sounds at once
-     * get squashed smoothly instead of crackling. */
-    for (int i = 0; i < frames * AUDIO_CHANNELS; i++) {
-        float x = SDL_clamp(out[i] * a->master_volume, -1.0f, 1.0f);
-        out[i] = x * (1.5f - 0.5f * x * x);
-    }
+     * get squashed smoothly instead of crackling (audio/audio_out.h: the
+     * step a host's mixer ends with too). */
+    audio_out_finish(out, frames * AUDIO_CHANNELS, a->master_volume);
 }
 
 /* SDL calls this from the audio thread when the stream needs more data.

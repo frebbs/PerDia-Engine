@@ -8,7 +8,7 @@ First-person games, worlds from a seed, planets, stations and skies, drawn live 
   <sub>Four stretches of one engine, all drawn live: the courtyard and the lit halls of its example, a generated planet from the planet viewer, and a black hole in the labs.</sub>
 </p>
 
-<p align="center"><sub>C17 &middot; SDL3 &middot; SDL_GPU on Vulkan &middot; Linux &middot; no editor, no scripting language &middot; engine 0.110</sub></p>
+<p align="center"><sub>C17 &middot; SDL3 &middot; SDL_GPU on Vulkan &middot; Linux &middot; no editor, no scripting language &middot; engine 0.131</sub></p>
 
 <p align="center"><sub>Published from a private working repository in my own GitLab, which keeps the full history from the very first commit. This public copy is squashed at each release, so <a href="CHANGELOG.md">CHANGELOG.md</a> is the history here.</sub></p>
 
@@ -21,6 +21,8 @@ surfaces, smoke and fire) and brings what a first-person game is made of: levels
 doors, pickups, machines and walkers that fight back, a pack, save slots, an interface toolkit. Generators make
 planets and terrain from a seed. It is for first-person games and games on foot, in a ship or on a station in lit 3D,
 and for tools that show or export generated worlds.
+
+The engine also drives simulations and tools on the GPU (compute shaders, Fourier transforms, neighbour grids, a million points drawn from GPU buffers, volumes and height fields) and hosts that teach (graphs, typeset maths, guided tours, narration).
 
 Its sibling, **[PerDia Arcade Engine](https://github.com/frebbs/PerDia-Arcade-Engine)**, is the engine for 2D and projected-3D arcade and space games (side views,
 top-down rooms, shooters, flight in a projected 3D); this one is the engine for lit 3D with a depth buffer. A game
@@ -42,6 +44,14 @@ Everything below is drawn by the engine's own programs: its example `halls/`, th
     <td width="33%"><img src="docs/media/view-orbit.jpg" alt="A small generated planet against stars and the Milky Way: blue seas, green lowland, brown highland and white snowy peaks, lit from one side"><br><sub><b>A planet from orbit:</b> made from a seed and a few numbers</sub></td>
     <td width="33%"><img src="docs/media/view-coast.jpg" alt="The same kind of planet from a few tens of metres up: snow-capped mountains above green slopes and a blue lake with a sandy shore, the readout of the viewer at the bottom left"><br><sub><b>The same planet, 60 m up:</b> eight levels finer below the camera; the readout is the viewer</sub></td>
     <td width="33%"><img src="docs/media/labs-wormhole.jpg" alt="A sphere in a starry sky showing the sky of another galaxy through it, with a thin bright ring and stars bent round its edge"><br><sub><b>A wormhole:</b> another sky seen through a sphere (the labs)</sub></td>
+  </tr>
+</table>
+
+<table>
+  <tr>
+    <td width="33%"><img src="docs/media/labs-neighbours.jpg" alt="A glass box full of soft spheres coloured blue where a sphere is alone and red where it is crowded, a splash of them thrown up one side"><br><sub><b>A neighbour grid:</b> 262,144 spheres found by their neighbours on the GPU (the labs)</sub></td>
+    <td width="33%"><img src="docs/media/labs-field.jpg" alt="A square tank of rippling water on legs over a lined screen, bright caustic rings spread on the screen below it"><br><sub><b>Water in a tank:</b> refraction and caustics from one GPU buffer (the labs)</sub></td>
+    <td width="33%"><img src="docs/media/labs-graph.jpg" alt="A panel with a graph of a damped spring's position and velocity over time and, under it, its phase portrait as a fading spiral"><br><sub><b>A graph:</b> a spring in time and in phase, in the interface (the labs)</sub></td>
   </tr>
 </table>
 
@@ -71,6 +81,9 @@ fog, a space or planet sky with clouds, and an HDR target that the bloom and ton
 shaded; only the sun casts shadows. Meshes kept on the GPU are drawn by instancing (`render3d/depth3d_mesh.h`), and anything
 outside the camera or a shadow map is culled first (`render3d/depth3d_cull.h`).
 How to use it: [the lit pass](docs/guide/3d-lit-pass.md) and [the depth cookbook](docs/guide/cookbook-depth.md), "Point lights"; the halls example, `PERDIA_HALLS_LIGHTS=400 ./build/halls/perdia_halls`.
+
+The picture's look is the choice of a game or a host (`PostLook`, `renderer_set_look`): the bloom spreads a share of each bright pixel's light and makes none, with a ceiling so that one highlight or a heap of points glows no wider than a lamp, and a neutral tone map (`POST_TONE_NEUTRAL`) shows colours as they are and keeps the hue of bright ones. `Depth3Scene.highlight_max` caps a mirror's highlight, `Depth3Scene.reflect_studio` gives shiny faces a studio to mirror under a black sky, and `Depth3Scene.ambient_occlusion` shades corners and the ground under things.
+How to use it: [the lit pass](docs/guide/3d-lit-pass.md); labs `LOOK`, `AMBIENT OCCLUSION` and `REFLECTIONS`.
 
 ### Textured surfaces with relief, shine and glow
 
@@ -138,7 +151,8 @@ camera and scripted tours; `perdia_gen` writes the same planet to a glTF file wi
 ./build/view/perdia_view --seed 42                                 # drag: orbit   wheel: height   N / P / R: seed
 ./build/gen/perdia_gen planet --seed 1977 --out planet-1977.glb    # no window, no GPU
 ```
-How to use it: [view/README.md](view/README.md), [gen/README.md](gen/README.md); lab `PLANET 3D`; [the lit pass](docs/guide/3d-lit-pass.md), "A whole planet".
+Near the ground it goes on: the air from orbit to the street with night lights (`render3d/depth3d_air.h`, in any unit of length), a cloud deck (`depth3d_clouds.h`), a sea down to the beach (`depth3d_sea.h`), ground detail per pixel (`depth3d_ground.h`), forests, fields and hedges (`render3d/flora3d.h`) and a map-style camera (`render3d/planet_cam3d.h`). A town is made from a seed too: its plan (`systems/cityplan.h`), buildings from a lot and a use (`render3d/building3d.h`), the whole town with levels of detail (`render3d/town3d.h`), traffic on its roads (`render3d/traffic3d.h`) and skinned people and animals on its streets (`render3d/skin3d.h`).
+How to use it: [view/README.md](view/README.md), [gen/README.md](gen/README.md); labs `PLANET 3D`, `PLANET AIR`, `CLOUDS`, `PLANET SEA`, `GROUND DETAIL`, `FOREST`, `CITY PLAN`, `BUILDINGS`, `TOWN`, `STREETS`, `PEOPLE`; [the lit pass](docs/guide/3d-lit-pass.md), "A whole planet".
 
 ### Black holes and wormholes
 
@@ -151,6 +165,70 @@ A black hole in the sky (`Depth3Scene.hole`) has its rays traced through the orb
 ring, the disc bent over the top and under the bottom, the approaching side brighter and bluer. `render3d/blackhole3d.h` holds the same physics in C
 for the tests. A wormhole (`Depth3Scene.wormhole`, `render3d/wormhole3d.h`) shows the sky of another galaxy through a sphere, its rays traced on the CPU into a table the shader reads.
 How to use it: [the depth cookbook](docs/guide/cookbook-depth.md), "A black hole in the sky"; labs `BLACK HOLE` and `WORMHOLE`.
+
+### GPU compute for simulations
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/media/labs-fft.jpg" alt="Three squares side by side: a turning square, its spectrum as a bright cross with a hot centre, and the potential of four masses drawn as nested contour lines with deep wells"><br><sub><b>The Fourier transform:</b> a field, its spectrum and the potential of four masses, on the GPU (FFT)</sub></td>
+    <td width="50%"><img src="docs/media/labs-gpu-written.jpg" alt="A disc of twenty thousand small crates laid in spiral rows on a dark green sea, all of it written by compute shaders"><br><sub><b>Written on the GPU:</b> a sea and its crates, from compute shaders (GPU WRITTEN)</sub></td>
+  </tr>
+</table>
+
+`render/gpu_compute.h` runs compute shaders on the frame's command buffer, with 2D and 3D textures and storage buffers that they write and any shader reads; a host may bring its own shaders. Built on it: a Fourier transform in 1D, 2D and 3D (`render/gpu_fft.h`: 2.8 ms for 256^3 there and back on an RX 7900 XT) with a periodic Poisson solver for gravity (`render/gpu_poisson.h`); a neighbour grid rebuilt every frame (`render/gpu_neighbours.h`, `render/gpu_scan.h`, `assets/shaders/engine_neighbours.glsl`: about 0.2 ms to build and 0.8 ms to search a million particles on an RX 7900 XT); and meshes and instances that a compute shader writes and the lit pass draws without the CPU (`render3d/depth3d_gpu_run.h`). `render/gpu_budget.h` weighs every GPU buffer and texture before SDL is asked, and refuses what would pass the budget of the program or leave the card too little memory.
+How to use it: labs `COMPUTE`, `FFT`, `NEIGHBOURS`, `GPU WRITTEN` and `GPU BUDGET`; [engine work](docs/guide/09-engine-work.md).
+
+### Drawn straight from GPU buffers
+
+<table>
+  <tr>
+    <td width="33%"><img src="docs/media/labs-points.jpg" alt="A spiral galaxy of four hundred thousand stars in pink, white and gold, with a dark cube in front of it, under a starry sky"><br><sub><b>Point sets:</b> 400,000 stars, one draw call (POINTS)</sub></td>
+    <td width="33%"><img src="docs/media/labs-volume.jpg" alt="A glowing blue and orange cloud rising from a tiled floor beside a grey post, under stars"><br><sub><b>A volume:</b> a cloud ray-marched in the lit pass (VOLUME)</sub></td>
+    <td width="33%"><img src="docs/media/labs-isosurface.jpg" alt="A blue shiny drop above and below an orange ring on a grey tiled floor, lit as a solid"><br><sub><b>An isosurface:</b> the skin of a field at one level (ISOSURFACE)</sub></td>
+  </tr>
+</table>
+
+What a compute shader writes is drawn from where it lies. A point set (`render3d/depth3d_points.h`) is a storage buffer of soft round spots, read by the vertex shader by number: a million points are one draw call, where a retained mesh stops at 32,768 copies. A volume (`render3d/depth3d_volume.h`) is a box filled by a 3D texture and ray-marched, and may be drawn as a lit surface at one level of its field. A height field (`render3d/depth3d_field.h`) is a grid of values drawn as water in a tank, with refraction to a lined floor, caustics by the lens law, a tint, reflection of the sky and glints, and the water may stand on a glass floor over a screen that it focuses; or as a coloured map.
+How to use it: labs `POINTS`, `VOLUME`, `ISOSURFACE` and `FIELD`.
+
+### Vast ranges of scale
+
+<p align="center">
+  <img src="docs/media/labs-vast-scale.jpg" alt="A faint cube of blue dots round a glowing orange point in black space, a scale bar of 200 thousand light years at the lower right" width="800"><br>
+  <sub>A box of 10^23 m with a camera that zooms to a planet; the scale bar is in light years.</sub>
+</p>
+
+`render3d/vast3d.h` gives a host a camera that zooms from hundreds of megaparsecs to a planet: places in two levels (an anchor and an offset in doubles), a zoom at the same pace at every scale, a fly-to path, scale layers cross-faded and a scale bar in AU, parsecs or light years. `render3d/depth3d_vast.h` draws relative to the eye, and a point set may be split into chunks so that a galaxy stays steady seen from any of its stars. `render3d/orient3d.h` gives a mirrored camera basis for a world that is right-handed.
+How to use it: lab `VAST SCALE`.
+
+### Interfaces that teach
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/media/labs-formula.jpg" alt="A page of typeset equations in three columns, with a large fraction in the middle whose denominator is lit in blue"><br><sub><b>Typeset maths:</b> fractions, roots, sums and integrals laid out as a textbook does, parts lit by name (FORMULA)</sub></td>
+    <td width="50%"><img src="docs/media/labs-ui-teach.jpg" alt="A small panel of controls, a readout with a lit frame and a blue arrow pointing at it from a coach card that says step 4 of 6"><br><sub><b>A guided tour:</b> a lit piece and an arrow from the card (UI TEACH)</sub></td>
+  </tr>
+</table>
+
+The interface learned to explain itself. Graphs (`ui/ui_graph.h`) draw series against time and one against another as a phase portrait, and never print "nan". Panels can be moved and folded by a person, and the interface has its own size (`ui_set_scale`); a panel taller than its room scrolls (`ui/ui_scroll.h`); every slider and stepper number can be scrubbed, typed and held (`ui/ui_number.h`). `ui/ui_teach.h` has hover tips, sections that open, a spotlight and a coach card for a guided tour with an arrow to what it lights, and the arrow may point at a place the caller gives. `render/formula.h` and `ui/ui_formula.h` lay out and draw maths written as TeX-like markup, with named parts that are lit and hovered; `ui/ui_drag.h` has cards dragged into slots and into order.
+How to use it: [screens and HUD](docs/guide/05-screens-and-hud.md); labs `GRAPH`, `UI PANELS`, `UI SCROLL`, `UI NUMBERS`, `UI TEACH`, `FORMULA` and `UI DRAG`.
+
+### Hosts: programs that are no game
+
+A host is a program that uses the engine and is no game (`core/host.h`). It keeps its options like a game's: display, graphics and access pages with a saved `settings.cfg` (`core/host_settings.h`, `ui/ui_settings.h`), and a mixer (`audio/host_audio.h`) with a narrating voice, sounds, live sources pulled on the audio thread and a duck that lowers the rest while the voice speaks. `PERDIA_HIDDEN=1` runs it with no window on any screen, for recording and tests. A host's own shaders are compiled with it (`perdia_add_host ... SHADER_SOURCES`), and a project outside the engine can build hosts alone.
+How to use it: [engine work](docs/guide/09-engine-work.md); labs `HOST SETTINGS` and `HOST AUDIO`.
+
+### Built on it: PerDia Physics
+
+<table>
+  <tr>
+    <td width="33%"><img src="docs/media/physics-hydrogen.jpg" alt="A hydrogen orbital as a faint glowing cloud of orange, pink and blue lobes meeting at a red nucleus among stars"><br><sub><b>Hydrogen:</b> an orbital cloud ray-marched by compute shaders</sub></td>
+    <td width="33%"><img src="docs/media/physics-milky-way-earth.jpg" alt="The Earth seen from space with Australia and New Zealand in orange and green and the seas in deep blue"><br><sub><b>The Earth:</b> a world turning in the Milky Way world</sub></td>
+    <td width="33%"><img src="docs/media/physics-kilonova.jpg" alt="A great blue cloud of debris thrown out round a bright point with a narrow white jet through it, among stars"><br><sub><b>A kilonova:</b> two neutron stars merging, drawn from GPU buffers</sub></td>
+  </tr>
+</table>
+
+PerDia Physics is a program built on the engine: thirty-nine experiments in lit 3D, each showing one law of nature, with twenty-four spoken maths lessons, guided tours and narration. The heavy work is on the GPU: orbital clouds ray-marched by compute shaders, up to two million stars and dark matter drawn from GPU buffers. Most of versions 0.100 to 0.131 were built for it, and every such feature went into the engine with a lab of its own. It lives in a repository of its own.
 
 ### Shapes, props and fittings
 
@@ -253,16 +331,16 @@ How to use it: [the files of a game and a tick](docs/guide/02-files-and-tick.md)
 
 ### The labs: one small world for each feature
 
-One program, `perdia_labs` (`labs/`), holds a lab for each engine feature, 44 of them, so a feature can be seen, played and tested on its own. Each is one file, `labs/game/lab_<name>.c`, in a group; a group is the
+One program, `perdia_labs` (`labs/`), holds a lab for each engine feature, 78 of them, so a feature can be seen, played and tested on its own. Each is one file, `labs/game/lab_<name>.c`, in a group; a group is the
 unit of testing (`ctest -R labs.<group>`). [labs/README.md](labs/README.md) says what each shows.
 
 | Group | Labs |
 |---|---|
-| `lit`: the lit pass | ANCHORED, BLACK HOLE, BLEND, FACETED SHAPES, LATHE 3D, MESH REFILL, MODEL, NOISE 3D, PLANET 3D, PROPS SKIN, REFLECTIONS, SPINNING HABITAT, SURFACE, WEAPON VIEW, WORMHOLE |
-| `world`: things that live in a level | LEVEL TEXT, MACHINES, PACK, PROJECTILES, REPEATING TRACK, UNITS, WALKERS |
-| `ui`: the interface | DIALOGUE, JOURNAL, LAYERS, SCREEN LAYOUT, SCRIPT, SDF FONT, STORY FRONT END, THEME FACE, TITLE LAYOUT, UI, UI SCREEN, VECFONT |
+| `lit`: the lit pass | AMBIENT OCCLUSION, ANCHORED, BLACK HOLE, BLEND, CLOUDS, COMPUTE, FACETED SHAPES, FFT, FIELD, GPU BUDGET, GPU WRITTEN, GROUND DETAIL, ISOSURFACE, LATHE 3D, LOOK, MESH REFILL, MODEL, NEIGHBOURS, NOISE 3D, PLANET 3D, PLANET AIR, PLANET CAMERA, PLANET SEA, PLANET SURFACE, POINTS, PROPS SKIN, REFLECTIONS, SPINNING HABITAT, SURFACE, VAST SCALE, VOLUME, WEAPON VIEW, WORMHOLE |
+| `world`: things that live in a level | BUILDINGS, CITY PLAN, FOREST, LEVEL TEXT, MACHINES, PACK, PEOPLE, PROJECTILES, REPEATING TRACK, STREETS, TOWN, TOWN CAMERA, UNITS, WALKERS |
+| `ui`: the interface | DIALOGUE, FORMULA, GRAPH, HOST SETTINGS, JOURNAL, LAYERS, SCREEN LAYOUT, SCRIPT, SDF FONT, STORY FRONT END, THEME FACE, TITLE LAYOUT, UI, UI DRAG, UI NUMBERS, UI PANELS, UI SCREEN, UI SCROLL, UI TEACH, VECFONT |
 | `save` | SAVE SLOTS, SLOT LIST, SNAPSHOT |
-| `controls`, `sound` | POINTER STICK, WANTS BACK; SYNTH |
+| `controls`, `sound` | POINTER STICK, WANTS BACK; HOST AUDIO, SYNTH |
 | `basics` | BAKE TEXT, EFFECTS, HELLO, JOBS |
 
 <table>
@@ -279,7 +357,12 @@ unit of testing (`ctest -R labs.<group>`). [labs/README.md](labs/README.md) says
   <tr>
     <td width="33%"><img src="docs/media/labs-sdffont.jpg" alt="The same words in two weights of a real font and in the vector font, at sizes from 12 to 96, with kerning pairs and tabular digits"><br><sub><b>SDF font:</b> Inter from a distance-field atlas, beside the vector face</sub></td>
     <td width="33%"><img src="docs/media/labs-weapon-view.jpg" alt="A white gun in first person over a floor of tiles with a cube beside it and a tracer flying away"><br><sub><b>Weapon view:</b> sway, bob, kick and raise from a few numbers</sub></td>
-    <td width="33%"></td>
+    <td width="33%"><img src="docs/media/labs-vast-scale.jpg" alt="A faint cube of blue dots round a glowing orange point in black space, a scale bar of 200 thousand light years at the lower right"><br><sub><b>Vast scale:</b> a camera from a box of 10^23 m down to a planet</sub></td>
+  </tr>
+  <tr>
+    <td width="33%"><img src="docs/media/labs-volume.jpg" alt="A glowing blue and orange cloud rising from a tiled floor beside a grey post, under stars"><br><sub><b>Volume:</b> a cloud ray-marched in the lit pass</sub></td>
+    <td width="33%"><img src="docs/media/labs-isosurface.jpg" alt="A blue shiny drop above and below an orange ring on a grey tiled floor, lit as a solid"><br><sub><b>Isosurface:</b> the skin of a field at one level, lit as a solid</sub></td>
+    <td width="33%"><img src="docs/media/labs-ui-teach.jpg" alt="A small panel of controls, a readout with a lit frame and a blue arrow pointing at it from a coach card that says step 4 of 6"><br><sub><b>UI teach:</b> a lit piece and an arrow from the coach card</sub></td>
   </tr>
 </table>
 
@@ -301,7 +384,7 @@ unit of testing (`ctest -R labs.<group>`). [labs/README.md](labs/README.md) says
 
 | Tier | Command | What it runs |
 |---|---|---|
-| Quick | `tools/check.sh build quick` | Builds, then every test not labelled `slow` (112 of the 122 tests of the default build); for while a change is written |
+| Quick | `tools/check.sh build quick` | Builds, then every test not labelled `slow` (144 of the 154 tests of the default build); for while a change is written |
 | Full | `tools/check.sh build full` | Every test, once, when a change is finished |
 | Gate | `tools/check_games.sh <build>` | The engine, halls, labs and the starter (as it is and as a generated game); before a release |
 | By hand | `ctest -R labs.lit`, `cmake --build build --target tidy` | One lab group; clang-tidy |
@@ -385,11 +468,11 @@ A Debug build has the sanitizers (`-DPERDIA_SANITIZE=OFF` turns them off); a Rel
 
 ## ▸ Status and roadmap
 
-**Version 0.110.** Solid: the lit pass and everything under "What it can do" has a header, a reference page, a test and a lab; the default build passes its tests on the Linux machine.
+**Version 0.131.** Solid: the lit pass and everything under "What it can do" has a header, a reference page, a test and a lab; the default build passes its tests on the Linux machine.
 Not solid, and said plainly: it is pre-1.0 and its contract may change (each [CHANGELOG.md](CHANGELOG.md) entry says what a game does); it has been checked on Linux with Vulkan only (the macOS and Metal path is documented, not part of the current checks);
-the `2d` and `3d` parts of the arcade kind are still in `src/`, to be cut out piece by piece; options chosen in the overlay of a game are not saved between runs; gamepad input for hosts, a scrolling region and a few other limits are open debts in [TECH_DEBT.md](TECH_DEBT.md).
+the `2d` and `3d` parts of the arcade kind are still in `src/`, to be cut out piece by piece; options chosen in the overlay of a game are not saved between runs; gamepad input for hosts and a few other limits are open debts in [TECH_DEBT.md](TECH_DEBT.md).
 
-Built since 0.79: a planet from orbit to the street (air and night lights, a cloud deck, a sea down to the beach, forests, fields and close-up ground; a map-style camera), a town from a seed (its plan, buildings from a lot and a use, levels of detail, traffic and people on its streets), skinned and animated people and animals, volumes and GPU compute in the lit pass, and for hosts an options screen, graphs and panels a person moves and folds. Each has its lab; [CHANGELOG.md](CHANGELOG.md) has the details.
+Built since 0.79: a planet from orbit to the street (air and night lights, a cloud deck, a sea down to the beach, forests, fields and close-up ground; a map-style camera), a town from a seed (its plan, buildings from a lot and a use, levels of detail, traffic and people on its streets), skinned and animated people and animals. Since 0.100: GPU compute and its maths (a Fourier transform, a Poisson solver, a neighbour grid, a prefix sum, meshes written on the GPU, a memory budget); points, volumes, isosurfaces and height fields drawn straight from GPU buffers; the picture's look (a glow that spreads light, a neutral tone map, ambient occlusion, a studio to mirror); a camera across vast ranges of scale; interfaces that teach (graphs, scrolling panels, numbers scrubbed and typed, tips, guided tours, typeset maths, dragging); and hosts with settings, sound and hidden runs. Each has its lab; [CHANGELOG.md](CHANGELOG.md) has the details.
 
 Still to be built here: a glow picture of a surface off a rig, particles in the lit pass, a game event with a 3D point, exposure and bloom set in the scene. Then levels that respond (links, lights that live, fire, lifts), sound and music,
 a viewer for a world being built, and players and agents that share one kind of input (a person, a bot, a replay, a peer). [PLAN.md](PLAN.md) has the steps.

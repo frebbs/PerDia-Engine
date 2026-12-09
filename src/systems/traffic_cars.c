@@ -371,9 +371,9 @@ static bool ways_cross(const Traffic *t, int f0, int t0, int f1, int t1)
     (void)tr_turn(t, f1, t1, &b0, &bc, &b1);
     enum { SAMPLES = 7 };
     for (int i = 0; i <= SAMPLES; i++) {
-        const Vec2 p = tr_bezier(a0, ac, a1, (float)i / SAMPLES, NULL);
+        const Vec2 p = tr_bezier(a0, ac, a1, (float)i / (float)SAMPLES, NULL);
         for (int k = 0; k <= SAMPLES; k++) {
-            if (vec2_length(vec2_sub(p, tr_bezier(b0, bc, b1, (float)k / SAMPLES, NULL))) < CLEARANCE) return true;
+            if (vec2_length(vec2_sub(p, tr_bezier(b0, bc, b1, (float)k / (float)SAMPLES, NULL))) < CLEARANCE) return true;
         }
     }
     return false;
@@ -659,7 +659,7 @@ void tr_vehicles_step(Traffic *t, float dt, Vec2 eye)
             const TrafficVehicle *v = &t->vehicles[i];
             if (v->state != TRAFFIC_VEHICLE_DRIVING) continue;
             if (v->coarse && (t->steps + (Uint64)i) % TRAFFIC_COARSE_STEPS != 0) continue;
-            move_vehicle(t, i, k > t->lane_first[l] ? t->lane_items[k - 1] : -1, v->coarse ? dt * TRAFFIC_COARSE_STEPS : dt);
+            move_vehicle(t, i, k > t->lane_first[l] ? t->lane_items[k - 1] : -1, v->coarse ? dt * (float)TRAFFIC_COARSE_STEPS : dt);
         }
     }
     search_routes(t, SDL_max(t->desc.searches / 2, 1));   /* 5. */

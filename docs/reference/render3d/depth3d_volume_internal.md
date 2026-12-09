@@ -36,6 +36,8 @@ typedef struct Depth3VolumeUniforms {
     float axis_y[4];   /* ... its second */
     float axis_z[4];   /* ... its third */
     float march[4];    /* x: brightness, y: density, z: one step (world units), w: the most steps a ray takes */
+    float surface[4];  /* x: the surface's level (0: a haze), y: its shine 0..1, z: its gloss 0..1, w: unused */
+    float surface_light[4];   /* x: the scene's studio strength, y: its highlight ceiling (filled at the draw, from the frame's Scene block: depth3_volume_draw), z, w: unused */
 } Depth3VolumeUniforms;
 ```
 

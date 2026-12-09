@@ -14,7 +14,8 @@ layout(set = 3, binding = 0) uniform Params {
     float crt;         // 0 = off, 1 = on
     float scanlines;   // scanline count over the image height
     vec2  texel;       // size of ONE output pixel in texture coordinates (1/width, 1/height)
-    vec2  pad;         // unused: keeps the block a multiple of 16 bytes, like the C struct
+    float tone;        // which tone map: 0 the film curve (aces), 1 the neutral one (neutral)
+    float pad;         // unused: keeps the block a multiple of 16 bytes, like the C struct
 };
 
 // Colour fringing at the very edge of the screen, in real pixels. Measured
@@ -31,6 +32,31 @@ const float FRINGE_PIXELS = 2.0;
 vec3 aces(vec3 x)
 {
     return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
+}
+
+// THE NEUTRAL tone map (the Khronos group's "PBR Neutral", 2024): colours
+// up to about 0.76 are shown AS THEY ARE (the film curve above darkens and
+// adds contrast everywhere), and only what is brighter is compressed
+// towards 1, the WHOLE colour scaled by one number, so its hue is kept: a
+// bright orange stays orange where the film curve, working on red, green
+// and blue each alone, turns it yellow and then white. Only the very
+// brightest light is let fade towards white ('desaturation'). The curve for
+// a picture that must be READ (a colour scale, a diagram): what is drawn
+// is what is seen.
+vec3 neutral(vec3 color)
+{
+    const float start = 0.8 - 0.04;      // compression starts here
+    const float desaturation = 0.15;
+    float low = min(color.r, min(color.g, color.b));
+    float offset = low < 0.08 ? low - 6.25 * low * low : 0.04;   // takes off the 4 % a surface mirrors
+    color -= offset;
+    float peak = max(color.r, max(color.g, color.b));
+    if (peak < start) return clamp(color, 0.0, 1.0);
+    float d = 1.0 - start;
+    float new_peak = 1.0 - d * d / (peak + d - start);           // peak start..infinity -> start..1
+    color *= new_peak / peak;
+    float g = 1.0 - 1.0 / (desaturation * (peak - new_peak) + 1.0);
+    return clamp(mix(color, vec3(new_peak), g), 0.0, 1.0);
 }
 
 vec3 hdr_at(vec2 uv)
@@ -56,7 +82,7 @@ void main()
         hdr = hdr_at(v_uv);
     }
 
-    vec3 color = aces(hdr * exposure);
+    vec3 color = tone > 0.5 ? neutral(hdr * exposure) : aces(hdr * exposure);
 
     if (crt > 0.5) {
         // Scanlines: darken between the lines with a smooth cosine wave.

@@ -1,0 +1,120 @@
+// =============================================================================
+// assets/shaders/engine_scan.comp: one level of an exclusive prefix sum
+// (render/gpu_scan.h)
+//
+// One GROUP of 256 threads takes a BLOCK of 1024 numbers of one level of the
+// scan. The level is either the caller's array (flag ARRAY: read from 'src',
+// written to 'dst'; numbers at or past job.w, the length of 'src', read as 0)
+// or one of the levels of sums in 'scratch', starting at where.x.
+//   job.x 0, REDUCE: the block's sum goes to scratch[where.y + block], the
+//         level above.
+//   job.x 1, SCAN:   the block is replaced by its exclusive running sums,
+//         each plus scratch[where.y + block] (flag ABOVE: the scanned sum
+//         of the blocks before this one) or plus 0 (the top level).
+// The level's numbers past job.y are neither read nor written.
+//
+// IN A BLOCK. The group reads its 1024 numbers side by side into shared
+// memory (thread t takes numbers t, t + 256, t + 512, t + 768: neighbouring
+// threads, neighbouring addresses), then each thread takes FOUR NEIGHBOURING
+// numbers, 4t .. 4t + 3, and adds them up. The 256 sums are scanned across
+// the group by Hillis and Steele's method: in round r every thread adds the
+// sum 2^r places before it (read, barrier, write, barrier), so after 8
+// rounds each holds the sum of itself and everything before it. Minus its
+// own sum, that is where its four start; it writes their running sums back
+// into shared memory, and the group writes the block out side by side again.
+// =============================================================================
+#version 450
+layout(local_size_x = 256) in;
+
+const uint THREADS = 256u;
+const uint PER_THREAD = 4u;
+const uint BLOCK = 1024u;
+const uint FLAG_ARRAY = 1u;
+const uint FLAG_ABOVE = 2u;
+
+layout(std430, set = 0, binding = 0) readonly buffer In {
+    uint src[];
+};
+layout(std430, set = 1, binding = 0) buffer Out {
+    uint dst[];
+};
+layout(std430, set = 1, binding = 1) buffer Scratch {
+    uint scratch[];
+};
+layout(set = 2, binding = 0) uniform Pass {
+    uvec4 job;     // x: mode (0 reduce, 1 scan), y: numbers at this level, z: groups along x, w: numbers 'src' holds
+    uvec4 where;   // x: this level's start in scratch, y: the level above's start, z: flags, w: unused
+};
+
+shared uint tile[BLOCK];
+shared uint sums[THREADS];
+
+// Number i of this level (0 past its end, and past the array's).
+uint load(uint i)
+{
+    if (i >= job.y) return 0u;
+    if ((where.z & FLAG_ARRAY) != 0u) return i < job.w ? src[i] : 0u;
+    return scratch[where.x + i];
+}
+
+void store(uint i, uint v)
+{
+    if (i >= job.y) return;
+    if ((where.z & FLAG_ARRAY) != 0u) {
+        dst[i] = v;
+    } else {
+        scratch[where.x + i] = v;
+    }
+}
+
+void main()
+{
+    uint block = gl_WorkGroupID.x + gl_WorkGroupID.y * job.z;
+    uint me = gl_LocalInvocationID.x;
+    uint base = block * BLOCK;
+    if (base >= job.y) return;   // past the level, in the last row of groups: the whole group leaves together
+
+    if (job.x == 0u) {   // REDUCE: any grouping adds up the same
+        sums[me] = load(base + me) + load(base + me + THREADS) + load(base + me + 2u * THREADS) +
+                   load(base + me + 3u * THREADS);
+        memoryBarrierShared();
+        barrier();
+        for (uint width = THREADS / 2u; width > 0u; width >>= 1u) {
+            if (me < width) sums[me] += sums[me + width];
+            memoryBarrierShared();
+            barrier();
+        }
+        if (me == 0u) scratch[where.y + block] = sums[0];
+        return;
+    }
+
+    // SCAN
+    for (uint k = 0u; k < PER_THREAD; k++) tile[k * THREADS + me] = load(base + k * THREADS + me);
+    memoryBarrierShared();
+    barrier();
+    uint mine[PER_THREAD];
+    uint total = 0u;
+    for (uint k = 0u; k < PER_THREAD; k++) {
+        mine[k] = tile[me * PER_THREAD + k];
+        total += mine[k];
+    }
+    sums[me] = total;
+    memoryBarrierShared();
+    barrier();
+    for (uint gap = 1u; gap < THREADS; gap <<= 1u) {
+        uint add = me >= gap ? sums[me - gap] : 0u;
+        barrier();
+        sums[me] += add;
+        memoryBarrierShared();
+        barrier();
+    }
+    uint run = sums[me] - total;   // what comes before this thread's four in the block
+    if ((where.z & FLAG_ABOVE) != 0u) run += scratch[where.y + block];
+    for (uint k = 0u; k < PER_THREAD; k++) {
+        tile[me * PER_THREAD + k] = run;
+        run += mine[k];
+    }
+    memoryBarrierShared();
+    barrier();
+    for (uint k = 0u; k < PER_THREAD; k++) store(base + k * THREADS + me, tile[k * THREADS + me]);
+}

@@ -6,7 +6,7 @@
 
 - [About](#about) · [Example](#example)
 - Types: [`Basis3`](#basis3), [`Quat`](#quat), [`View3R`](#view3r)
-- Functions: [`basis3_identity`](#basis3_identity), [`basis3_from_yaw_pitch_roll`](#basis3_from_yaw_pitch_roll), [`basis3_orthonormalise`](#basis3_orthonormalise), [`basis3_to_world`](#basis3_to_world), [`basis3_to_local`](#basis3_to_local), [`quat_identity`](#quat_identity), [`quat_from_axis_angle`](#quat_from_axis_angle), [`quat_from_yaw_pitch_roll`](#quat_from_yaw_pitch_roll), [`quat_mul`](#quat_mul), [`quat_conjugate`](#quat_conjugate), [`quat_normalise`](#quat_normalise), [`quat_rotate`](#quat_rotate), [`quat_to_basis`](#quat_to_basis), [`quat_from_basis`](#quat_from_basis), [`quat_slerp`](#quat_slerp-quat_nlerp), [`quat_nlerp`](#quat_slerp-quat_nlerp), [`view3r_init`](#view3r_init), [`view3r_init_angles`](#view3r_init_angles), [`view3r_from_view3`](#view3r_from_view3), [`view3r_from_camera`](#view3r_from_camera-view3r_project-view3r_depth-view3r_sphere_visible), [`view3r_project`](#view3r_from_camera-view3r_project-view3r_depth-view3r_sphere_visible), [`view3r_depth`](#view3r_from_camera-view3r_project-view3r_depth-view3r_sphere_visible), [`view3r_sphere_visible`](#view3r_from_camera-view3r_project-view3r_depth-view3r_sphere_visible)
+- Functions: [`basis3_identity`](#basis3_identity), [`basis3_from_yaw_pitch_roll`](#basis3_from_yaw_pitch_roll), [`basis3_orthonormalise`](#basis3_orthonormalise), [`basis3_mirrored`](#basis3_mirrored), [`basis3_is_mirrored`](#basis3_is_mirrored), [`basis3_to_world`](#basis3_to_world), [`basis3_to_local`](#basis3_to_local), [`quat_identity`](#quat_identity), [`quat_from_axis_angle`](#quat_from_axis_angle), [`quat_from_yaw_pitch_roll`](#quat_from_yaw_pitch_roll), [`quat_mul`](#quat_mul), [`quat_conjugate`](#quat_conjugate), [`quat_normalise`](#quat_normalise), [`quat_rotate`](#quat_rotate), [`quat_to_basis`](#quat_to_basis), [`quat_from_basis`](#quat_from_basis), [`quat_slerp`](#quat_slerp-quat_nlerp), [`quat_nlerp`](#quat_slerp-quat_nlerp), [`view3r_init`](#view3r_init), [`view3r_init_angles`](#view3r_init_angles), [`view3r_from_view3`](#view3r_from_view3), [`view3r_from_camera`](#view3r_from_camera-view3r_project-view3r_depth-view3r_sphere_visible), [`view3r_project`](#view3r_from_camera-view3r_project-view3r_depth-view3r_sphere_visible), [`view3r_depth`](#view3r_from_camera-view3r_project-view3r_depth-view3r_sphere_visible), [`view3r_sphere_visible`](#view3r_from_camera-view3r_project-view3r_depth-view3r_sphere_visible)
 
 ## About
 
@@ -70,7 +70,7 @@ view3r_init(v, eye, basis, tune.camera_fov, vec2((float)GAME_WIDTH, (float)GAME_
 
 ### `Basis3`
 
-Where a thing's own right (+x), up (+y) and forward (+z) point in the world. All three have length 1 and are at right angles (ORTHONORMAL), with right = cross(up, forward).
+Where a thing's own right (+x), up (+y) and forward (+z) point in the world. All three have length 1 and are at right angles (ORTHONORMAL), with right = cross(up, forward); a camera's may be MIRRORED instead (basis3_mirrored, below).
 
 ```c
 typedef struct Basis3 {
@@ -112,6 +112,24 @@ The same basis made exactly orthonormal again. FORWARD keeps its direction, UP i
 
 ```c
 Basis3 basis3_orthonormalise(const Basis3 *b);
+```
+
+### `basis3_mirrored`
+
+MIRRORED BASES, for a CAMERA (a host whose world is right-handed). The engine's axes (x east, y up, z north) are a LEFT-handed set, and a Basis3 keeps right = cross(up, forward): a camera with such a basis draws the world as it would look if its x, y and z were east, up and north. A host whose physics works in a RIGHT-handed set (x right, y up, z towards the viewer, as a textbook draws it) would see its world mirrored through such a camera (a right-hand rule broken on the screen, an orbit turning the wrong way). Its camera's basis is MIRRORED instead: right = cross(forward, up), the other way. The lit pass (Depth3Scene.view), the interface's views (render3d/uiview3d.h, uiview_lit.h) and a vast view (vast3d.h) draw either kind as it is given: they read right, up and forward as three directions and cull nothing by the winding of a triangle. A mirrored basis is for a CAMERA only: a quaternion cannot hold one (quat_from_basis), and basis3_orthonormalise makes an unmirrored one.
+
+'b' with its right turned round: a camera at the same place facing the same way that sees the mirror image of what 'b' sees. Applied twice it gives 'b' back.
+
+```c
+Basis3 basis3_mirrored(const Basis3 *b);
+```
+
+### `basis3_is_mirrored`
+
+True when 'b' is mirrored: its right is cross(forward, up), not cross(up, forward) (for an orthonormal basis: the triple product right . (up x forward) is -1, not +1).
+
+```c
+bool basis3_is_mirrored(const Basis3 *b);
 ```
 
 ### `basis3_to_world`

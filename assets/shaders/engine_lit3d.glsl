@@ -50,7 +50,8 @@ layout(set = 3, binding = 0) uniform Scene {
     vec4 shadow;           // x: one shadow-map texel's height (v; the texture is two maps wide), y: the shadow's strength (0: none),
                            // z: 1 in a frame with blended quads (render3d/depth3d_blend.h): alpha is then each pixel's depth
     vec4 atmos;            // x: cloud speed (m/s), y: cloud cover 0..1, z: fog falloff per metre up, w: sun scatter
-    vec4 detail;           // x: all details' strength, y: their relief (bump), z: specular anti-aliasing (Depth3Scene.specular_aa; 0: off)
+    vec4 detail;           // x: all details' strength, y: their relief (bump), z: specular anti-aliasing (Depth3Scene.specular_aa; 0: off),
+                           // w: the brightest a highlight may be, in units of its light (Depth3Scene.highlight_max; 0: no limit)
     vec4 detail_scale[2];  // repeats per metre of detail 1..8 (x, y, z, w of each); < 0: no picture
     // THE LOOK (Depth3Look in render3d/depth3d.h; FragmentUniforms' look_ rows in depth3d.c):
     vec4 look_panel;       // xy: a wall panel, zw: its ribs (metres)
@@ -78,7 +79,8 @@ layout(set = 3, binding = 0) uniform Scene {
     vec4 hole;             // xyz: towards it, w: its shadow's angular radius (radians; 0: none)
     vec4 hole_disc;        // xyz: the disc's axis, w: its outer radius (M; 0: no disc)
     vec4 hole_frame;       // x: the observer's distance (M), y: the disc's clock (M / c), z: brightness, w: hottest temperature (K)
-    vec4 reflect_info;     // REFLECTIONS (Depth3Scene.sky_cube): x 1 if the sky's cube map is there, y its last mip level, z the scene's strength
+    vec4 reflect_info;     // REFLECTIONS (Depth3Scene.sky_cube): x 1 if the sky's cube map is there, y its last mip level, z the scene's strength,
+                           // w: the STUDIO's strength (Depth3Scene.reflect_studio; 0: none)
     // THE WORMHOLE (Depth3Wormhole in render3d/depth3d.h; engine_wormhole3d.glsl):
     vec4 worm;             // xyz: towards it, w: the sphere's angular radius (radians; 0: none)
     vec4 worm_glow;        // rgb: the glow round its edge, a: its width (radians)
@@ -287,10 +289,41 @@ vec3 lamps_light(vec3 n)
 // Blinn-Phong's highlight for a light towards 'l', seen along 'v', on a
 // surface facing 'n': brighter and smaller as the gloss rises ((g + 8) / 8
 // keeps the light it throws back about the same).
+//
+// THE CEILING (detail.w, Depth3Scene.highlight_max). That rule gives a
+// polished face (gloss 512) a highlight 65 times as bright as its light:
+// right for a light that is a POINT, and a white flash on the screen with
+// a wide glow round it. A real light has a SIZE (the sun's disc, a lamp's
+// shade), and a mirror shows it as a disc no brighter than the light
+// itself is: so the highlight is cut off at the ceiling, and a polished
+// face shows a small even disc where a satin one (whose peak is under the
+// ceiling) shows its soft spot unchanged.
 float highlight(vec3 n, vec3 l, vec3 v, float gloss)
 {
     vec3 h = normalize(l + v);
-    return pow(max(dot(n, h), 0.0), gloss) * (gloss + 8.0) * 0.125;
+    float peak = pow(max(dot(n, h), 0.0), gloss) * (gloss + 8.0) * 0.125;
+    return detail.w > 0.0 ? min(peak, detail.w) : peak;
+}
+
+// THE STUDIO (reflect_info.w, Depth3Scene.reflect_studio): what a shiny
+// face mirrors where there is no sky worth mirroring (space is black: a
+// mirror in it is black too, but for its highlights). A photographer's
+// answer: a dark floor, grey walls lighter towards the top, one wide soft
+// lamp overhead and a strip of light along one wall. It is a formula of
+// the direction 'r' alone (length 1), so it costs no texture; 'gloss' 0..1
+// softens its edges as a satin face blurs what it mirrors. The brightest
+// it gets is about 1.4: enough to read as a reflection, not enough to glare.
+vec3 studio_light(vec3 r, float gloss)
+{
+    float soft = mix(0.55, 0.06, gloss);
+    vec3 c = mix(vec3(0.03, 0.033, 0.04), vec3(0.20, 0.22, 0.27), smoothstep(-soft, soft, r.y));   // floor to wall
+    c += vec3(0.16, 0.18, 0.22) * smoothstep(-0.1 - soft, 0.9, r.y);                                 // lighter upwards
+    float lamp = smoothstep(0.80 - soft, 0.80 + 0.5 * soft, r.y);                                    // the lamp overhead
+    c += vec3(1.0, 0.98, 0.94) * lamp;
+    float side = normalize(vec2(0.8, 0.6)).x * r.x + normalize(vec2(0.8, 0.6)).y * r.z;              // towards the strip's wall
+    float strip = smoothstep(0.72 - soft, 0.72 + 0.5 * soft, side) * smoothstep(soft + 0.45, 0.25 - soft, abs(r.y - 0.25));
+    c += vec3(0.50, 0.56, 0.66) * strip;
+    return c;
 }
 
 // SPECULAR ANTI-ALIASING. A highlight is sharp where the normal is the same

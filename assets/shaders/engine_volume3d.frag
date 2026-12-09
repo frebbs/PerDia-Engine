@@ -56,6 +56,8 @@ layout(set = 3, binding = 1) uniform Volume {
     vec4 axis_y;
     vec4 axis_z;
     vec4 march;    // x: brightness, y: density, z: one step (world units), w: the most steps
+    vec4 surface;  // x: a SURFACE's level (0: a haze), y: its shine 0..1, z: its gloss 0..1
+    vec4 surface_light;   // x: the scene's studio strength, y: its highlight ceiling (0: none)
 };
 
 // engine_lit3d.glsl's fog_tint and fog_clear, the same sums (that file
@@ -75,6 +77,86 @@ float fog_clear(float dist, float y0, float y1)
     float x = max(k * (y1 - y0), -60.0);
     float along = abs(x) > 1e-3 ? (1.0 - exp(-x)) / x : 1.0;
     return exp(-base * dist * along);
+}
+
+// ---- A SURFACE (render3d/depth3d_volume.h, "A SURFACE") ------------------------------
+
+// The field at a point of the cube -1..1: the texel's a times the density.
+float field(vec3 at) { return max(textureLod(volume_map, at * 0.5 + 0.5, 0.0).a, 0.0) * march.y; }
+
+// engine_lit3d.glsl's studio_light, the same sums (that file cannot be
+// included here): what a shiny face mirrors under a black sky.
+vec3 studio_light(vec3 r, float gloss)
+{
+    float soft = mix(0.55, 0.06, gloss);
+    vec3 c = mix(vec3(0.03, 0.033, 0.04), vec3(0.20, 0.22, 0.27), smoothstep(-soft, soft, r.y));
+    c += vec3(0.16, 0.18, 0.22) * smoothstep(-0.1 - soft, 0.9, r.y);
+    float lamp = smoothstep(0.80 - soft, 0.80 + 0.5 * soft, r.y);
+    c += vec3(1.0, 0.98, 0.94) * lamp;
+    float side = normalize(vec2(0.8, 0.6)).x * r.x + normalize(vec2(0.8, 0.6)).y * r.z;
+    float strip = smoothstep(0.72 - soft, 0.72 + 0.5 * soft, side) * smoothstep(soft + 0.45, 0.25 - soft, abs(r.y - 0.25));
+    c += vec3(0.50, 0.56, 0.66) * strip;
+    return c;
+}
+
+// The surface's colour at the cube's point 'at', seen along 'dir' (world):
+// lit by the sun (less where the field itself stands between the point and
+// the sun), the ambient light, a highlight and the studio.
+vec3 surface_color(vec3 at, vec3 dir, mat3 frame, vec3 half_size)
+{
+    // THE NORMAL: the field falls off fastest straight out of the surface.
+    // Six texels round the point give its slope along each of the cube's
+    // axes (a "central difference"); one texel apart, so the slope is the
+    // field's own and not the blur between two texels.
+    vec3 e = 2.0 / vec3(textureSize(volume_map, 0));   // one texel, in the cube's units
+    vec3 slope = vec3(field(at + vec3(e.x, 0.0, 0.0)) - field(at - vec3(e.x, 0.0, 0.0)),
+                      field(at + vec3(0.0, e.y, 0.0)) - field(at - vec3(0.0, e.y, 0.0)),
+                      field(at + vec3(0.0, 0.0, e.z)) - field(at - vec3(0.0, 0.0, e.z))) / (2.0 * e);
+    // From the cube to the world: a slope per cube unit is a slope per
+    // half_size metres along that axis, then the axes turn it.
+    vec3 n = frame * (-slope / half_size);
+    float len = length(n);
+    n = len > 1e-9 ? n / len : -dir;
+    if (dot(n, dir) > 0.0) n = -n;   // seen from inside (the eye in the stuff): the side that faces the eye
+
+    vec3 albedo = max(textureLod(volume_map, at * 0.5 + 0.5, 0.0).rgb, vec3(0.0)) * march.x;
+
+    // ITS OWN SHADOW: twelve steps towards the sun through the field, a
+    // step growing as it goes; each step inside the stuff (the field over
+    // the level) takes some of the sun away. Started a little out of the
+    // surface, or the surface would shade itself everywhere.
+    vec3 sun_cube = (sun_dir.xyz * frame) / half_size;   // towards the sun, in the cube's units
+    float sun_in = 1.0;
+    float t = 2.5 * march.z;
+    for (int i = 0; i < 12; i++) {
+        vec3 q = at + sun_cube * t;
+        if (any(greaterThan(abs(q), vec3(1.0)))) break;   // out of the box: nothing more in the way
+        sun_in *= 1.0 - 0.45 * smoothstep(surface.x * 0.8, surface.x * 1.6, field(q));
+        t += march.z * (1.5 + 0.35 * float(i));
+    }
+
+    float facing = max(dot(n, sun_dir.xyz), 0.0);
+    vec3 light = sun_color.rgb * (facing * sun_in) + ambient.rgb + sky_up.rgb * max(n.y, 0.0);
+    vec3 color = albedo * light;
+
+    float shine = surface.y, gloss = surface.z;
+    if (shine > 0.0) {
+        // As engine_depth3d.frag's shiny: Blinn-Phong's highlight with its
+        // ceiling, the studio mirrored, more of a mirror at a grazing angle.
+        vec3 view = -dir;
+        float power = mix(16.0, 512.0, gloss * gloss);
+        vec3 h = normalize(sun_dir.xyz + view);
+        float peak = pow(max(dot(n, h), 0.0), power) * (power + 8.0) * 0.125;
+        if (surface_light.y > 0.0) peak = min(peak, surface_light.y);
+        vec3 spec = sun_color.rgb * (peak * sun_in * step(0.0, dot(n, sun_dir.xyz)));
+        vec3 env = studio_light(reflect(dir, n), gloss) * surface_light.x;
+        float fres = pow(1.0 - max(dot(n, view), 0.0), 5.0);
+        float mirror = shine + (1.0 - shine) * fres * shine * (0.25 + 0.75 * gloss);
+        vec3 hue = albedo / max(max(albedo.r, max(albedo.g, albedo.b)), 0.05);
+        vec3 tint = mix(hue, vec3(1.0), fres);
+        color = albedo * light * (1.0 - 0.8 * mirror) + (env + spec) * tint * mirror;
+    }
+    return color;
 }
 
 // A fixed dither 0..1 for this pixel ("interleaved gradient noise"):
@@ -112,6 +194,29 @@ void main()
     float step_len = march.z;
     int most = int(march.w);
     float jitter = dither();
+
+    if (surface.x > 0.0) {
+        // A SURFACE: walk until the field first reaches the level, then
+        // halve the last step five times to find where (1/32 of a step).
+        float before = t0, found = -1.0;
+        for (int i = 0; i < most; i++) {
+            float a = min(t0 + (float(i) + jitter) * step_len, t1);
+            if (field(o + s * a) >= surface.x) { found = a; break; }
+            before = a;
+            if (a >= t1) break;
+        }
+        if (found < 0.0) discard;   // the ray leaves the box, or meets a solid, before any surface
+        float lo = before, hi = found;
+        for (int k = 0; k < 5; k++) {
+            float mid = 0.5 * (lo + hi);
+            if (field(o + s * mid) >= surface.x) hi = mid; else lo = mid;
+        }
+        vec3 lit = surface_color(o + s * hi, dir, frame, half_size);
+        float clear_s = fog_clear(hi, eye.y, eye.y + dir.y * hi);
+        out_color = vec4(lit * clear_s + fog_tint(dir) * (1.0 - clear_s), 1.0);   // solid: it hides what is behind
+        return;
+    }
+
     vec3 light = vec3(0.0);
     float through = 1.0;   // the transmittance: how much of what lies behind still shows
     for (int i = 0; i < most; i++) {

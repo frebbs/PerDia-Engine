@@ -97,7 +97,7 @@ static void test_baked_kerning_is_sorted(void)
         CHECK(b->kern_count > 100);   /* Inter kerns thousands of pairs of this set */
         int before = -1;
         for (int i = 0; i < b->kern_count; i++) {
-            const int key = b->kerns[i].left * 256 + b->kerns[i].right;
+            const int key = b->kerns[i].left * 65536 + b->kerns[i].right;
             CHECK(key > before);   /* strictly rising: sorted, and no pair twice */
             CHECK(b->kerns[i].left < b->glyph_count && b->kerns[i].right < b->glyph_count && b->kerns[i].adjust != 0);
             before = key;
@@ -108,7 +108,13 @@ static void test_baked_kerning_is_sorted(void)
 static void test_baked_index(void)
 {
     CHECK(sdffont_baked_index(32) == 0 && sdffont_baked_index(126) == 94);
-    CHECK(sdffont_baked_index(160) == 95 && sdffont_baked_index(255) == SDFFONT_BAKED_GLYPHS - 1);
+    CHECK(sdffont_baked_index(160) == 95 && sdffont_baked_index(255) == SDFFONT_BAKED_BASIC - 1);
+    /* The extras: found in their sorted order, and every number goes back to its code point. */
+    CHECK(sdffont_baked_index(0x0127) == SDFFONT_BAKED_BASIC && sdffont_baked_index(0x2265) == SDFFONT_BAKED_GLYPHS - 1);
+    CHECK(sdffont_baked_index(0x03C0) > SDFFONT_BAKED_BASIC && sdffont_baked_index(0x03A2) == -1);
+    for (int i = 0; i < SDFFONT_BAKED_GLYPHS; i++) CHECK(sdffont_baked_index(sdffont_baked_codepoint(i)) == i);
+    for (int i = 1; i < SDFFONT_BAKED_EXTRAS; i++) CHECK(SDFFONT_BAKED_EXTRA[i - 1] < SDFFONT_BAKED_EXTRA[i]);
+    CHECK(sdffont_baked_codepoint(-1) == -1 && sdffont_baked_codepoint(SDFFONT_BAKED_GLYPHS) == -1);
     CHECK(sdffont_baked_index(31) == -1 && sdffont_baked_index(127) == -1 && sdffont_baked_index(159) == -1);
     CHECK(sdffont_baked_index(256) == -1 && sdffont_baked_index(0x20AC) == -1 && sdffont_baked_index(-5) == -1);
 }

@@ -30,16 +30,23 @@
  * labs_gpu_shutdown calls every such function (the last registered
  * first), then shuts the pass down. A release function zeroes what it
  * released and the lab's "made" flag, so a new pass (after a GPU reset)
- * makes them again. Nothing here allocates: the list is a fixed array.
+ * makes them again.
+ *
+ * THE LIST GROWS. Every lab with GPU objects registers its function the
+ * first time it is drawn with a GPU, and keeps its objects until the
+ * program ends; the attract demo and NEXT LAB open every lab in turn, so
+ * the list holds one function for each such lab that was seen. It is a
+ * heap array that doubles when full (registration is rare: once a lab, not
+ * a frame), freed by labs_gpu_shutdown. Decided 2026-12-08: it replaced a
+ * fixed 16, which the labs outgrew; a function that found no room was never
+ * called, so its lab's GPU objects outlived the device (the ledger's GPU
+ * LEAK lines at the end).
  * ============================================================================= */
 #pragma once
 
 #include <stdbool.h>
 #include "render/renderer.h"
 #include "render3d/depth3d.h"
-
-/* How many labs may register a release function (lab_gpu_on_release). */
-enum { LAB_GPU_MAX_RELEASES = 16 };
 
 /* A lab's function that releases the GPU objects it made on the shared
  * pass (meshes before the indices they draw through) and forgets them. */
@@ -54,13 +61,15 @@ Depth3 *lab_depth3(Renderer *r);
 
 /* Asks labs_gpu_shutdown to call 'release' before it shuts the pass down.
  * Call it when the lab makes its GPU objects; the same function given
- * twice is kept once. False (logged): the list is full. */
+ * twice is kept once. False (logged) only for a NULL 'release' or when the
+ * list could not grow (out of memory). */
 bool lab_gpu_on_release(LabGpuRelease release);
 
 /* The program's GPU shutdown hook (GAME_GPU_SHUTDOWN, game/game_info.h):
  * the open lab's leave function (lab_leave: the program is ending), then
- * every registered release function, the last first, then the pass. The
- * engine calls it once the GPU is idle; afterwards lab_depth3 would make a
- * new pass. 'gpu' is unused (the pass keeps its own device). */
+ * every registered release function, the last first, then the pass; the
+ * list is emptied and its memory freed. The engine calls it once the GPU
+ * is idle; afterwards lab_depth3 would make a new pass. 'gpu' is unused
+ * (the pass keeps its own device). Safe with no GPU (the tests). */
 struct SDL_GPUDevice;
 void labs_gpu_shutdown(struct SDL_GPUDevice *gpu);

@@ -237,6 +237,12 @@ void input_handle_event(Input *input, const SDL_Event *event)
         input->mouse_dy_pending += event->motion.yrel;
         return;
     }
+    /* Every key down, auto-repeats too, in order: what a text field types. */
+    if (event->type == SDL_EVENT_KEY_DOWN && input->typed_pending_count < INPUT_TYPED_MAX &&
+        event->key.scancode > SDL_SCANCODE_UNKNOWN && event->key.scancode < SDL_SCANCODE_COUNT) {
+        input->typed_pending[input->typed_pending_count++] =
+            (Uint16)((unsigned)event->key.scancode | (event->key.repeat ? INPUT_TYPED_REPEAT : 0u));
+    }
     /* Key auto-repeat sends extra KEY_DOWN events while a key is held; we
      * ignore those (event->key.repeat), so holding a key isn't a stream of presses. */
     if (event->type == SDL_EVENT_KEY_DOWN && !event->key.repeat) {
@@ -391,6 +397,14 @@ void input_update(Input *input)
         input->pressed[a] = input->latched[a] || (input->down[a] && !input->was_down[a]);
         input->latched[a] = false;
     }
+
+    /* The keys typed since the last tick, in order, and the two modifiers
+     * that make a scrubbed number finer or coarser (ui/ui_number.h). */
+    SDL_memcpy(input->typed, input->typed_pending, sizeof input->typed);
+    input->typed_count = input->typed_pending_count;
+    input->typed_pending_count = 0;
+    input->shift = keys[SDL_SCANCODE_LSHIFT] || keys[SDL_SCANCODE_RSHIFT];
+    input->ctrl = keys[SDL_SCANCODE_LCTRL] || keys[SDL_SCANCODE_RCTRL];
 
     update_axes(input, false);
     /* Menu up/down: the FIXED menu keys, or the left stick. */

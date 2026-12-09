@@ -90,6 +90,11 @@
  * pass keeps NO CPU copy of its vertices (nothing on a GPU pass reads it):
  * a streamed mesh costs its GPU buffer only.
  *
+ * WRITTEN ON THE GPU (below): a mesh whose vertices a compute shader writes
+ * (a heightfield), and runs of copies whose instances a compute shader
+ * writes (grains by the hundred thousand), drawn with nothing listed by the
+ * CPU per copy.
+ *
  * TESTS AND HEADLESS: on a collecting pass, or one with no GPU, a mesh is
  * its CPU copy only, and depth3_mesh_draw into a collecting pass writes the
  * moved vertices (depth3_instance_vertex, the shader's arithmetic on the
@@ -158,6 +163,7 @@ typedef struct Depth3Mesh {
     Vec3           centre;     /* a sphere round every vertex, in the mesh's own space (for culling) ... */
     float          radius;     /* ... its centre (the middle of the vertices' box) and radius */
     bool           anchored;   /* its patterns are placed in its own space, not the world's (depth3_mesh_set_anchored; false as made) */
+    bool           gpu_written;   /* its vertices are written by a compute shader (depth3_mesh_init_gpu_written): never refilled */
 } Depth3Mesh;
 
 /* Where one copy of a mesh goes this frame, and how it is coloured (a
@@ -300,3 +306,94 @@ void depth3_mesh_draw_look(Depth3 *d, const Depth3Mesh *m, const Depth3Instance 
  * one with NULLs. */
 void depth3_mesh_draw_reach_look(Depth3 *d, const Depth3Mesh *m, const Depth3Instance *in, const Depth3Reach *reach,
                                  const Depth3InstanceLook *look);
+
+/* ---- WRITTEN ON THE GPU ---------------------------------------------------------
+ *
+ * GPU first: what a compute shader simulates should be drawn from where it
+ * already is, with nothing listed by the CPU per item per frame. Two ways a
+ * retained mesh takes its numbers straight from the GPU:
+ *
+ * A GPU-WRITTEN MESH (depth3_mesh_init_gpu_written): a room whose vertex
+ * buffer a compute shader may write (it is made as a vertex buffer AND a
+ * read-write storage buffer): a heightfield whose heights a shader works out
+ * every frame (a vibrating plate, a sea, a cloth), drawn and lit like any
+ * mesh, through shared indices (the grid's triangles, made once). The
+ * shader writes whole Depth3Vertex values (std430: twelve floats each, in
+ * the struct's order: x y z, nx ny nz, r g b, emissive, pattern,
+ * see_through), all 'capacity' of them, before the frame that draws it
+ * (render/gpu_compute.h: in 'prepare' or a draw function, before
+ * depth3_begin). The CPU never knows the vertices, so the caller gives the
+ * sphere round every place they can reach (for culling). It is never
+ * refilled (depth3_mesh_refill refuses it). Headless (a collecting pass or
+ * no GPU) it is its CPU copy only: zeroed vertices, drawn as nothing seen.
+ *
+ * GPU-WRITTEN INSTANCES (depth3_instances_buffer_create, depth3_mesh_draw_gpu):
+ * a buffer of Depth3GpuInstance (the 80 bytes a copy is on the GPU) that a
+ * compute shader fills (grains of sand, a swarm, debris), and ONE call a
+ * frame that draws 'count' of them of one mesh: one instanced draw in the
+ * main pass, and one in each shadow map if it was added before
+ * depth3_end_casters. The run is culled as a whole by a sphere the caller
+ * gives (round every copy). Nothing is sorted or copied: the copies are
+ * drawn in the buffer's order, which is the shader's. At most
+ * DEPTH3_MAX_GPU_RUNS runs a frame (the pass's fixed list, Depth3.gpu_runs);
+ * a collecting pass keeps the list (a test reads it) and writes no vertices.
+ *
+ * ORDER: the GPU must be done writing before the frame reads. SDL_GPU sees
+ * that by itself when the compute pass is recorded on the frame's command
+ * buffer before depth3_end (it waits for the writes before the reads).
+ *
+ * OWNERSHIP: the mesh as any room (depth3_mesh_release); the instance
+ * buffer is the CALLER's (depth3_instances_buffer_release before the pass
+ * is shut down), BORROWED by a run until its frame is drawn. */
+
+/* One copy as the GPU reads it: five vec4 (engine_depth3d_mesh.vert's
+ * inst_ inputs), what a compute shader writes for each copy (std430: twenty
+ * floats in this order). */
+typedef struct Depth3GpuInstance {
+    float pos[3], glow;            /* where the mesh's origin goes; its emissive times this */
+    float x[3], tint_r;            /* where the mesh's x axis goes (its length: the scale); the albedo's red times this */
+    float y[3], tint_g;            /* ... its y axis; green */
+    float z[3], tint_b;            /* ... its z axis; blue */
+    float glow_rgb[3], see_through;   /* its own glow colour (0: the albedo's), its see-through (0: solid) */
+} Depth3GpuInstance;
+_Static_assert(sizeof(Depth3GpuInstance) == 80, "engine_depth3d_mesh.vert: an instance is five vec4");
+
+/* An instance (and its look: NULL for none) as the GPU reads it: what
+ * depth3_mesh_draw_look puts in the pass's own buffer. Pure. */
+Depth3GpuInstance depth3_gpu_instance(const Depth3Instance *in, const Depth3InstanceLook *look);
+
+/* depth3_mesh_init_room_indexed for a mesh a compute shader writes: room
+ * for 'capacity' vertices (more than ix->highest, at most 65536), drawn
+ * through 'ix' (BORROWED: it must outlive the mesh), its buffer usable as a
+ * read-write storage buffer (m->buffer: bind it in GpuComputeBinds), its
+ * count 'capacity' at once (the shader fills them all), and the sphere
+ * 'centre', 'radius' (the mesh's own space) round every place a vertex can
+ * reach. Allocates once. False (logged, 'm' zeroed): bad arguments, or the
+ * GPU refused. */
+bool depth3_mesh_init_gpu_written(Depth3Mesh *m, Depth3 *d, Uint32 capacity, const Depth3Indices *ix, Vec3 centre,
+                                  float radius);
+
+/* A buffer for 'count' instances (1 to 4,194,304: 320 MB) on d's device,
+ * which the pass reads as instances and a compute shader may read and write.
+ * Contents undefined until filled. OWNED by the caller:
+ * depth3_instances_buffer_release. NULL (logged) on failure or with no GPU. */
+SDL_GPUBuffer *depth3_instances_buffer_create(Depth3 *d, Uint32 count);
+
+/* Releases a buffer made by depth3_instances_buffer_create (safe on NULL). */
+void depth3_instances_buffer_release(Depth3 *d, SDL_GPUBuffer *buffer);
+
+/* Fills the buffer's first 'count' instances from the CPU (copied at once
+ * on a command buffer of its own; the buffer is cycled, so a frame still on
+ * the GPU keeps the old ones). For a start or a test; a compute shader is
+ * the usual writer. False (logged) on failure or with no GPU. */
+bool depth3_instances_upload(Depth3 *d, SDL_GPUBuffer *buffer, Uint32 count, const Depth3GpuInstance *instances);
+
+/* Adds a RUN this frame (between depth3_begin and depth3_end): copies
+ * 'first' to 'first + count' of 'instances' (BORROWED until the frame is
+ * drawn; NULL on a pass with no GPU is kept and draws nothing) of mesh 'm'
+ * (alive until depth3_end), all inside the sphere 'centre', 'radius' (the
+ * world). It casts shadows if added before depth3_end_casters. False when
+ * refused (counted in d->instances_dropped): outside a frame, a mesh with
+ * no vertices, no copies, or the frame's DEPTH3_MAX_GPU_RUNS taken. */
+bool depth3_mesh_draw_gpu(Depth3 *d, const Depth3Mesh *m, SDL_GPUBuffer *instances, Uint32 first, Uint32 count,
+                          Vec3 centre, float radius);

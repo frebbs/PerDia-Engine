@@ -5,9 +5,9 @@
 **Contents**
 
 - [About](#about) · [Example](#example)
-- Types: [`PostFx`](#postfx)
+- Types: [`PostTone`](#posttone), [`PostLook`](#postlook), [`PostFx`](#postfx)
 - Constants: [`POSTFX_MAX_BLOOM_LEVELS`](#postfx_max_bloom_levels)
-- Functions: [`postfx_init`](#postfx_init), [`postfx_shutdown`](#postfx_shutdown), [`postfx_scene_target`](#postfx_scene_target), [`postfx_resize`](#postfx_resize), [`postfx_apply`](#postfx_apply), [`postfx_composite`](#postfx_composite)
+- Functions: [`postfx_look_default`](#postfx_look_default), [`postfx_set_look`](#postfx_set_look), [`postfx_init`](#postfx_init), [`postfx_shutdown`](#postfx_shutdown), [`postfx_scene_target`](#postfx_scene_target), [`postfx_resize`](#postfx_resize), [`postfx_apply`](#postfx_apply), [`postfx_composite`](#postfx_composite)
 - [Macros](#macros): `POSTFX_HDR_FORMAT`, `POSTFX_MSAA_SAMPLES`
 
 ## About
@@ -17,7 +17,7 @@ Instead of drawing shapes straight into the window, the renderer draws them into
 ```text
 scene (HDR) --down--> bloom[0] --down--> bloom[1] ... --down--> bloom[N-1]
                                                                   |
-bloom[0] <--up+add-- bloom[1] <--up+add-- ...  <-----------------+
+bloom[0] <--up+mix-- bloom[1] <--up+mix-- ...  <-----------------+
    |
 composite: scene + bloom * strength -> tone map -> window (letterboxed)
 ```
@@ -53,6 +53,42 @@ At most this many half-size bloom levels. 1080p uses all 6: 960x540, 480x270, 24
 enum { POSTFX_MAX_BLOOM_LEVELS = 6 };
 ```
 
+### `PostTone`
+
+Which curve squeezes the HDR picture into what a screen shows (composite.frag).
+
+```c
+typedef enum PostTone {
+    POST_TONE_FILM,      /* a film curve (a fit of ACES): contrast added, bright colours fade to white. A game's look. */
+    POST_TONE_NEUTRAL,   /* colours up to about 0.76 shown as they are, brighter ones compressed with their hue kept: for a picture that must be read (a colour scale, a diagram) */
+} PostTone;
+```
+
+### `PostLook`
+
+THE LOOK of the chain: how much glows, how far, and the curve at the end. A host or a game sets it once, or for each world it shows (renderer_set_look in render/renderer.h); postfx_look_default is what a new renderer has.
+
+The glow SPREADS light and makes none: the levels are mixed with weights that add up to 1 (level i gets spread^i x (1 - spread), the last one the rest), so 'bloom_strength' is the share of a bright pixel's light (what is over the threshold) that is laid round it as glow, whatever the number of levels.
+
+```c
+typedef struct PostLook {
+    float bloom_strength;    /* the glow added back, as a share of the light over the threshold (0: none) */
+    float bloom_threshold;   /* brightness (linear, before the tone map) below which a pixel does not glow. Under 1, a white wall in the sun glows; at 1 or over, only light sources do */
+    float bloom_spread;      /* 0..0.95: how much of the glow goes to the wider levels (0: a tight rim only) */
+    float bloom_ceiling;     /* the brightest a pixel counts for in the glow: a highlight or a heap of additive points beyond it glows as if it were this bright */
+    float exposure;          /* the picture times this before the tone map (1: as drawn) */
+    PostTone tone;
+} PostLook;
+```
+
+### `postfx_look_default`
+
+bloom_strength 1, threshold 0.6, spread 0.6, ceiling 12, exposure 1, the film curve.
+
+```c
+PostLook postfx_look_default(void);
+```
+
 ### `PostFx`
 
 The post-processing chain: its GPU objects and its settings. One lives inside the Renderer; postfx_init fills it, postfx_shutdown releases it.
@@ -78,15 +114,21 @@ typedef struct PostFx {
     /* Settings (plain values, changeable at any time). */
     bool  bloom_enabled;
     bool  crt_enabled;      /* scanlines + colour fringing + vignette (off by default) */
-    float bloom_strength;   /* how much of the blurred image is added back */
-    float bloom_threshold;  /* brightness (0..) below which pixels don't bloom */
-    float exposure;         /* overall brightness before tone mapping */
+    PostLook look;          /* the glow's and the tone map's numbers: set with postfx_set_look */
 } PostFx;
+```
+
+### `postfx_set_look`
+
+Takes 'look' as the chain's (copied; each number kept within what the shaders can work with: see postfx.c). Read by the next postfx_apply.
+
+```c
+void postfx_set_look(PostFx *fx, const PostLook *look);
 ```
 
 ### `postfx_init`
 
-Zeroes 'fx', sets the default settings (bloom on, strength 0.8, threshold 0.6, exposure 1, CRT off), picks 4x MSAA if the GPU has it and builds the pipelines and sampler. 'gpu' is BORROWED and kept in fx->gpu. Returns false (logged, everything released) if the GPU cannot do it. 'output_format' is the window's (swapchain's) pixel format, which the final composite pass writes into.
+Zeroes 'fx', sets the default settings (bloom on, postfx_look_default, CRT off), picks 4x MSAA if the GPU has it and builds the pipelines and sampler. 'gpu' is BORROWED and kept in fx->gpu. Returns false (logged, everything released) if the GPU cannot do it. 'output_format' is the window's (swapchain's) pixel format, which the final composite pass writes into.
 
 ```c
 bool postfx_init(PostFx *fx, SDL_GPUDevice *gpu, SDL_GPUTextureFormat output_format);

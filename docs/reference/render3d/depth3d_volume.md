@@ -18,6 +18,8 @@ HOW: RAY MARCHING. For each pixel the box covers, the shader follows the ray fro
 
 THE TEXTURE belongs to the caller (BORROWED here): a 3D texture in DEPTH3_VOLUME_FORMAT, four half floats a texel (made by depth3_volume_texture_create, filled by depth3_volume_upload or, later, by the caller's own compute shader: it may be written as storage). In each texel: rgb is the light given off per unit of length (per metre in a world in metres), a is the EXTINCTION per unit of length: how quickly the stuff hides what is behind it (0: none, light shines through; 1: a metre of it lets through e^-1, about 37 %). The texture's x runs along the box's first axis (Basis3.right), y along the second (up), z along the third (forward); texel (0, 0, 0) is at the box's corner -right, -up, -forward. Between texels the GPU blends (linear filtering).
 
+A SURFACE (Depth3Volume.surface > 0). The same texture may be drawn as a SOLID instead: the march stops at the first point where the texel's a (times 'density') reaches the level 'surface', the "isosurface" of the field (the skin of an orbital, of a star, of a drop), found between two steps by halving the stretch five times. There the texel's rgb (times 'brightness') is the surface's own COLOUR (its albedo, not a light), its NORMAL is the way the field falls off fastest (the gradient, from six more texels), and it is LIT as the pass's solids are: by the sun (with the surface's own shadow on itself, from a short march towards the sun through the same field: a lobe shades the lobe behind it), by the ambient light, by the scene's highlight and studio (surface_shine, surface_gloss; Depth3Scene.reflect_studio, highlight_max). On purpose: it is still drawn in the blended sub-pass and writes no depth, so it takes no shadow from the pass's solids and casts none on them, the lamps do not light it, and things blended are sorted against it by its box's centre. A field should fall off smoothly through the level (a few texels wide), or the surface shows the texels as steps.
+
 WHEN. Between depth3_begin and depth3_end, one call per volume, at most DEPTH3_MAX_VOLUMES a frame. The pass draws them after everything opaque, blended over the picture in the same second pass as the blended quads (render3d/depth3d_blend.h): the volumes and the quads are drawn far to near by their centres, so a puff of smoke in front of a cloud covers it and one behind it is covered.
 
 On purpose:
@@ -85,6 +87,10 @@ typedef struct Depth3Volume {
     float           brightness;   /* times each texel's rgb (the light given off) */
     float           density;      /* times each texel's a (the extinction) */
     int             steps;        /* steps through the box's longest chord (0: DEPTH3_VOLUME_STEPS_DEFAULT) */
+    /* A SURFACE instead of a haze (see "A SURFACE" above). 0: the haze. */
+    float           surface;        /* the level: the surface stands where a x density reaches this (> 0) */
+    float           surface_shine;  /* 0..1: how much of it is a mirror (as depth3_material_shine) */
+    float           surface_gloss;  /* 0..1: satin to polished */
 } Depth3Volume;
 ```
 

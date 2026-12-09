@@ -61,7 +61,8 @@
 
 /* Where a thing's own right (+x), up (+y) and forward (+z) point in the
  * world. All three have length 1 and are at right angles (ORTHONORMAL),
- * with right = cross(up, forward). */
+ * with right = cross(up, forward); a camera's may be MIRRORED instead
+ * (basis3_mirrored, below). */
 typedef struct Basis3 {
     Vec3 right, up, forward;
 } Basis3;
@@ -90,6 +91,31 @@ Basis3 basis3_from_yaw_pitch_roll(float yaw, float pitch, float roll);
  * roughly this up" (set forward and up, call this; right may be anything).
  * A forward of no length becomes north; an up along forward is replaced. */
 Basis3 basis3_orthonormalise(const Basis3 *b);
+
+/* MIRRORED BASES, for a CAMERA (a host whose world is right-handed).
+ * The engine's axes (x east, y up, z north) are a LEFT-handed set, and a
+ * Basis3 keeps right = cross(up, forward): a camera with such a basis draws
+ * the world as it would look if its x, y and z were east, up and north. A
+ * host whose physics works in a RIGHT-handed set (x right, y up, z towards
+ * the viewer, as a textbook draws it) would see its world mirrored through
+ * such a camera (a right-hand rule broken on the screen, an orbit turning
+ * the wrong way). Its camera's basis is MIRRORED instead: right =
+ * cross(forward, up), the other way. The lit pass (Depth3Scene.view), the
+ * interface's views (render3d/uiview3d.h, uiview_lit.h) and a vast view
+ * (vast3d.h) draw either kind as it is given: they read right, up and
+ * forward as three directions and cull nothing by the winding of a
+ * triangle. A mirrored basis is for a CAMERA only: a quaternion cannot hold
+ * one (quat_from_basis), and basis3_orthonormalise makes an unmirrored one.
+ *
+ * 'b' with its right turned round: a camera at the same place facing the
+ * same way that sees the mirror image of what 'b' sees. Applied twice it
+ * gives 'b' back. */
+Basis3 basis3_mirrored(const Basis3 *b);
+
+/* True when 'b' is mirrored: its right is cross(forward, up), not
+ * cross(up, forward) (for an orthonormal basis: the triple product
+ * right . (up x forward) is -1, not +1). */
+bool basis3_is_mirrored(const Basis3 *b);
 
 /* A point or direction given in the thing's own axes, in the world's:
  * x * right + y * up + z * forward. */

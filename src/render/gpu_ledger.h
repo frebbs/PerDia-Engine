@@ -32,6 +32,14 @@
  * check it with made-up handles, headless. One ledger for the program (one
  * GPU device); a spin lock makes it safe from any thread.
  *
+ * THE BUDGET. Before a buffer, a texture or a transfer buffer is asked of
+ * SDL, its bytes are weighed against the program's budget and the card's
+ * free memory (render/gpu_budget.h). One that does not fit is REFUSED: the
+ * wrapper returns NULL and SDL is never called, as if the GPU had said no.
+ * The ledger counts the refusals and their bytes, by tag
+ * (GpuLedgerTotals.refused, gpu_ledger_refused), so a host can tell the
+ * person what was not made.
+ *
  * TAGS must be string literals (or other strings that live for the whole
  * program): the ledger keeps the pointer, not a copy.
  *
@@ -69,7 +77,7 @@ enum {
     GPU_LEDGER_MAX_LIVE = 16384,   /* objects alive at once that can be told apart; more are counted, untagged */
     GPU_LEDGER_MAX_TAGS = 96,      /* different tags; past it, new tags share the last one ("other") */
     GPU_LEDGER_EXIT_LEAK = 3,      /* the program's exit code when a strict run ends with GPU objects alive */
-    GPU_LEDGER_LINE_LEN = 288,     /* a char array this long holds gpu_ledger_format's line whatever the numbers */
+    GPU_LEDGER_LINE_LEN = 352,     /* a char array this long holds gpu_ledger_format's line whatever the numbers */
 };
 
 /* The kinds of GPU object the ledger counts. */
@@ -98,6 +106,8 @@ typedef struct GpuLedgerTotals {
                                             makes of an address already alive: each a missed wrapper somewhere */
     Uint32 untracked;                    /* alive but past GPU_LEDGER_MAX_LIVE (counted, not told apart: "PAST
                                             THE TABLE" at the top) */
+    Uint32 refused;                      /* makes refused by the budget (render/gpu_budget.h), since the start */
+    Uint64 refused_bytes;                /* the bytes they asked for */
 } GpuLedgerTotals;
 
 /* One tag's numbers (gpu_ledger_tag). An object past the table counts in
@@ -109,11 +119,15 @@ typedef struct GpuLedgerTag {
     Uint64 bytes, peak_bytes;   /* their bytes now, and the most at once */
     Uint64 created, released;   /* since the start */
     Uint32 frame_created;       /* in the last finished frame */
+    Uint32 refused;             /* makes refused by the budget, since the start */
 } GpuLedgerTag;
 
 /* ---- The wrappers: SDL's create and release, written in the ledger -------------
  * Each create returns what SDL returned (NULL on failure, logged by the
- * caller as before; a failure is not written). Each release is safe on NULL
+ * caller as before; a failure is not written). A buffer, texture or transfer
+ * buffer the budget refuses (render/gpu_budget.h) is NULL too, and SDL is
+ * not called: every caller must handle NULL (skip the pass, keep the CPU's
+ * answer, show nothing), never hand it on to SDL. Each release is safe on NULL
  * and does nothing then. 'tag': a string literal saying whose it is. */
 SDL_GPUBuffer *gpu_create_buffer(SDL_GPUDevice *gpu, const SDL_GPUBufferCreateInfo *info, const char *tag);
 void gpu_release_buffer(SDL_GPUDevice *gpu, SDL_GPUBuffer *buffer);
@@ -137,6 +151,11 @@ void gpu_release_shader(SDL_GPUDevice *gpu, SDL_GPUShader *shader);
  * 'handle' is NULL or already alive (the second note is counted in
  * bad_releases, logged, and ignored). */
 bool gpu_ledger_note_create(GpuKind kind, const char *tag, Uint64 bytes, const void *handle);
+
+/* Counts a make of 'bytes' for 'tag' that the budget refused (nothing was
+ * made). True if it is the first refusal of that tag (the caller logs it
+ * then, and only then). */
+bool gpu_ledger_note_refused(const char *tag, Uint64 bytes);
 
 /* Writes that 'handle' was released. True if it was a live object of this
  * kind in the table, or one of this kind past the table (then the kind's
@@ -178,6 +197,11 @@ const char *gpu_kind_name(GpuKind kind);
  * 'size' is under GPU_LEDGER_LINE_LEN and the numbers are long). For a log:
  * it is about three times as wide as the performance overlay's panel. */
 void gpu_ledger_format(char *out, size_t size);
+
+/* How many makes the budget has refused since the start (0: none), and in
+ * '*last_tag' (may be NULL) the tag of the latest one (NULL if none): what
+ * a host names when it tells the person something was not made. */
+Uint32 gpu_ledger_refused(const char **last_tag);
 
 /* Logs every object still alive, by tag (count, bytes, kind), and the bad
  * releases; returns how many objects are alive (0: nothing leaked). The

@@ -6,7 +6,7 @@
 
 - [About](#about) · [Example](#example)
 - Types: [`AudioSound`](#audiosound), [`AudioVoice`](#audiovoice), [`Audio`](#audio)
-- Constants: [`AUDIO_SAMPLE_RATE`](#audio_sample_rate-audio_channels-audio_max_voices-), [`AUDIO_CHANNELS`](#audio_sample_rate-audio_channels-audio_max_voices-), [`AUDIO_MAX_VOICES`](#audio_sample_rate-audio_channels-audio_max_voices-), [`AUDIO_SAME_START`](#audio_sample_rate-audio_channels-audio_max_voices-), [`AUDIO_SAME_WINDOW`](#audio_sample_rate-audio_channels-audio_max_voices-), [`AUDIO_MIX_FRAMES`](#audio_sample_rate-audio_channels-audio_max_voices-), [`AUDIO_MAX_MUSIC`](#audio_sample_rate-audio_channels-audio_max_voices-), [`AUDIO_MAX_SFX_SETS`](#audio_sample_rate-audio_channels-audio_max_voices-), [`AUDIO_SFX_SET_RETRO`](#audio_sample_rate-audio_channels-audio_max_voices-)
+- Constants: [`AUDIO_MAX_VOICES`](#audio_max_voices-audio_same_start-audio_same_window-), [`AUDIO_SAME_START`](#audio_max_voices-audio_same_start-audio_same_window-), [`AUDIO_SAME_WINDOW`](#audio_max_voices-audio_same_start-audio_same_window-), [`AUDIO_MAX_MUSIC`](#audio_max_voices-audio_same_start-audio_same_window-), [`AUDIO_MAX_SFX_SETS`](#audio_max_voices-audio_same_start-audio_same_window-), [`AUDIO_SFX_SET_RETRO`](#audio_max_voices-audio_same_start-audio_same_window-)
 - Functions: [`audio_mix`](#audio_mix), [`audio_init`](#audio_init), [`audio_take_tuning`](#audio_take_tuning), [`audio_shutdown`](#audio_shutdown), [`audio_play`](#audio_play), [`audio_sound`](#audio_sound), [`audio_load_sfx_set`](#audio_load_sfx_set), [`audio_set_sfx_set`](#audio_set_sfx_set), [`audio_load_music`](#audio_load_music), [`audio_music_loaded`](#audio_music_loaded-audio_adopt_music-audio_drop_music), [`audio_adopt_music`](#audio_music_loaded-audio_adopt_music-audio_drop_music), [`audio_drop_music`](#audio_music_loaded-audio_adopt_music-audio_drop_music), [`audio_set_volumes`](#audio_set_volumes), [`audio_play_music`](#audio_play_music), [`audio_load_music_calm`](#audio_load_music_calm), [`audio_set_music_intensity`](#audio_set_music_intensity)
 
 ## About
@@ -35,18 +35,15 @@ audio_shutdown(&app->audio);                     // ...then the mixer
 
 ## Declarations
 
-### `AUDIO_SAMPLE_RATE`, `AUDIO_CHANNELS`, `AUDIO_MAX_VOICES`, ...
+### `AUDIO_MAX_VOICES`, `AUDIO_SAME_START`, `AUDIO_SAME_WINDOW`, ...
 
-The mixer's fixed sizes and format: every buffer in Audio is sized from these at compile time, so mixing never allocates.
+The mixer's fixed sizes (the format and the chunk are audio/audio_out.h's): every buffer in Audio is sized from these at compile time, so mixing never allocates.
 
 ```c
 enum {
-    AUDIO_SAMPLE_RATE = 48000,
-    AUDIO_CHANNELS    = 2,      /* stereo: samples are stored L, R, L, R... */
     AUDIO_MAX_VOICES  = 24,     /* sounds that can play at once */
     AUDIO_SAME_START  = 3,      /* M14: copies of one sound that may start together... */
     AUDIO_SAME_WINDOW = 2400,   /* ...within this many samples of each other (50 ms) */
-    AUDIO_MIX_FRAMES  = 1024,   /* frames mixed per chunk (1 frame = L + R) */
     AUDIO_MAX_MUSIC   = 12,     /* music slots: one per track (audio/music_stream.h has the list); only a few are loaded at once */
     AUDIO_MAX_SFX_SETS = 4,     /* sound sets: 0 = retro synth, 1.. = generated samples */
     AUDIO_SFX_SET_RETRO = 0,

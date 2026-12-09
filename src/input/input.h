@@ -178,7 +178,11 @@ typedef enum Axis {
 
 /* Fixed sizes: how many pads may be open at once (more are ignored), and
  * how many keys (and pad buttons) each action may be bound to. */
-enum { INPUT_MAX_GAMEPADS = 4, INPUT_KEYS_PER_ACTION = 2 };
+enum { INPUT_MAX_GAMEPADS = 4, INPUT_KEYS_PER_ACTION = 2, INPUT_TYPED_MAX = 16 };
+
+/* In Input.typed: the bit that marks a key's auto-repeat (the same as
+ * ui/ui_number.h's UI_TYPED_REPEAT, which reads the list). */
+#define INPUT_TYPED_REPEAT 0x8000u
 
 /* Gamepad "buttons" for the bindings: SDL's buttons (0 .. SDL_GAMEPAD_BUTTON_COUNT-1)
  * plus the two triggers as virtual buttons (pressed past half way). */
@@ -276,6 +280,16 @@ typedef struct Input {
     /* The last key pressed (a fresh press, not auto-repeat), for the controls
      * screen's "press a key" (cleared with input_take_key). */
     SDL_Scancode last_key;
+    /* The keys that went down this tick IN ORDER, auto-repeats too (marked
+     * with INPUT_TYPED_REPEAT): what a number's text field types
+     * (ui_input_from_actions; ui/ui_number.h). 'typed_pending' collects them
+     * between two ticks (past INPUT_TYPED_MAX a tick dropped); input_update
+     * moves them here. A bot types by filling 'typed' by hand. */
+    Uint16       typed[INPUT_TYPED_MAX];
+    int          typed_count;
+    Uint16       typed_pending[INPUT_TYPED_MAX];
+    int          typed_pending_count;
+    bool         shift, ctrl;          /* a Shift / a Ctrl key held this tick (input_update; a bot sets them) */
 
     /* GAMEPAD bindings in use (M10): pads[action][slot] is an SDL gamepad
      * button, or INPUT_PAD_LT / INPUT_PAD_RT for the triggers (which SDL

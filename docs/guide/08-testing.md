@@ -28,6 +28,17 @@ running game with snapshot runs, test what the drawing code draws, and measure i
   times count from the first frame it returns true ([releases](10-releases.md), "Waiting for the moment"). A Release build configured with `-DPERDIA_MEDIA=ON` keeps the scenes and
   the recorder too (faster, no sanitizers; never for a build that is handed out). For the README's pictures and clips,
   list the shots in a file and let `tools/capture_media.py` make them all ([releases](10-releases.md), "The README and its media").
+- **Hidden runs: no window on any screen** (decided 2026-12-08: a run nobody watches never takes the focus). A snapshot
+  run is hidden by itself: SDL starts with its `offscreen` video driver, the window is made with `SDL_WINDOW_HIDDEN` and
+  never claimed by the GPU, and every frame is drawn into a texture (the capture's, which the snapshot reads), with no
+  swapchain, no wait for the display and no pause for being hidden, so the loop runs as fast as the GPU draws.
+  `PERDIA_HIDDEN=1` hides any run (a lab played by the bot, a benchmark, which then times no present),
+  `PERDIA_HIDDEN=0` shows a snapshot run's window to watch it:
+  `cd build/labs && PERDIA_HIDDEN=1 PERDIA_SCENE=bot PERDIA_LAB=hello PERDIA_SNAP=/tmp/shot PERDIA_SNAP_AT=2 ./perdia_labs`.
+  A host turns it on for its own unattended runs with `HostDesc.hidden` (`perdia_view` does for `--frames` and `--rec`;
+  `core/host.h`, "HIDDEN RUNS"); `PERDIA_HIDDEN` wins over it either way. A hidden run shows no dialog when it cannot
+  start (its reason goes to the log and stderr). `engine.hidden_run` draws three frames hidden on the GPU and reads the
+  saved picture back (skipped on a machine with no GPU).
 - **Developer keys** in a Debug build: F1 lists them (speed, clear the wave, skip a wave, immortal, reload the tuning file).
 
 **Testing what your drawing code draws.**

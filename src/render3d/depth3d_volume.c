@@ -85,6 +85,10 @@ void depth3_volume_pack(const Depth3Volume *v, Depth3VolumeUniforms *out)
     out->march[1] = SDL_max(v->density, 0.0f);
     out->march[2] = chord / (float)steps;
     out->march[3] = (float)(steps + 1);   /* one more: the jittered start can leave a part step at the end */
+    /* A surface: its level above 0 (a NaN fails '> 0': a haze), its shine and gloss within 0..1. */
+    out->surface[0] = v->surface > 0.0f ? v->surface : 0.0f;
+    out->surface[1] = SDL_clamp(v->surface_shine, 0.0f, 1.0f);
+    out->surface[2] = SDL_clamp(v->surface_gloss, 0.0f, 1.0f);
 }
 
 bool depth3_volume_hit(const Depth3Volume *v, Vec3 eye, Vec3 dir, float *t0, float *t1)

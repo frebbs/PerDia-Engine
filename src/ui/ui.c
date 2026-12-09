@@ -93,8 +93,10 @@ void ui_internal_count(Ui *ui)
 
 void ui_internal_spot(Ui *ui, Uint32 id, UiRect at)
 {
+    if (id != 0u && id == ui->scroll_to_id) ui_internal_reveal(ui, 0u, at);   /* ui_scroll_to */
     if (ui->spot_id == 0u || id != ui->spot_id || ui->spot_box.w > 0.0f) return;   /* the first found keeps it */
-    ui->spot_box = at;
+    ui_internal_reveal(ui, id, at);         /* a panel that scrolls brings the light into view, once */
+    ui->spot_box = ui_internal_seen(ui, at);   /* lit where it shows (at the cut edge while out of sight) */
     ui->spot_shift = ui->panel.open;
 }
 
@@ -131,6 +133,7 @@ void ui_set_salt(Ui *ui, Uint32 salt)
 void ui_set_focus(Ui *ui, const char *label)
 {
     ui->focus = label != NULL ? ui_id(ui, label) : 0u;
+    ui->focus_reveal = ui->focus;   /* scrolled into view when next called */
 }
 
 /* ---- The tick's input --------------------------------------------------------- */
@@ -155,6 +158,11 @@ static void copy_input(Ui *ui, const UiInput *in)
     to->adjust = in->adjust;
     to->wheel = in->wheel;
     to->tab = in->tab;
+    to->fine = in->fine;
+    to->coarse = in->coarse;
+    to->edit = in->edit;
+    SDL_memcpy(to->text, in->text, sizeof to->text);
+    to->text[UI_TYPED_CHARS - 1] = '\0';   /* ended, whatever the caller left in the last byte */
     /* A page is asked for on the tick 'tab' changes to -1 or +1: held, it
      * does not leaf on through the pages. */
     ui->fire_tab = in->tab != ui->tab_held ? in->tab : 0;
@@ -198,6 +206,9 @@ static void read_direction(Ui *ui, float dt)
     else if (side < 0) dir = DIR_LEFT;
     else if (side > 0) dir = DIR_RIGHT;
 
+    /* How long this direction has been held: a held key moves a number
+     * faster the longer (ui/ui_number.h, HOLD). */
+    ui->number.key_time = (dir == ui->held_dir && dir != DIR_NONE) ? ui->number.key_time + dt : 0.0f;
     bool fire = false;
     if (dir != ui->held_dir) {
         fire = dir != DIR_NONE;
@@ -238,7 +249,12 @@ void ui_begin(Ui *ui, Renderer *r, const UiInput *in, float dt)
     SDL_zero(ui->spot_box);
     SDL_zero(ui->tip_box);
     ui->last_touch = ui->tip_next = ui->spot_id = 0u;
-    ui->spot_shift = ui->tip_shift = false;
+    ui->wheel_panel = ui->scroll_to_id = ui->next_panel_id = 0u;
+    ui->wheel_taken = 0;
+    SDL_zero(ui->last_panel);
+    ui->spot_shift = ui->tip_shift = ui->spot_free = ui->spot_round = false;
+    SDL_zero(ui->coach_box);
+    ui->coach_alpha = 0.0f;
 
     if (r != NULL) {
         /* The picture honours the accessibility settings the renderer was
@@ -262,6 +278,7 @@ void ui_begin(Ui *ui, Renderer *r, const UiInput *in, float dt)
             SDL_zero(ui->in);
             ui->fire_x = ui->fire_y = ui->fire_tab = 0;
         } else {
+            ui_internal_number_begin(ui);   /* an open number field takes its keys first */
             read_pointer(ui);
             read_direction(ui, dt);
         }
@@ -276,14 +293,17 @@ static void end_acting(Ui *ui)
         ui->hot = ui->active = 0u;
         ui->drag = false;
         ui->wants_pointer = ui->wants_keys = false;
+        ui_internal_number_end(ui);   /* an open field closes; the pointer's shape goes back */
         return;
     }
     /* The focus: off the end and round again; or no piece had it and a
      * direction was pushed, which gives it to the first (down) or the
      * last (up). A piece that was not called this pass loses it. */
+    const Uint32 before = ui->focus;
     if (ui->focus_next) ui->focus = ui->first_id;
     else if (ui->focus_last) ui->focus = ui->prev_id;
     else if (!ui->focus_seen) ui->focus = ui->fire_y > 0 ? ui->first_id : ui->fire_y < 0 ? ui->prev_id : 0u;
+    if (ui->focus != before) ui->focus_reveal = ui->focus;   /* round the end: scrolled into view next tick */
 
     ui->hot = ui->next_hot;
     if (!in->held) {            /* let go, on the piece or off it */
@@ -292,7 +312,8 @@ static void end_acting(Ui *ui)
     }
     /* A screen that is open takes the pointer wherever it is, and the keys. */
     ui->wants_pointer = ui->over_panel || ui->active != 0u || ui->modal;
-    ui->wants_keys = ui->modal;
+    ui_internal_number_end(ui);
+    ui->wants_keys = ui->modal || ui->number.keys_taken;   /* a number's open field types with the keys */
 
     /* A key was used: the pointer points at nothing until it moves well
      * away from where it lies now. */
@@ -308,6 +329,7 @@ static void end_acting(Ui *ui)
 void ui_end(Ui *ui)
 {
     if (ui->panel.open) ui_panel_end(ui);
+    ui_internal_scroll_wheel(ui);   /* the wheel scrolls the panel on top under the pointer (ui_scroll.c) */
     if (ui->acting) end_acting(ui);
     ui_internal_teach_end(ui);   /* the tip's clock; in a frame, the spotlight and the tip over the rest */
     /* The renderer's layer goes back to what it was (see ui_begin), so
@@ -350,7 +372,7 @@ static void touch_keys(Ui *ui, UiTouch *t)
         ui->nav_used = true;
         ui->focus_moved = true;
         if (ui->fire_y > 0) ui->focus_next = true;            /* the next piece called takes it */
-        else if (ui->prev_id != 0u) ui->focus = ui->prev_id;  /* the one called just before */
+        else if (ui->prev_id != 0u) ui->focus = ui->focus_reveal = ui->prev_id;  /* the one called just before (scrolled to next tick) */
         else ui->focus_last = true;                           /* up from the first: the last, at ui_end */
         return;
     }
@@ -376,9 +398,16 @@ UiTouch ui_internal_touch(Ui *ui, Uint32 id, UiRect at)
     if (ui->focus_next) {            /* DOWN was pushed on the piece before this one */
         ui->focus_next = false;
         ui->focus = id;
+        ui->focus_reveal = id;
+    }
+    if (ui->focus_reveal == id) {    /* the keys brought the focus here: a panel that scrolls shows it */
+        ui->focus_reveal = 0u;
+        ui_internal_reveal(ui, 0u, at);
     }
 
-    const bool over = ui->pointer_live && ui_internal_inside(at, in->pointer_x, in->pointer_y);
+    /* On the piece, and on the part of its panel that shows (ui_scroll.c). */
+    const bool over = ui->pointer_live && ui_internal_inside(at, in->pointer_x, in->pointer_y) &&
+                      ui_internal_visible(ui, in->pointer_y);
     if (over) {
         ui->next_hot = id;
         if (ui->pointer_moved || in->pressed) ui->focus = id;   /* only a MOVING pointer takes the focus from the keys */

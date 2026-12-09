@@ -407,7 +407,8 @@ int main(int argc, char *argv[])
     const HostDesc desc = { .title = "PerDia View", .frames = args.frames, .snap_path = args.snap,
                             .rec_path = args.rec, .rec_start_frame = args.rec_start,
                             .rec_frames = args.rec_frames, .rec_fps = fps,
-                            .capture_layers = args.capture_layers };
+                            .capture_layers = args.capture_layers,
+                            .hidden = args.frames > 0 || args.rec != NULL };   /* unattended: no window shown (core/host.h) */
     if (!host_init(&host, &desc)) return 1;
     start_viewer(&viewer, &args, &host);
     if (!jobs_init(&viewer.jobs, VIEW_WORKERS, "perdia_view")) (void)jobs_init(&viewer.jobs, 0, "perdia_view");

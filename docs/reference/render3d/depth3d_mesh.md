@@ -5,9 +5,9 @@
 **Contents**
 
 - [About](#about) · [Example](#example)
-- Types: [`Depth3Indices`](#depth3indices), [`Depth3Mesh`](#depth3mesh), [`Depth3Instance`](#depth3instance), [`Depth3InstanceLook`](#depth3instancelook), [`Depth3Reach`](#depth3reach)
+- Types: [`Depth3Indices`](#depth3indices), [`Depth3Mesh`](#depth3mesh), [`Depth3Instance`](#depth3instance), [`Depth3InstanceLook`](#depth3instancelook), [`Depth3Reach`](#depth3reach), [`Depth3GpuInstance`](#depth3gpuinstance)
 - Constants: [`DEPTH3_MAX_INSTANCES`](#depth3_max_instances)
-- Functions: [`depth3_mesh_init`](#depth3_mesh_init), [`depth3_mesh_init_room`](#depth3_mesh_init_room), [`depth3_indices_init`](#depth3_indices_init), [`depth3_indices_release`](#depth3_indices_release), [`depth3_mesh_init_room_indexed`](#depth3_mesh_init_room_indexed), [`depth3_mesh_refill`](#depth3_mesh_refill), [`depth3_mesh_set_anchored`](#depth3_mesh_set_anchored), [`depth3_mesh_release`](#depth3_mesh_release), [`depth3_instance`](#depth3_instance), [`depth3_instance_vertex_look`](#depth3_instance_vertex_look), [`depth3_instance_vertex`](#depth3_instance_vertex), [`depth3_instance_bounds`](#depth3_instance_bounds), [`depth3_mesh_draw`](#depth3_mesh_draw), [`depth3_mesh_draw_reach`](#depth3_mesh_draw_reach), [`depth3_mesh_draw_look`](#depth3_mesh_draw_look), [`depth3_mesh_draw_reach_look`](#depth3_mesh_draw_reach_look)
+- Functions: [`depth3_mesh_init`](#depth3_mesh_init), [`depth3_mesh_init_room`](#depth3_mesh_init_room), [`depth3_indices_init`](#depth3_indices_init), [`depth3_indices_release`](#depth3_indices_release), [`depth3_mesh_init_room_indexed`](#depth3_mesh_init_room_indexed), [`depth3_mesh_refill`](#depth3_mesh_refill), [`depth3_mesh_set_anchored`](#depth3_mesh_set_anchored), [`depth3_mesh_release`](#depth3_mesh_release), [`depth3_instance`](#depth3_instance), [`depth3_instance_vertex_look`](#depth3_instance_vertex_look), [`depth3_instance_vertex`](#depth3_instance_vertex), [`depth3_instance_bounds`](#depth3_instance_bounds), [`depth3_mesh_draw`](#depth3_mesh_draw), [`depth3_mesh_draw_reach`](#depth3_mesh_draw_reach), [`depth3_mesh_draw_look`](#depth3_mesh_draw_look), [`depth3_mesh_draw_reach_look`](#depth3_mesh_draw_reach_look), [`depth3_gpu_instance`](#depth3_gpu_instance), [`depth3_mesh_init_gpu_written`](#depth3_mesh_init_gpu_written), [`depth3_instances_buffer_create`](#depth3_instances_buffer_create), [`depth3_instances_buffer_release`](#depth3_instances_buffer_release), [`depth3_instances_upload`](#depth3_instances_upload), [`depth3_mesh_draw_gpu`](#depth3_mesh_draw_gpu)
 
 ## About
 
@@ -36,6 +36,8 @@ CULLING (render3d/depth3d_cull.h): depth3_mesh_init puts a sphere round the mesh
 REFILLING (depth3_mesh_init_room, depth3_mesh_refill): a mesh may be made with ROOM for a number of vertices and filled, then filled again with others, as often as needed. Its buffer and CPU copy are made once, at their full size, so a refill allocates nothing: a fixed POOL of such meshes is how a game streams geometry that changes now and then (the patches of a planet refined round the eye, ground built as it comes into view) without allocating in its loop. A refill goes to the GPU on a command buffer of its own, submitted at once; the buffer is CYCLED, so a frame still on the GPU keeps drawing the old vertices.
 
 SHARED INDICES (Depth3Indices, depth3_mesh_init_room_indexed): a mesh's triangles may be given as a list of vertex numbers instead of three vertices each, so a vertex shared by six triangles (a grid's) is kept and run through the vertex shader once, not six times. Many meshes of one layout (every patch of a planet is the same grid) share ONE list, made once; each mesh holds only its own vertices. Such a room drawn on a GPU pass keeps NO CPU copy of its vertices (nothing on a GPU pass reads it): a streamed mesh costs its GPU buffer only.
+
+WRITTEN ON THE GPU (below): a mesh whose vertices a compute shader writes (a heightfield), and runs of copies whose instances a compute shader writes (grains by the hundred thousand), drawn with nothing listed by the CPU per copy.
 
 TESTS AND HEADLESS: on a collecting pass, or one with no GPU, a mesh is its CPU copy only, and depth3_mesh_draw into a collecting pass writes the moved vertices (depth3_instance_vertex, the shader's arithmetic on the CPU) into the caller's array, counted and checked like any others.
 
@@ -104,6 +106,7 @@ typedef struct Depth3Mesh {
     Vec3           centre;     /* a sphere round every vertex, in the mesh's own space (for culling) ... */
     float          radius;     /* ... its centre (the middle of the vertices' box) and radius */
     bool           anchored;   /* its patterns are placed in its own space, not the world's (depth3_mesh_set_anchored; false as made) */
+    bool           gpu_written;   /* its vertices are written by a compute shader (depth3_mesh_init_gpu_written): never refilled */
 } Depth3Mesh;
 ```
 
@@ -268,4 +271,66 @@ Both at once: a reach (NULL: none) and a look (NULL: none), each copied. A lamp 
 
 ```c
 void depth3_mesh_draw_reach_look(Depth3 *d, const Depth3Mesh *m, const Depth3Instance *in, const Depth3Reach *reach, const Depth3InstanceLook *look);
+```
+
+### `Depth3GpuInstance`
+
+One copy as the GPU reads it: five vec4 (engine_depth3d_mesh.vert's inst_ inputs), what a compute shader writes for each copy (std430: twenty floats in this order).
+
+```c
+typedef struct Depth3GpuInstance {
+    float pos[3], glow;            /* where the mesh's origin goes; its emissive times this */
+    float x[3], tint_r;            /* where the mesh's x axis goes (its length: the scale); the albedo's red times this */
+    float y[3], tint_g;            /* ... its y axis; green */
+    float z[3], tint_b;            /* ... its z axis; blue */
+    float glow_rgb[3], see_through;   /* its own glow colour (0: the albedo's), its see-through (0: solid) */
+} Depth3GpuInstance;
+```
+
+### `depth3_gpu_instance`
+
+An instance (and its look: NULL for none) as the GPU reads it: what depth3_mesh_draw_look puts in the pass's own buffer. Pure.
+
+```c
+Depth3GpuInstance depth3_gpu_instance(const Depth3Instance *in, const Depth3InstanceLook *look);
+```
+
+### `depth3_mesh_init_gpu_written`
+
+depth3_mesh_init_room_indexed for a mesh a compute shader writes: room for 'capacity' vertices (more than ix->highest, at most 65536), drawn through 'ix' (BORROWED: it must outlive the mesh), its buffer usable as a read-write storage buffer (m->buffer: bind it in GpuComputeBinds), its count 'capacity' at once (the shader fills them all), and the sphere 'centre', 'radius' (the mesh's own space) round every place a vertex can reach. Allocates once. False (logged, 'm' zeroed): bad arguments, or the GPU refused.
+
+```c
+bool depth3_mesh_init_gpu_written(Depth3Mesh *m, Depth3 *d, Uint32 capacity, const Depth3Indices *ix, Vec3 centre, float radius);
+```
+
+### `depth3_instances_buffer_create`
+
+A buffer for 'count' instances (1 to 4,194,304: 320 MB) on d's device, which the pass reads as instances and a compute shader may read and write. Contents undefined until filled. OWNED by the caller: depth3_instances_buffer_release. NULL (logged) on failure or with no GPU.
+
+```c
+SDL_GPUBuffer *depth3_instances_buffer_create(Depth3 *d, Uint32 count);
+```
+
+### `depth3_instances_buffer_release`
+
+Releases a buffer made by depth3_instances_buffer_create (safe on NULL).
+
+```c
+void depth3_instances_buffer_release(Depth3 *d, SDL_GPUBuffer *buffer);
+```
+
+### `depth3_instances_upload`
+
+Fills the buffer's first 'count' instances from the CPU (copied at once on a command buffer of its own; the buffer is cycled, so a frame still on the GPU keeps the old ones). For a start or a test; a compute shader is the usual writer. False (logged) on failure or with no GPU.
+
+```c
+bool depth3_instances_upload(Depth3 *d, SDL_GPUBuffer *buffer, Uint32 count, const Depth3GpuInstance *instances);
+```
+
+### `depth3_mesh_draw_gpu`
+
+Adds a RUN this frame (between depth3_begin and depth3_end): copies 'first' to 'first + count' of 'instances' (BORROWED until the frame is drawn; NULL on a pass with no GPU is kept and draws nothing) of mesh 'm' (alive until depth3_end), all inside the sphere 'centre', 'radius' (the world). It casts shadows if added before depth3_end_casters. False when refused (counted in d->instances_dropped): outside a frame, a mesh with no vertices, no copies, or the frame's DEPTH3_MAX_GPU_RUNS taken.
+
+```c
+bool depth3_mesh_draw_gpu(Depth3 *d, const Depth3Mesh *m, SDL_GPUBuffer *instances, Uint32 first, Uint32 count, Vec3 centre, float radius);
 ```

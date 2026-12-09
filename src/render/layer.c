@@ -2,12 +2,12 @@
  * render/layer.c: the layers of a frame (render/layer.h)
  *
  * Three jobs:
- *   - the layer and kind in force, and the window's and capture's choice of
- *     layers: a few fields of the Renderer, set and read here;
+ *   - the layer, kind and clip in force, and the window's and capture's
+ *     choice of layers: a few fields of the Renderer, set and read here;
  *   - drawing the batch's RUNS into a render pass, for the scene
  *     (renderer.c's first pass) and for the interface (the pass over the
  *     finished picture): one draw call a run, the pipeline changed only when
- *     a run needs another;
+ *     a run needs another, the scissor only when a run is cut to another box;
  *   - renderer_round_rect.
  *
  * The interface's pass costs nothing when nothing was drawn into its
@@ -22,11 +22,14 @@
 #include "render/gpu_ledger.h"   /* gpu_create_... / gpu_release_...: every GPU object counted */
 #include "render/shader.h"
 
-/* ui.frag's uniform block is one vec4 (std140: 16 bytes): the run's kind in x. */
+/* ui.frag's uniform block is two vec4s (std140: 32 bytes): the run's kind
+ * and its clip's fades in pixels (top, bottom), then its clip's box in the
+ * target's pixels (left, top, right, bottom). */
 typedef struct UiUniforms {
     float mode[4];
+    float clip[4];
 } UiUniforms;
-_Static_assert(sizeof(UiUniforms) == 16, "ui.frag, block UiUniforms: one vec4");
+_Static_assert(sizeof(UiUniforms) == 32, "ui.frag, block UiUniforms: two vec4s");
 
 /* ---- The layer and kind in force ------------------------------------------- */
 
@@ -74,6 +77,54 @@ bool render_layers_parse(const char *word, Uint32 *layers)
     else if (SDL_strcmp(word, "all") == 0)  *layers = RENDER_LAYERS_ALL;
     else return false;
     return true;
+}
+
+/* ---- The clip in force ---------------------------------------------------------- */
+
+Uint8 renderer_set_clip(Renderer *r, RenderClip clip)
+{
+    const Uint8 before = r->clip;
+    if (r->clip_count < 1) r->clip_count = 1;   /* a zeroed (collecting) renderer: number 0 is "none" */
+    if (r->clip_count >= RENDERER_MAX_CLIPS) {
+        r->clip = 0;   /* the table is full: nothing is cut (as before clips were) */
+        return before;
+    }
+    /* Taken through the scale and the offset in force, as a vertex is
+     * (render/renderer_scale.c), so the box and the shapes agree. */
+    clip.x = clip.x * r->scale + r->scale_shift.x + r->offset.x;
+    clip.y = clip.y * r->scale + r->scale_shift.y + r->offset.y;
+    clip.w *= r->scale;
+    clip.h *= r->scale;
+    clip.fade_top *= r->scale;
+    clip.fade_bottom *= r->scale;
+    r->clips[r->clip_count] = clip;
+    r->clip = r->clip_count++;
+    return before;
+}
+
+void renderer_put_clip(Renderer *r, Uint8 number)
+{
+    r->clip = number < r->clip_count ? number : 0;
+}
+
+Uint8 renderer_clip(const Renderer *r)
+{
+    return r->clip;
+}
+
+/* The clip of 'run' if it cuts anything, else NULL. A pointer into the
+ * Renderer's own table: valid until the next frame starts. */
+static const RenderClip *run_cut(const Renderer *r, const DrawRun *run)
+{
+    if (run->clip == 0 || run->clip >= r->clip_count || !r->clips[run->clip].on) return NULL;
+    return &r->clips[run->clip];
+}
+
+bool renderer_run_clip(const Renderer *r, Uint32 run, RenderClip *out)
+{
+    const RenderClip *c = run < r->run_count ? run_cut(r, &r->runs[run]) : NULL;
+    if (c != NULL && out != NULL) *out = *c;
+    return c != NULL;
 }
 
 RenderLayer renderer_run_layer(const Renderer *r, Uint32 run)
@@ -195,16 +246,38 @@ static void make_projection(float out[16])
 
 /* The pipeline run 'run' is drawn with. In the overlay there is one. In
  * the scene: the flow one for a flow run, ui.frag's for a kind other than
- * PLAIN (when it could be made), else the plain one. */
-static SDL_GPUGraphicsPipeline *run_pipeline(const Renderer *r, const DrawRun *run, bool overlay)
+ * PLAIN or a run that is cut (its fade is ui.frag's; when it could be
+ * made), else the plain one. */
+static SDL_GPUGraphicsPipeline *run_pipeline(const Renderer *r, const DrawRun *run, bool overlay, bool cut)
 {
     if (overlay) return r->ui_pipeline;
     if (run->flow) return r->flow_pipeline;
-    if (run->kind != RENDER_KIND_PLAIN && r->kind_pipeline != NULL) return r->kind_pipeline;
+    if ((run->kind != RENDER_KIND_PLAIN || cut) && r->kind_pipeline != NULL) return r->kind_pipeline;
     return r->pipeline;
 }
 
-void renderer_draw_runs(Renderer *r, SDL_GPURenderPass *pass, Uint32 layer_bits, bool overlay)
+/* Where the picture's box 'c' lies in the target, pixels: left, top,
+ * right, bottom ('vp' says where the 1920 x 1080 picture is in it). */
+static void clip_pixels(const RenderClip *c, const SDL_GPUViewport *vp, float out[4])
+{
+    const float sx = vp->w / (float)GAME_WIDTH, sy = vp->h / (float)GAME_HEIGHT;
+    out[0] = vp->x + c->x * sx;
+    out[1] = vp->y + c->y * sy;
+    out[2] = vp->x + (c->x + c->w) * sx;
+    out[3] = vp->y + (c->y + c->h) * sy;
+}
+
+/* The scissor for those pixels: whole pixels that cover the box, kept
+ * inside the target (w or h 0: nothing of it is in the target). */
+static SDL_Rect scissor_of(const float px[4], Uint32 tw, Uint32 th)
+{
+    const int x0 = SDL_clamp((int)SDL_floorf(px[0]), 0, (int)tw), y0 = SDL_clamp((int)SDL_floorf(px[1]), 0, (int)th);
+    const int x1 = SDL_clamp((int)SDL_ceilf(px[2]), x0, (int)tw), y1 = SDL_clamp((int)SDL_ceilf(px[3]), y0, (int)th);
+    return (SDL_Rect){ x0, y0, x1 - x0, y1 - y0 };
+}
+
+void renderer_draw_runs(Renderer *r, SDL_GPURenderPass *pass, Uint32 layer_bits, bool overlay, const SDL_GPUViewport *viewport,
+                        Uint32 target_w, Uint32 target_h)
 {
     if (r->vertex_count == 0 || (overlay && r->ui_pipeline == NULL)) return;
     float projection[16];
@@ -214,30 +287,57 @@ void renderer_draw_runs(Renderer *r, SDL_GPURenderPass *pass, Uint32 layer_bits,
     SDL_PushGPUVertexUniformData(r->cmd, 0, projection, sizeof projection);
 
     /* One draw call per run. The pipeline is bound again only when a run
-     * needs another than the one before it. */
+     * needs another than the one before it, and the scissor is set only
+     * when a run is cut to another box than the one before it ('scissor':
+     * the clip number it is set for; 0, the whole target, as a pass starts). */
     SDL_GPUGraphicsPipeline *bound = NULL;
+    Uint8 scissor = 0;
     for (Uint32 i = 0; i < r->run_count; i++) {
         const DrawRun *run = &r->runs[i];
         const Uint32 end = run_end(r, i);
         if (end <= run->first || ((1u << run->layer) & layer_bits) == 0) continue;   /* empty, or another layer's */
-        SDL_GPUGraphicsPipeline *want = run_pipeline(r, run, overlay);
+        const RenderClip *cut = run_cut(r, run);
+        float px[4] = { 0.0f, 0.0f, 0.0f, 0.0f };   /* the clip's box in the target's pixels */
+        if (cut != NULL) clip_pixels(cut, viewport, px);
+        const Uint8 want_scissor = cut != NULL ? run->clip : 0;
+        if (want_scissor != scissor) {
+            const SDL_Rect whole = { 0, 0, (int)target_w, (int)target_h };
+            const SDL_Rect box = cut != NULL ? scissor_of(px, target_w, target_h) : whole;
+            if (box.w <= 0 || box.h <= 0) continue;   /* cut to nothing: no pixel of it shows */
+            SDL_SetGPUScissor(pass, &box);
+            scissor = want_scissor;
+        }
+        SDL_GPUGraphicsPipeline *want = run_pipeline(r, run, overlay, cut != NULL);
         if (want != bound) {
             SDL_BindGPUGraphicsPipeline(pass, want);
             bound = want;
         }
         if (want == r->flow_pipeline && run->flow) {
             SDL_PushGPUFragmentUniformData(r->cmd, 0, run->params, sizeof run->params);
-        } else if (want != r->pipeline) {   /* ui.frag: which kind of run this is */
-            const UiUniforms u = { .mode = { (float)run->kind, 0.0f, 0.0f, 0.0f } };
+        } else if (want != r->pipeline) {   /* ui.frag: which kind of run this is, and its clip's fades */
+            const float sy = viewport->h / (float)GAME_HEIGHT;
+            const UiUniforms u = {
+                .mode = { (float)run->kind, cut != NULL ? cut->fade_top * sy : 0.0f, cut != NULL ? cut->fade_bottom * sy : 0.0f, 0.0f },
+                .clip = { px[0], px[1], px[2], px[3] },
+            };
             SDL_PushGPUFragmentUniformData(r->cmd, 0, &u, sizeof u);
         }
         const SDL_GPUTextureSamplerBinding tex_binding = { .texture = run->texture, .sampler = r->sampler };
         SDL_BindGPUFragmentSamplers(pass, 0, &tex_binding, 1);
         SDL_DrawGPUPrimitives(pass, end - run->first, 1, run->first, 0);
     }
+    /* The scissor back to the whole target: the overlay's pass draws its
+     * next layer with another call of this function, which starts from
+     * "no scissor" (a clipped last run of the UI layer would otherwise cut
+     * the SHOW layer to its box too). */
+    if (scissor != 0) {
+        const SDL_Rect whole = { 0, 0, (int)target_w, (int)target_h };
+        SDL_SetGPUScissor(pass, &whole);
+    }
 }
 
-void renderer_draw_overlay(Renderer *r, SDL_GPUTexture *target, const SDL_GPUViewport *viewport, Uint32 layers)
+void renderer_draw_overlay(Renderer *r, SDL_GPUTexture *target, const SDL_GPUViewport *viewport, Uint32 target_w, Uint32 target_h,
+                           Uint32 layers)
 {
     layers &= (Uint32)RENDER_LAYERS_ALL;
     if (layers == 0 || r->ui_pipeline == NULL || target == NULL) return;
@@ -252,7 +352,7 @@ void renderer_draw_overlay(Renderer *r, SDL_GPUTexture *target, const SDL_GPUVie
     SDL_SetGPUViewport(pass, viewport);   /* the picture's part of the window (no bars) */
     /* The layers in their order, whatever the order of the calls: UI, then SHOW. */
     for (int layer = RENDER_LAYER_UI; layer < RENDER_LAYER_COUNT; layer++) {
-        if ((layers & (1u << layer)) != 0) renderer_draw_runs(r, pass, 1u << layer, true);
+        if ((layers & (1u << layer)) != 0) renderer_draw_runs(r, pass, 1u << layer, true, viewport, target_w, target_h);
     }
     SDL_EndGPURenderPass(pass);
 }

@@ -5,7 +5,7 @@
  *   THE TEXT    write and parse: the struct as "key = value" lines, through
  *               systems/kvfile.h (the parser calls on_entry once a line);
  *   THE FILE    load and save in the program's own folder;
- *   IN FORCE    the window (host.h), the renderer and the interface.
+ *   IN FORCE    the window (host.h), the renderer, the mixer and the interface.
  * ============================================================================= */
 
 #include "core/host_settings.h"
@@ -34,7 +34,14 @@ const char *host_quality_key(int quality)
 void host_settings_default(HostSettings *s)
 {
     /* A compound literal: every field not named is zero (false, 0). */
-    *s = (HostSettings){ .vsync = HOST_VSYNC_ON, .bloom = true, .quality = HOST_QUALITY_HIGH };
+    *s = (HostSettings){ .vsync = HOST_VSYNC_ON, .bloom = true, .quality = HOST_QUALITY_HIGH, .narration = true,
+                         .volume_master = 80, .volume_voice = 100, .volume_sounds = 70 };
+}
+
+float host_settings_gain(int percent)
+{
+    const float share = (float)SDL_clamp(percent, 0, 100) / 100.0f;
+    return share * share;
 }
 
 /* ---- The text ------------------------------------------------------------------ */
@@ -54,7 +61,11 @@ size_t host_settings_write(const HostSettings *s, char *out, size_t size)
         kv_appendf(out, size, &used, "bloom = %d\n", s->bloom ? 1 : 0) &&
         kv_appendf(out, size, &used, "quality = %s\n", quality != NULL ? quality : QUALITY_KEYS[HOST_QUALITY_HIGH]) &&
         kv_appendf(out, size, &used, "large_text = %d\n", s->large_text ? 1 : 0) &&
-        kv_appendf(out, size, &used, "reduce_flashing = %d\n", s->reduce_flashing ? 1 : 0);
+        kv_appendf(out, size, &used, "reduce_flashing = %d\n", s->reduce_flashing ? 1 : 0) &&
+        kv_appendf(out, size, &used, "volume_master = %d\n", SDL_clamp(s->volume_master, 0, 100)) &&
+        kv_appendf(out, size, &used, "volume_voice = %d\n", SDL_clamp(s->volume_voice, 0, 100)) &&
+        kv_appendf(out, size, &used, "volume_sounds = %d\n", SDL_clamp(s->volume_sounds, 0, 100)) &&
+        kv_appendf(out, size, &used, "narration = %d\n", s->narration ? 1 : 0);
     if (!ok) {
         if (size > 0) out[0] = '\0';   /* never half a file */
         return 0;
@@ -108,8 +119,17 @@ static const struct { const char *key; size_t offset; } BOOLS[] = {
     { "bloom", offsetof(HostSettings, bloom) },
     { "large_text", offsetof(HostSettings, large_text) },
     { "reduce_flashing", offsetof(HostSettings, reduce_flashing) },
+    { "narration", offsetof(HostSettings, narration) },
 };
 enum { BOOL_COUNT = sizeof BOOLS / sizeof BOOLS[0] };
+
+/* The volumes, the same way: whole numbers 0 .. 100. */
+static const struct { const char *key; size_t offset; } VOLUMES[] = {
+    { "volume_master", offsetof(HostSettings, volume_master) },
+    { "volume_voice", offsetof(HostSettings, volume_voice) },
+    { "volume_sounds", offsetof(HostSettings, volume_sounds) },
+};
+enum { VOLUME_COUNT = sizeof VOLUMES / sizeof VOLUMES[0] };
 
 /* kv_parse's callback: one "key = value" line. 'key' and 'value' live only
  * during the call; nothing of them is kept but the value read. */
@@ -122,6 +142,16 @@ static void on_entry(void *ctx, const char *section, const char *key, const char
         /* The field's address: the struct's first byte plus its offset, as a bool. */
         bool *field = (bool *)((char *)p->s + BOOLS[i].offset);
         if (!parse_bool(value, field)) p->refused++;
+        return;
+    }
+    for (int i = 0; i < VOLUME_COUNT; i++) {
+        if (SDL_strcmp(key, VOLUMES[i].key) != 0) continue;
+        long n = 0;
+        if (kv_parse_int(value, &n) && n >= 0 && n <= 100) {
+            *(int *)((char *)p->s + VOLUMES[i].offset) = (int)n;   /* the field's address, as an int */
+        } else {
+            p->refused++;
+        }
         return;
     }
     bool ok = true;
@@ -194,5 +224,9 @@ void host_settings_apply(Host *h, const HostSettings *s, struct Ui *ui)
     renderer_set_bloom(r, s->bloom);
     r->style.hud_large = s->large_text;
     r->style.reduce_flashing = s->reduce_flashing;   /* colour_aid is the App's: left as it is */
+    /* The mixer (nothing when the host has none: an off HostAudio ignores both). */
+    host_audio_set_volumes(&h->audio, host_settings_gain(s->volume_master), host_settings_gain(s->volume_voice),
+                           host_settings_gain(s->volume_sounds));
+    host_audio_set_narration(&h->audio, s->narration);
     if (ui != NULL) ui_set_access(ui, s->large_text, s->reduce_flashing);
 }

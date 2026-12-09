@@ -7,7 +7,7 @@
 - [About](#about) · [Example](#example)
 - Types: [`RenderLayer`](#renderlayer), [`RenderKind`](#renderkind)
 - Constants: [`RENDER_LAYERS_NONE`](#render_layers_none-render_layers_ui-render_layers_show-render_layers_all), [`RENDER_LAYERS_UI`](#render_layers_none-render_layers_ui-render_layers_show-render_layers_all), [`RENDER_LAYERS_SHOW`](#render_layers_none-render_layers_ui-render_layers_show-render_layers_all), [`RENDER_LAYERS_ALL`](#render_layers_none-render_layers_ui-render_layers_show-render_layers_all), [`RENDERER_ROUND_RECT_VERTICES`](#renderer_round_rect_vertices)
-- Functions: [`renderer_set_layer`](#renderer_set_layer), [`renderer_layer`](#renderer_layer), [`renderer_set_kind`](#renderer_set_kind), [`renderer_set_window_layers`](#renderer_set_window_layers), [`renderer_set_capture_layers`](#renderer_set_capture_layers-renderer_capture_layers), [`renderer_capture_layers`](#renderer_set_capture_layers-renderer_capture_layers), [`render_layers_parse`](#render_layers_parse), [`renderer_run_layer`](#renderer_run_layer-renderer_run_kind), [`renderer_run_kind`](#renderer_run_layer-renderer_run_kind), [`renderer_layer_vertices`](#renderer_layer_vertices), [`renderer_round_rect`](#renderer_round_rect), [`renderer_capsule`](#renderer_capsule), [`renderer_round_rect_points`](#renderer_round_rect_points), [`renderer_layer_init`](#renderer_layer_init-renderer_layer_shutdown), [`renderer_layer_shutdown`](#renderer_layer_init-renderer_layer_shutdown), [`renderer_draw_runs`](#renderer_draw_runs), [`renderer_draw_overlay`](#renderer_draw_overlay), [`renderer_capture_record`](#renderer_capture_record), [`renderer_letterbox`](#renderer_letterbox)
+- Functions: [`renderer_set_layer`](#renderer_set_layer), [`renderer_layer`](#renderer_layer), [`renderer_set_kind`](#renderer_set_kind), [`renderer_set_clip`](#renderer_set_clip), [`renderer_put_clip`](#renderer_put_clip), [`renderer_clip`](#renderer_clip), [`renderer_run_clip`](#renderer_run_clip), [`renderer_set_window_layers`](#renderer_set_window_layers), [`renderer_set_capture_layers`](#renderer_set_capture_layers-renderer_capture_layers), [`renderer_capture_layers`](#renderer_set_capture_layers-renderer_capture_layers), [`render_layers_parse`](#render_layers_parse), [`renderer_run_layer`](#renderer_run_layer-renderer_run_kind), [`renderer_run_kind`](#renderer_run_layer-renderer_run_kind), [`renderer_layer_vertices`](#renderer_layer_vertices), [`renderer_round_rect`](#renderer_round_rect), [`renderer_capsule`](#renderer_capsule), [`renderer_round_rect_points`](#renderer_round_rect_points), [`renderer_layer_init`](#renderer_layer_init-renderer_layer_shutdown), [`renderer_layer_shutdown`](#renderer_layer_init-renderer_layer_shutdown), [`renderer_draw_runs`](#renderer_draw_runs), [`renderer_draw_overlay`](#renderer_draw_overlay), [`renderer_capture_record`](#renderer_capture_record), [`renderer_capture_download`](#renderer_capture_download), [`renderer_offscreen_target`](#renderer_offscreen_target), [`renderer_letterbox`](#renderer_letterbox)
 - [Macros](#macros): `RENDERER_EDGE_PAD`
 
 ## About
@@ -37,9 +37,11 @@ KINDS. A run also has a KIND: how its pixels are made. PLAIN is texture x colour
 
 SMOOTH LINES. The scene is drawn with 4 samples a pixel (MSAA), which smooths every slanted edge. The interface is drawn straight into the window, one sample a pixel, so a line there smooths ITSELF: in an interface layer renderer_line (and so the vector font, neon_line, a radar's strokes) draws its rectangle a little wider with a rim that fades over one pixel (the EDGE kind; nobody sets it by hand). Flat shapes there share those runs. What is NOT smoothed in an interface layer: the slanted sides of a filled triangle or polygon.
 
-ORDER. Within a layer, things are drawn in the order of the calls. The layers themselves are drawn scene, then UI, then SHOW, whatever the order of the calls. A change of layer or kind starts a new run (a draw call): draw a layer's things together.
+CLIPS. A run may also be CUT to a box of the picture (a panel that scrolls: ui/ui.h): renderer_set_clip puts a box in force, and what is drawn after it shows only inside that box, with an optional soft fade inside its top and bottom edges. The box is a SCISSOR on the GPU (no pixel outside it is even shaded) and the fade is ui.frag's; a clipped run in the scene is drawn with ui.frag too. A box can be written over after the shapes were drawn (render/renderer_patch.h: renderer_rewrite_clip): a panel learns where its edges are only once it closes.
 
-Ownership: the layer and kind in force are two fields of the Renderer, reset to the scene and PLAIN by renderer_begin_frame. The window's and the capture's choice of layers are kept across frames. The two pipelines are the Renderer's (made in renderer_init, released in renderer_shutdown). A collecting renderer (tests, no GPU) records layers and kinds the same way: renderer_run_layer, renderer_run_kind.
+ORDER. Within a layer, things are drawn in the order of the calls. The layers themselves are drawn scene, then UI, then SHOW, whatever the order of the calls. A change of layer, kind or clip starts a new run (a draw call): draw a layer's things together.
+
+Ownership: the layer, kind and clip in force are fields of the Renderer, reset to the scene, PLAIN and none by renderer_begin_frame (the frame's clips are a small fixed table in it, RENDERER_MAX_CLIPS). The window's and the capture's choice of layers are kept across frames. The two pipelines are the Renderer's (made in renderer_init, released in renderer_shutdown). A collecting renderer (tests, no GPU) records layers and kinds the same way: renderer_run_layer, renderer_run_kind, renderer_run_clip.
 
 ## Example
 
@@ -116,6 +118,46 @@ The same for the kind. A picture or shape drawn while a kind other than PLAIN is
 
 ```c
 RenderKind renderer_set_kind(Renderer *r, RenderKind kind);
+```
+
+### `renderer_set_clip`
+
+Puts 'clip' in force (render/renderer.h: RenderClip; its box is taken through the scale and offset in force now, as a vertex would be): what is drawn after this call is cut to it, until another clip is put in force or the frame ends. Returns the NUMBER of the clip that was in force before (0: none), to put back with renderer_put_clip. When the frame's table is full (RENDERER_MAX_CLIPS) nothing is cut: no clip is put in force.
+
+```text
+const Uint8 before = renderer_set_clip(r, (RenderClip){ .x = 100, .y = 200, .w = 400, .h = 300, .on = true });
+... shapes ...
+renderer_put_clip(r, before);
+```
+
+Clips do not nest: the box in force is the last one set, not the overlap.
+
+```c
+Uint8 renderer_set_clip(Renderer *r, RenderClip clip);
+```
+
+### `renderer_put_clip`
+
+Puts the clip 'number' (as renderer_set_clip and renderer_clip return it; 0: none) in force again. A number not set this frame counts as none.
+
+```c
+void renderer_put_clip(Renderer *r, Uint8 number);
+```
+
+### `renderer_clip`
+
+The number of the clip in force (0: none).
+
+```c
+Uint8 renderer_clip(const Renderer *r);
+```
+
+### `renderer_run_clip`
+
+The clip of run 'run', for a test: true and '\*out' (may be NULL) filled when the run is cut (its clip is on), false otherwise.
+
+```c
+bool renderer_run_clip(const Renderer *r, Uint32 run, RenderClip *out);
 ```
 
 ### `renderer_set_window_layers`
@@ -205,18 +247,18 @@ void renderer_layer_shutdown(Renderer *r);
 
 ### `renderer_draw_runs`
 
-Draws, into the open render 'pass', every run whose layer is in 'layer_bits' (bits 1u &lt;&lt; RenderLayer, the scene's included). 'overlay' true: with the interface's pipeline (the pass draws into the window's format, no MSAA); false: with the scene's pipelines.
+Draws, into the open render 'pass', every run whose layer is in 'layer_bits' (bits 1u &lt;&lt; RenderLayer, the scene's included). 'overlay' true: with the interface's pipeline (the pass draws into the window's format, no MSAA); false: with the scene's pipelines. 'viewport' is where the picture lies in the pass's target of 'target_w' x 'target_h' pixels: a clipped run's box is turned into that target's pixels (a scissor), and the scissor is put back to the whole target after it.
 
 ```c
-void renderer_draw_runs(Renderer *r, SDL_GPURenderPass *pass, Uint32 layer_bits, bool overlay);
+void renderer_draw_runs(Renderer *r, SDL_GPURenderPass *pass, Uint32 layer_bits, bool overlay, const SDL_GPUViewport *viewport, Uint32 target_w, Uint32 target_h);
 ```
 
 ### `renderer_draw_overlay`
 
-One render pass over 'target' (kept as it is) inside 'viewport', drawing the interface layers in 'layers'. No pass at all when no run is in them.
+One render pass over 'target' ('target_w' x 'target_h' pixels, kept as it is) inside 'viewport', drawing the interface layers in 'layers'. No pass at all when no run is in them.
 
 ```c
-void renderer_draw_overlay(Renderer *r, SDL_GPUTexture *target, const SDL_GPUViewport *viewport, Uint32 layers);
+void renderer_draw_overlay(Renderer *r, SDL_GPUTexture *target, const SDL_GPUViewport *viewport, Uint32 target_w, Uint32 target_h, Uint32 layers);
 ```
 
 ### `renderer_capture_record`
@@ -225,6 +267,22 @@ The end of a captured frame (render/renderer_capture.c): the picture and the cap
 
 ```c
 void renderer_capture_record(Renderer *r);
+```
+
+### `renderer_capture_download`
+
+Its last step alone: the capture texture's download and the submit with the fence. A hidden run that drew the frame into the capture calls it.
+
+```c
+void renderer_capture_download(Renderer *r);
+```
+
+### `renderer_offscreen_target`
+
+An offscreen renderer's picture for this frame (render/renderer_capture.c): the capture texture when there is one, else its own texture of the window's size in pixels (made, or made again, here). Its size in '\*width' x '\*height'. NULL (logged) when the texture could not be made: the frame is then not drawn.
+
+```c
+SDL_GPUTexture *renderer_offscreen_target(Renderer *r, Uint32 *width, Uint32 *height);
 ```
 
 ### `renderer_letterbox`

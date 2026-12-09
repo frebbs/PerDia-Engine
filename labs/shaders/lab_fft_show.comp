@@ -1,0 +1,72 @@
+// =============================================================================
+// labs/shaders/lab_fft_show.comp: a grid of complex floats turned into a
+// picture (the FFT lab, labs/game/lab_fft.c)
+//
+// One thread a pixel of a side x side picture (an rgba8 read-write storage
+// image), reading the grids 'a' and 'b' (read-only storage buffers of vec2).
+// 'view.x' picks how:
+//   0  a FIELD (a's real part): orange above 0, blue below, by 'view.y'
+//   1  a SPECTRUM (a): the brightness of log(1 + |X|), the zero wave moved
+//      to the middle so the slow waves are near it and the fast ones out at
+//      the edges, each pixel the strongest of its 3 x 3 (single waves show)
+//   2  a POTENTIAL and its pull: a = (phi, g_x), b = (g_y, g_z)
+//      (render/gpu_poisson.h): colour by phi times 'view.y' (deep wells
+//      purple, high ground yellow), a contour line every 'view.z' of phi,
+//      brighter where the pull is strong
+// The numbers that turn values into colours are for the screen only.
+// =============================================================================
+#version 450
+layout(local_size_x = 16, local_size_y = 16) in;
+
+layout(std430, set = 0, binding = 0) readonly buffer A {
+    vec2 a[];
+};
+layout(std430, set = 0, binding = 1) readonly buffer B {
+    vec2 b[];
+};
+layout(set = 1, binding = 0, rgba8) uniform writeonly image2D picture;
+layout(set = 2, binding = 0) uniform View {
+    vec4 view;   // x: how, y: a scale, z: the contours' step, w: the side
+};
+
+// A ramp from deep purple through red and orange to pale yellow.
+vec3 heat(float t)
+{
+    t = clamp(t, 0.0, 1.0);
+    return clamp(vec3(1.6 * t + 0.1, 1.5 * t * t - 0.05, 0.45 * (1.0 - t) + 1.2 * max(t - 0.75, 0.0)), 0.0, 1.0);
+}
+
+void main()
+{
+    uint side = uint(view.w);
+    uvec2 at = gl_GlobalInvocationID.xy;
+    if (at.x >= side || at.y >= side) return;
+    uint i = at.x + side * at.y;
+    int how = int(view.x + 0.5);
+    vec3 rgb;
+    if (how == 0) {
+        float v = clamp(a[i].x * view.y, -1.0, 1.0);
+        rgb = v > 0.0 ? vec3(1.0, 0.55, 0.15) * v : vec3(0.2, 0.5, 1.0) * -v;
+    } else if (how == 1) {
+        // The zero wave in the middle; each pixel the strongest of its 3 x 3
+        // neighbours, so a single wave (one cell) shows as a dot, not a speck.
+        float strongest = 0.0;
+        for (int dy = -1; dy <= 1; dy++) {
+            for (int dx = -1; dx <= 1; dx++) {
+                uvec2 from = (at + uvec2(ivec2(side + side / 2u) + ivec2(dx, dy))) % side;
+                strongest = max(strongest, length(a[from.x + side * from.y]));
+            }
+        }
+        float m = log(1.0 + strongest) / log(1.0 + float(side * side) * 0.5);
+        rgb = heat(m * 1.15);
+    } else {
+        float phi = a[i].x;
+        vec3 pull = vec3(a[i].y, b[i].x, b[i].y);
+        rgb = heat(0.5 + phi * view.y) * (0.55 + 0.45 * clamp(length(pull) * 4.0, 0.0, 1.0));
+        // A contour where the next pixel along x or y is in another band.
+        uint right = (at.x + 1u) % side + side * at.y, up = at.x + side * ((at.y + 1u) % side);
+        float band = floor(phi / view.z);
+        if (floor(a[right].x / view.z) != band || floor(a[up].x / view.z) != band) rgb = mix(rgb, vec3(1.0), 0.55);
+    }
+    imageStore(picture, ivec2(at), vec4(rgb, 1.0));
+}

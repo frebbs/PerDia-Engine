@@ -569,6 +569,7 @@ vec3 shiny(vec3 albedo, vec3 light, vec3 n, vec3 view, float sun_in, float shine
     if (dot(n, sun_dir.xyz) > 0.0) spec += sun_color.rgb * (sun_in * highlight(n, sun_dir.xyz, view, power));
     vec3 env = vec3(0.0);
     if (reflect_info.x > 0.5) env = textureLod(sky_cube, reflect(-view, n), (1.0 - gloss) * reflect_info.y).rgb * reflect_info.z;
+    if (reflect_info.w > 0.0) env += studio_light(reflect(-view, n), gloss) * reflect_info.w;   // the studio (engine_lit3d.glsl)
     float fres = pow(1.0 - max(dot(n, view), 0.0), 5.0);
     float mirror = shine + (1.0 - shine) * fres * shine * (0.25 + 0.75 * gloss);
     vec3 hue = albedo / max(max(albedo.r, max(albedo.g, albedo.b)), 0.05);

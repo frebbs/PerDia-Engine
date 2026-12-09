@@ -17,7 +17,7 @@
 
 #include "ui/ui_graph.h"
 
-#include <math.h>    /* floor, ceil, log10, pow, isfinite */
+#include <math.h>    /* floor, ceil, log10, pow, isfinite, NAN */
 #include <stdio.h>   /* snprintf */
 #include <string.h>  /* memset */
 #include <SDL3/SDL.h>
@@ -63,6 +63,18 @@ float ui_series_at(const UiSeries *s, int i)
 float ui_series_latest(const UiSeries *s)
 {
     return ui_series_at(s, s->count - 1);
+}
+
+bool ui_series_latest_finite(const UiSeries *s, float *value)
+{
+    for (int i = s->count - 1; i >= 0; i--) {   /* newest first: the first finite one found wins */
+        const float v = ui_series_at(s, i);
+        if (isfinite(v)) {
+            *value = v;
+            return true;
+        }
+    }
+    return false;
 }
 
 bool ui_series_range(const UiSeries *s, int window, float *min, float *max)
@@ -155,16 +167,26 @@ static float axis_share(const GraphAxis *a, float v)
     return SDL_clamp((v - a->min) / (a->max - a->min), 0.0f, 1.0f);
 }
 
-/* 'v' as a short number: three significant figures (12.3, 0.00456, 1.2e+06).
- * A value within a millionth of the step of zero is written 0, not -1e-09. */
-static void graph_number(char *out, size_t size, float v, float step)
+void ui_graph_format(char *out, size_t size, float v)
 {
-    if (SDL_fabsf(v) < step * 1e-6f) v = 0.0f;
+    if (!isfinite(v)) {
+        snprintf(out, size, "-");   /* printf would write "nan" or "inf": not a reading */
+        return;
+    }
     snprintf(out, size, "%.3g", (double)v);
 }
 
+/* 'v' as a grid line's number (ui_graph_format). A value within a millionth
+ * of the step of zero is written 0, not -1e-09. */
+static void graph_number(char *out, size_t size, float v, float step)
+{
+    if (SDL_fabsf(v) < step * 1e-6f) v = 0.0f;
+    ui_graph_format(out, size, v);
+}
+
 /* The line on top of a plot's box: the label (dim, on the left) and, from
- * the right edge leftwards, 'count' values in their colours. Returns the
+ * the right edge leftwards, 'count' values in their colours (NaN: a dash,
+ * for "no value"; ui_graph_format). Returns the
  * line's height (scaled). */
 static float graph_head(Ui *ui, UiRect at, const char *label, const float *values, const Color *colors, int count)
 {
@@ -273,7 +295,8 @@ void ui_graph(Ui *ui, const char *label, const UiSeries *const *series, const Co
     float lo = 0.0f, hi = 0.0f, latest[UI_GRAPH_MAX_SERIES] = { 0.0f };   /* (zeroed: an optimising build cannot see the loop fills what is read) */
     int longest = 0;
     for (int i = 0; i < series_count; i++) {
-        latest[i] = series[i] != NULL ? ui_series_latest(series[i]) : 0.0f;
+        latest[i] = NAN;   /* no finite sample (or no series): a dash on the top line */
+        if (series[i] != NULL) ui_series_latest_finite(series[i], &latest[i]);
         float a, b;
         if (series[i] == NULL || !ui_series_range(series[i], 0, &a, &b)) continue;
         lo = found ? SDL_min(lo, a) : a;
@@ -326,6 +349,22 @@ static void plot_trail(Ui *ui, UiRect p, const GraphAxis *ax, const GraphAxis *a
     if (marked) ui_internal_box(ui, (UiRect){ mark.x - m * 0.5f, mark.y - m * 0.5f, m, m }, ui->style.value);
 }
 
+/* The newest of the 'n' paired samples whose x and y are both finite (the
+ * point the trail marks, or the newest left after a gap), into 'pair';
+ * NaN, NaN (dashes on the top line) when there is none. */
+static void plot_newest_pair(const UiSeries *x, const UiSeries *y, int n, float pair[2])
+{
+    pair[0] = pair[1] = NAN;
+    for (int back = 0; back < n; back++) {
+        const float vx = ui_series_at(x, x->count - 1 - back), vy = ui_series_at(y, y->count - 1 - back);
+        if (isfinite(vx) && isfinite(vy)) {
+            pair[0] = vx;
+            pair[1] = vy;
+            return;
+        }
+    }
+}
+
 void ui_plot_xy(Ui *ui, const char *label, const UiSeries *x, const UiSeries *y, Color color,
                 float x_min, float x_max, float y_min, float y_max, float height)
 {
@@ -339,7 +378,8 @@ void ui_plot_xy(Ui *ui, const char *label, const UiSeries *x, const UiSeries *y,
     const GraphAxis ax = graph_axis(x_min, x_max, found_x, lo_x, hi_x);
     const GraphAxis ay = graph_axis(y_min, y_max, found_y, lo_y, hi_y);
 
-    const float newest[2] = { n > 0 ? ui_series_latest(x) : 0.0f, n > 0 ? ui_series_latest(y) : 0.0f };
+    float newest[2];
+    plot_newest_pair(x, y, n, newest);
     const Color colors[2] = { color, color };
     const float head = graph_head(ui, at, label, newest, colors, 2);
     const UiRect p = graph_plot_box(ui, at, head);

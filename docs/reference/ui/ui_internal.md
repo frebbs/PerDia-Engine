@@ -5,8 +5,8 @@
 **Contents**
 
 - [About](#about) · [Example](#example)
-- Types: [`UiTouch`](#uitouch)
-- Functions: [`ui_internal_scale`](#ui_internal_scale), [`ui_internal_count`](#ui_internal_count), [`ui_internal_touch`](#ui_internal_touch), [`ui_internal_take`](#ui_internal_take), [`ui_internal_inside`](#ui_internal_inside), [`ui_internal_spot`](#ui_internal_spot), [`ui_internal_place`](#ui_internal_place), [`ui_internal_line`](#ui_internal_line-ui_internal_row), [`ui_internal_row`](#ui_internal_line-ui_internal_row), [`ui_internal_width`](#ui_internal_width-ui_internal_depth), [`ui_internal_depth`](#ui_internal_width-ui_internal_depth), [`ui_internal_teach_end`](#ui_internal_teach_end), [`ui_internal_teach_shift`](#ui_internal_teach_shift), [`ui_internal_wrap`](#ui_internal_wrap), [`ui_internal_text_width`](#ui_internal_text_width), [`ui_internal_text`](#ui_internal_text), [`ui_internal_text_y`](#ui_internal_text_y), [`ui_internal_span`](#ui_internal_span), [`ui_internal_role`](#ui_internal_role), [`ui_internal_round_box`](#ui_internal_round_box), [`ui_internal_box`](#ui_internal_box-ui_internal_frame), [`ui_internal_frame`](#ui_internal_box-ui_internal_frame), [`ui_internal_back`](#ui_internal_back)
+- Types: [`UiTouch`](#uitouch), [`UiNumberPart`](#uinumberpart)
+- Functions: [`ui_internal_scale`](#ui_internal_scale), [`ui_internal_count`](#ui_internal_count), [`ui_internal_touch`](#ui_internal_touch), [`ui_internal_take`](#ui_internal_take), [`ui_internal_inside`](#ui_internal_inside), [`ui_internal_spot`](#ui_internal_spot), [`ui_internal_place`](#ui_internal_place), [`ui_internal_line`](#ui_internal_line-ui_internal_row), [`ui_internal_row`](#ui_internal_line-ui_internal_row), [`ui_internal_width`](#ui_internal_width-ui_internal_depth), [`ui_internal_depth`](#ui_internal_width-ui_internal_depth), [`ui_internal_slot`](#ui_internal_slot), [`ui_internal_number_begin`](#ui_internal_number_begin-ui_internal_number_end), [`ui_internal_number_end`](#ui_internal_number_begin-ui_internal_number_end), [`ui_internal_number`](#ui_internal_number), [`ui_internal_number_field`](#ui_internal_number_field), [`ui_internal_arrows`](#ui_internal_arrows), [`ui_internal_wheel`](#ui_internal_wheel), [`ui_internal_scroll_open`](#ui_internal_scroll_open-ui_internal_scroll_full-ui_internal_scroll_fit-), [`ui_internal_scroll_full`](#ui_internal_scroll_open-ui_internal_scroll_full-ui_internal_scroll_fit-), [`ui_internal_scroll_fit`](#ui_internal_scroll_open-ui_internal_scroll_full-ui_internal_scroll_fit-), [`ui_internal_scroll_finish`](#ui_internal_scroll_open-ui_internal_scroll_full-ui_internal_scroll_fit-), [`ui_internal_scroll_wheel`](#ui_internal_scroll_open-ui_internal_scroll_full-ui_internal_scroll_fit-), [`ui_internal_scroll_reset`](#ui_internal_scroll_open-ui_internal_scroll_full-ui_internal_scroll_fit-), [`ui_internal_visible`](#ui_internal_visible), [`ui_internal_culled`](#ui_internal_culled), [`ui_internal_seen`](#ui_internal_seen), [`ui_internal_reveal`](#ui_internal_reveal), [`ui_internal_teach_end`](#ui_internal_teach_end), [`ui_internal_teach_shift`](#ui_internal_teach_shift), [`ui_internal_wrap`](#ui_internal_wrap), [`ui_internal_wrap_count`](#ui_internal_wrap_count), [`ui_internal_text_width`](#ui_internal_text_width), [`ui_internal_text`](#ui_internal_text), [`ui_internal_text_y`](#ui_internal_text_y), [`ui_internal_span`](#ui_internal_span), [`ui_internal_role`](#ui_internal_role), [`ui_internal_round_box`](#ui_internal_round_box), [`ui_internal_box`](#ui_internal_box-ui_internal_frame), [`ui_internal_frame`](#ui_internal_box-ui_internal_frame), [`ui_internal_back`](#ui_internal_back)
 
 ## About
 
@@ -123,6 +123,120 @@ float ui_internal_width(const Ui *ui);
 float ui_internal_depth(const Ui *ui);
 ```
 
+### `ui_internal_slot`
+
+The slot that remembers panel 'id' (its height, its scroll), or NULL. A pointer into the Ui's own table: valid as long as the Ui is.
+
+```c
+UiPanelSlot *ui_internal_slot(Ui *ui, Uint32 id);
+```
+
+**ui_number.c**
+
+### `UiNumberPart`
+
+A slider's or a stepper's number, as its number part sees it (a plain value made by the piece every pass; 'shown' is BORROWED for the call).
+
+```c
+typedef struct UiNumberPart {
+    double      min, max;   /* the range */
+    double      step;       /* the step from min (0 or less: any value) */
+    double      origin;     /* where a held key's big steps count their round multiples from */
+    double      value;      /* the value now */
+    const char *shown;      /* the value as the piece prints it: what its text field opens with */
+    UiRect      box;        /* where the number is: pressed and scrubbed there, double-clicked to type */
+    UiRect      field;      /* where its text field is drawn when open (as wide as the piece wants) */
+} UiNumberPart;
+```
+
+### `ui_internal_number_begin`, `ui_internal_number_end`
+
+The start and the end of a tick's pass for the numbers (ui/ui_number.h): BEGIN, after the input is copied: an open field takes Enter, Esc, the directions and the pages. END, before ui_wants_keys is settled: a field whose piece was not called closes, and the pointer's shape is set.
+
+```c
+void ui_internal_number_begin(Ui *ui);
+void ui_internal_number_end(Ui *ui);
+```
+
+### `ui_internal_number`
+
+The number part of piece 'id' this pass: a press on p->box, a scrub, a double click or Enter that opens the field, the field's typing. True when it used this tick's pointer or keys: the piece then does nothing else with them (no click, no step), and '\*out' is the value it asks for (p->value when none). False in a frame's pass.
+
+```c
+bool ui_internal_number(Ui *ui, Uint32 id, const UiTouch *t, const UiNumberPart *p, double *out);
+```
+
+### `ui_internal_number_field`
+
+Draws piece 'id''s open text field in 'field' (a frame's pass). True when the field is open (in either pass): the piece then draws no number of its own there.
+
+```c
+bool ui_internal_number_field(Ui *ui, Uint32 id, UiRect field);
+```
+
+### `ui_internal_arrows`
+
+A stepper's ARROWS held: 'under' is the arrow under the pointer this tick (-1, +1, 0 none). Returns the direction to step this tick: a click that did not repeat (on its release), or a repeat while held, after UI_REPEAT_DELAY every UI_REPEAT_INTERVAL; '\*held' is then how long it has been held, for ui_hold_multiplier (0 for a click).
+
+```c
+int ui_internal_arrows(Ui *ui, Uint32 id, const UiTouch *t, int under, float *held);
+```
+
+### `ui_internal_wheel`
+
+The WHEEL's whole notches for the number 'id' under the pointer ('hot'), a touchpad's parts carried from tick to tick until they make one. Takes the wheel from the panel when there is any.
+
+```c
+int ui_internal_wheel(Ui *ui, Uint32 id, bool hot);
+```
+
+**ui_scroll.c**
+
+### `ui_internal_scroll_open`, `ui_internal_scroll_full`, `ui_internal_scroll_fit`, ...
+
+A panel's scrolled part (ui/ui_scroll.h). OPEN, after its title: its rows start scrolled as 'slot' (the pass before's, may be NULL) says, and the renderer's clip for them is put in force. FULL: how tall the panel's rows make it, foot included. FIT: the height it is given (FULL, or its room). FINISH, once its box is settled: the clip's box, the scroll bar, the scroll moved (a tick's pass). WHEEL, at ui_end: the wheel scrolls the last panel under the pointer. RESET: panel 'id' back at its top.
+
+```c
+void ui_internal_scroll_open(Ui *ui, const UiPanelSlot *slot);
+float ui_internal_scroll_full(Ui *ui);
+float ui_internal_scroll_fit(const Ui *ui, float full);
+void ui_internal_scroll_finish(Ui *ui, UiRect box, float full);
+void ui_internal_scroll_wheel(Ui *ui);
+void ui_internal_scroll_reset(Ui *ui, Uint32 id);
+```
+
+### `ui_internal_visible`
+
+Whether a point at height 'y' of the open panel is in its part that shows (always, in a panel that does not scroll or in its foot): the pointer counts on a piece only there.
+
+```c
+bool ui_internal_visible(const Ui *ui, float y);
+```
+
+### `ui_internal_culled`
+
+Whether a shape from 'y0' to 'y1' lies wholly outside the open panel's part that shows: it is not drawn at all (the clip would hide it).
+
+```c
+bool ui_internal_culled(const Ui *ui, float y0, float y1);
+```
+
+### `ui_internal_seen`
+
+'at' cut to the part of the open panel that shows (a thin box at its edge when none of it does): where a light on a piece is drawn.
+
+```c
+UiRect ui_internal_seen(const Ui *ui, UiRect at);
+```
+
+### `ui_internal_reveal`
+
+Scrolls the open panel so that 'at' shows (a tick's pass only). 'key' 0: now; otherwise only the first pass in a row that asks with that key (a light that came to the piece: the person may scroll away after).
+
+```c
+void ui_internal_reveal(Ui *ui, Uint32 key, UiRect at);
+```
+
 **ui_teach.c**
 
 ### `ui_internal_teach_end`
@@ -145,10 +259,18 @@ void ui_internal_teach_shift(Ui *ui, Vec2 move);
 
 ### `ui_internal_wrap`
 
-'text' broken for 'width' at 'size' in the style's face: at most 'max' lines written to 'out' (the caller's array), the number written returned.
+'text' broken for 'width' at 'size' in the style's face: at most 'max' lines (and at most 33) written to 'out' (the caller's array), the number written returned.
 
 ```c
 int ui_internal_wrap(const Ui *ui, const char *text, float size, float width, SdfSpan *out, int max);
+```
+
+### `ui_internal_wrap_count`
+
+How many lines the whole of 'text' needs, broken the same way.
+
+```c
+int ui_internal_wrap_count(const Ui *ui, const char *text, float size, float width);
 ```
 
 **ui_style.c**

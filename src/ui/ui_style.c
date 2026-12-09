@@ -17,10 +17,10 @@
 #include "render/sdffont.h"   /* the real font */
 #include "render/vecfont.h"
 
-/* The struct has no hidden padding (ui.h says why): one enum, three sizes,
- * eleven colours of four floats, six more floats, four bools. If a field
+/* The struct has no hidden padding (ui.h says why): one enum, four sizes,
+ * eleven colours of four floats, seven more floats, four bools. If a field
  * is added and the sum no longer holds, the build stops here. */
-_Static_assert(sizeof(UiStyle) == sizeof(UiFace) + 3 * sizeof(float) + 11 * sizeof(Color) + 6 * sizeof(float) + 4 * sizeof(bool),
+_Static_assert(sizeof(UiStyle) == sizeof(UiFace) + 4 * sizeof(float) + 11 * sizeof(Color) + 7 * sizeof(float) + 4 * sizeof(bool),
                "UiStyle must have no padding: keep its fields 4 bytes wide, the bools in fours");
 
 UiStyle ui_style_neon(void)
@@ -31,6 +31,7 @@ UiStyle ui_style_neon(void)
     s.text_body = 20.0f;
     s.text_small = 15.0f;
     s.text_heading = 26.0f;
+    s.text_title = 26.0f;
     s.text       = (Color){ 0.55f, 0.9f, 1.0f, 1.0f };
     s.dim        = (Color){ 0.3f, 0.6f, 0.8f, 1.0f };
     s.heading    = (Color){ 1.0f, 0.25f, 0.8f, 1.0f };
@@ -53,25 +54,23 @@ UiStyle ui_style_neon(void)
 
 UiStyle ui_style_holo(void)
 {
-    /* The clean look's sizes and layer, in the screens' holographic
-     * colours (ui/theme.h's defaults): near-white words with a cyan tint,
-     * thin cyan-white lines, square corners with the line round the panel,
-     * a pale amber for what is switched on. */
+    /* The clean look's sizes, spacing, round panels and layer, in the
+     * screens' holographic colours (ui/theme.h's defaults): near-white
+     * words with a cyan tint, a quiet cyan-white rule, a pale amber for
+     * what is switched on (used sparingly: marks, knobs, what is lit). */
     UiStyle s = ui_style_clean();
-    s.text       = (Color){ 0.82f, 0.93f, 1.0f, 1.0f };
-    s.dim        = (Color){ 0.45f, 0.6f, 0.7f, 1.0f };
-    s.heading    = (Color){ 0.86f, 0.95f, 1.0f, 1.0f };
-    s.value      = (Color){ 0.62f, 0.88f, 1.0f, 1.0f };
+    s.text       = (Color){ 0.84f, 0.93f, 1.0f, 1.0f };
+    s.dim        = (Color){ 0.52f, 0.64f, 0.74f, 1.0f };
+    s.heading    = (Color){ 0.9f, 0.96f, 1.0f, 1.0f };
+    s.value      = (Color){ 0.66f, 0.89f, 1.0f, 1.0f };
     s.accent     = (Color){ 1.0f, 0.86f, 0.6f, 1.0f };
     s.warn       = (Color){ 1.0f, 0.5f, 0.32f, 1.0f };
-    s.panel      = (Color){ 0.02f, 0.04f, 0.06f, 1.0f };
-    s.panel_edge = (Color){ 0.6f, 0.85f, 0.95f, 0.45f };
+    s.panel      = (Color){ 0.03f, 0.05f, 0.08f, 1.0f };
+    s.panel_edge = (Color){ 0.6f, 0.85f, 0.95f, 0.22f };
     s.focus      = (Color){ 0.75f, 0.93f, 1.0f, 1.0f };
     s.bar_fill   = (Color){ 0.6f, 0.85f, 0.95f, 0.85f };
-    s.bar_back   = (Color){ 0.45f, 0.6f, 0.7f, 0.18f };
-    s.panel_opacity = 0.7f;
-    s.edge_width = 1.0f;
-    s.panel_radius = 0.0f;
+    s.bar_back   = (Color){ 0.55f, 0.7f, 0.8f, 0.14f };
+    s.panel_opacity = 0.78f;
     return s;
 }
 
@@ -81,8 +80,13 @@ UiStyle ui_style_clean(void)
     SDL_zero(s);
     s.face = UI_FACE_REAL;
     s.text_body = 17.0f;
+    /* A scale of four sizes, each about an eighth above the one below it
+     * (body 17, heading 19, title 21; small 13 for notes and captions),
+     * the title in the bold face. Tuned for the look. */
     s.text_small = 13.0f;
-    s.text_heading = 21.0f;
+    s.text_heading = 19.0f;
+    s.text_title = 21.0f;
+    s.title_bold = true;
     s.text       = (Color){ 0.9f, 0.92f, 0.95f, 1.0f };
     s.dim        = (Color){ 0.55f, 0.6f, 0.68f, 1.0f };
     s.heading    = (Color){ 1.0f, 1.0f, 1.0f, 1.0f };
@@ -90,16 +94,17 @@ UiStyle ui_style_clean(void)
     s.accent     = (Color){ 0.35f, 0.7f, 1.0f, 1.0f };
     s.warn       = (Color){ 1.0f, 0.7f, 0.3f, 1.0f };
     s.panel      = (Color){ 0.02f, 0.03f, 0.05f, 1.0f };
-    s.panel_edge = (Color){ 0.5f, 0.56f, 0.65f, 0.35f };
+    s.panel_edge = (Color){ 0.5f, 0.56f, 0.65f, 0.25f };
     s.focus      = (Color){ 0.35f, 0.7f, 1.0f, 1.0f };
     s.bar_fill   = (Color){ 0.35f, 0.7f, 1.0f, 0.9f };
     s.bar_back   = (Color){ 0.5f, 0.56f, 0.65f, 0.18f };
     s.panel_opacity = 0.72f;
-    s.padding = 16.0f;
-    s.row_gap = 5.0f;
-    s.edge_width = 1.5f;
+    s.padding = 20.0f;
+    s.row_gap = 7.0f;
+    s.edge_width = 1.0f;
     s.large_scale = 1.25f;
     s.panel_radius = 12.0f;
+    s.shadow = 0.5f;
     s.in_scene = false;
     return s;
 }
@@ -138,6 +143,7 @@ float ui_internal_text_width(const Ui *ui, const char *text, float size)
 void ui_internal_text(Ui *ui, const char *text, Vec2 pos, float size, FontAlign align, Color color, float max_width)
 {
     if (ui->r == NULL || text == NULL || text[0] == '\0') return;
+    if (ui_internal_culled(ui, pos.y - size, pos.y + size * 1.6f)) return;   /* scrolled out of sight: not drawn (ui_scroll.c) */
     if (max_width > 0.0f) {
         /* The width grows in step with the size, so one division finds the
          * size that just fits; the words stay centred on their row. */
@@ -193,6 +199,7 @@ Color ui_internal_role(const Ui *ui, UiRole role)
 void ui_internal_box(Ui *ui, UiRect at, Color color)
 {
     if (ui->r == NULL || at.w <= 0.0f || at.h <= 0.0f || color.a <= 0.0f) return;
+    if (ui_internal_culled(ui, at.y, at.y + at.h)) return;   /* scrolled out of sight */
     /* renderer_rect takes a rectangle's CENTRE. */
     renderer_rect(ui->r, vec2(at.x + at.w * 0.5f, at.y + at.h * 0.5f), at.w, at.h, color);
 }
@@ -205,6 +212,7 @@ void ui_internal_round_box(Ui *ui, UiRect at, float radius, Color color)
         return;
     }
     if (ui->r == NULL || at.w <= 0.0f || at.h <= 0.0f || color.a <= 0.0f) return;
+    if (ui_internal_culled(ui, at.y, at.y + at.h)) return;
     renderer_round_rect(ui->r, vec2(at.x + at.w * 0.5f, at.y + at.h * 0.5f), at.w, at.h, radius, color);
 }
 
@@ -228,7 +236,8 @@ void ui_internal_back(Ui *ui, UiRect at, const UiTouch *t)
     Color back = s->bar_back;
     if (t->active) back = color_scale(back, 2.2f);
     else if (t->hot) back = color_scale(back, 1.6f);
-    ui_internal_box(ui, at, back);
+    /* Round panels, softly round buttons: a third of the panel's radius. */
+    ui_internal_round_box(ui, at, s->panel_radius * 0.33f * ui_internal_scale(ui), back);
     if (!t->focus) return;
     /* The focus mark breathes slowly, unless the person asked for no
      * flashing: then it holds still at full strength. */

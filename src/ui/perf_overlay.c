@@ -169,6 +169,12 @@ int perf_overlay_gpu_lines(const GpuLedgerTotals *t, char lines[][PERF_LINE_LEN]
         SDL_snprintf(lines[n++], PERF_LINE_LEN, "GPU OBJECTS %u  CREATED LAST FRAME %u", SDL_min(t->count, most),
                      SDL_min(t->frame_created, most));
     }
+    if (n < max && t->refused > 0) {
+        /* The budget said no (render/gpu_budget.h): only shown when it did. */
+        char asked[16];
+        memory_text(asked, sizeof asked, t->refused_bytes);
+        SDL_snprintf(lines[n++], PERF_LINE_LEN, "GPU REFUSED %u  ASKED %s", SDL_min(t->refused, most), asked);
+    }
     return n;
 }
 

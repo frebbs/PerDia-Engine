@@ -1,12 +1,14 @@
 /* =============================================================================
  * ui/ui_settings.h: ready-made option pages for a host's settings
  *
- * Three pages of ordinary pieces (ui/ui.h) on a HostSettings
+ * Four pages of ordinary pieces (ui/ui.h) on a HostSettings
  * (core/host_settings.h), for a host's options screen (ui/ui_screen.h):
  *   DISPLAY    FULLSCREEN (a toggle), VSYNC (ON / OFF / MAILBOX), MONITOR
  *              (AUTO, 1, 2 ... with the chosen monitor's name under it) and
  *              RENDER AT MOST 1080P (a toggle);
  *   GRAPHICS   QUALITY (LOW / MEDIUM / HIGH / ULTRA) and BLOOM;
+ *   SOUND      NARRATION (a toggle) and three sliders, 0 to 100 in fives:
+ *              MASTER VOLUME, NARRATION VOLUME and SOUNDS VOLUME;
  *   ACCESS     LARGE TEXT and REDUCE FLASHING.
  * Each is a function that returns true on the tick something changed: the
  * host then calls host_settings_apply and host_settings_save. Like every
@@ -20,9 +22,9 @@
  * whole (a copy of the English set with its own words). The words are in
  * the vector font's characters (printable ASCII, capitals).
  *
- * IN A SCREEN. A UiScreenPage's function takes (Ui *, void *ctx); the three
+ * IN A SCREEN. A UiScreenPage's function takes (Ui *, void *ctx); the four
  * adapters ui_settings_*_page take a UiSettingsPages as their ctx and add
- * to its 'changed'. A screen whose pages are all these three hands
+ * to its 'changed'. A screen whose pages are all of these hands
  * ui_screen a UiSettingsPages; a host with pages of its own as well calls
  * the bool functions from its own page functions instead.
  *
@@ -50,10 +52,11 @@
 #include "core/host_settings.h"
 #include "ui/ui.h"
 
-/* The most monitors the MONITOR choice lists (more are not offered). */
-enum { UI_SETTINGS_MAX_DISPLAYS = 8 };
+/* The most monitors the MONITOR choice lists (more are not offered), and
+ * how far one push moves a volume's slider. */
+enum { UI_SETTINGS_MAX_DISPLAYS = 8, UI_SETTINGS_VOLUME_STEP = 5 };
 
-/* Every word the three pages print. Each a BORROWED string (literals,
+/* Every word the four pages print. Each a BORROWED string (literals,
  * usually); a note left NULL is not shown. */
 typedef struct UiSettingsWords {
     const char *fullscreen;                          /* "FULLSCREEN" */
@@ -67,6 +70,11 @@ typedef struct UiSettingsWords {
     const char *quality_items[HOST_QUALITY_COUNT];   /* in HostQuality's order: "LOW" .. "ULTRA" */
     const char *bloom;                               /* "BLOOM" */
     const char *graphics_note;                       /* under the graphics page */
+    const char *narration;                           /* "NARRATION" */
+    const char *volume_master;                       /* "MASTER VOLUME" */
+    const char *volume_voice;                        /* "NARRATION VOLUME" */
+    const char *volume_sounds;                       /* "SOUNDS VOLUME" */
+    const char *sound_note;                          /* under the sound page */
     const char *large_text;                          /* "LARGE TEXT" */
     const char *reduce_flashing;                     /* "REDUCE FLASHING" */
     const char *access_note;                         /* under the access page */
@@ -82,6 +90,11 @@ bool ui_settings_display(Ui *ui, HostSettings *s, const UiSettingsWords *words);
 /* The GRAPHICS page's pieces on '*s'. True on the tick one changed. */
 bool ui_settings_graphics(Ui *ui, HostSettings *s, const UiSettingsWords *words);
 
+/* The SOUND page's pieces on '*s': the narration's toggle and the three
+ * volumes as sliders from 0 to 100, in steps of UI_SETTINGS_VOLUME_STEP.
+ * True on the tick one changed. */
+bool ui_settings_sound(Ui *ui, HostSettings *s, const UiSettingsWords *words);
+
 /* The ACCESS page's pieces on '*s'. True on the tick one changed. */
 bool ui_settings_access(Ui *ui, HostSettings *s, const UiSettingsWords *words);
 
@@ -95,8 +108,9 @@ typedef struct UiSettingsPages {
     bool                   changed;
 } UiSettingsPages;
 
-/* The three pages as UiScreenPage functions (ui/ui_screen.h): 'ctx' is a
+/* The four pages as UiScreenPage functions (ui/ui_screen.h): 'ctx' is a
  * UiSettingsPages. */
 void ui_settings_display_page(Ui *ui, void *ctx);
 void ui_settings_graphics_page(Ui *ui, void *ctx);
+void ui_settings_sound_page(Ui *ui, void *ctx);
 void ui_settings_access_page(Ui *ui, void *ctx);

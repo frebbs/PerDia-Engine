@@ -160,7 +160,7 @@ static void frond(Depth3 *d, Vec3 base, float angle, float len, float width, flo
     const Vec3 out = vec3(SDL_cosf(angle), 0.0f, SDL_sinf(angle)), side = vec3(-SDL_sinf(angle), 0.0f, SDL_cosf(angle));
     Vec3 l[STEPS + 1], m[STEPS + 1], r[STEPS + 1];
     for (int k = 0; k <= STEPS; k++) {
-        const float t = (float)k / STEPS;
+        const float t = (float)k / (float)STEPS;
         const float w = width * (t < 0.3f ? 0.45f + 1.8f * t : (1.0f - t) / 0.7f);
         const Vec3 c = vec3_add(base, vec3_add(vec3_scale(out, len * t), vec3(0.0f, -droop * len * t * t, 0.0f)));
         m[k] = vec3_add(c, vec3(0.0f, w * 0.3f, 0.0f));
@@ -168,7 +168,7 @@ static void frond(Depth3 *d, Vec3 base, float angle, float len, float width, flo
         r[k] = vec3_sub(c, vec3_scale(side, w));
     }
     for (int k = 0; k < STEPS; k++) {
-        const float t = ((float)k + 0.5f) / STEPS;
+        const float t = ((float)k + 0.5f) / (float)STEPS;
         const Color col = { root.r + (tip.r - root.r) * t, root.g + (tip.g - root.g) * t, root.b + (tip.b - root.b) * t, 1.0f };
         const Vec3 under = vec3_sub(m[k], vec3(0.0f, 1.0f, 0.0f));
         const Vec3 a[4] = { l[k], m[k], m[k + 1], l[k + 1] }, b[4] = { m[k], r[k], r[k + 1], m[k + 1] };

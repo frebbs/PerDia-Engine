@@ -92,7 +92,25 @@ typedef struct DrawRun {
     float           params[4]; /* M12: its uniforms (time, drift, breathe, unused) */
     Uint8           layer;     /* which layer of the frame it belongs to: a RenderLayer (render/layer.h); 0 = the scene */
     Uint8           kind;      /* how its pixels are made: a RenderKind (render/layer.h); 0 = texture x colour */
+    Uint8           clip;      /* the box it is cut to: a number into the frame's clips (render/layer.h); 0 = none */
 } DrawRun;
+
+/* The most CLIPS one frame holds (render/layer.h: renderer_set_clip), the
+ * number 0 (no clip) included: a scrolled panel takes one. */
+enum { RENDERER_MAX_CLIPS = 64 };
+
+/* A box the runs drawn while it is in force are CUT to (render/layer.h:
+ * renderer_set_clip), in the picture's units as the vertices are (the
+ * scale and offset in force when it was set are applied), with a soft FADE
+ * 'fade_top' / 'fade_bottom' units deep inside its top and bottom edges
+ * (0: a hard cut there). 'on' false: it cuts nothing (a placeholder a
+ * caller writes over once it knows the box). A plain value. */
+typedef struct RenderClip {
+    float x, y, w, h;
+    float fade_top, fade_bottom;
+    bool  on;
+    bool  spare[3];   /* always false */
+} RenderClip;
 
 /* Drawing options for accessibility. All false = the normal look, which is
  * also what a zeroed Renderer gets. */
@@ -110,6 +128,7 @@ typedef struct RenderStyle {
  * WHEN the work was done, as seen by the CPU when it asks. */
 enum {
     RENDERER_TIMING_FENCES = 4,   /* frames whose fence is still held (SDL keeps at most 3 in flight) */
+    RENDERER_OFFSCREEN_IN_FLIGHT = 2,   /* frames an offscreen renderer lets the GPU be behind (Renderer.offscreen_fences) */
 };
 typedef struct RendererTiming {
     bool          on;            /* fences and timings are taken (a benchmark run) */
@@ -196,6 +215,11 @@ typedef struct Renderer {
      * renderer_set_kind): what is drawn now goes into runs marked with them.
      * Reset each frame to the scene and the plain kind. */
     Uint8                 layer, kind;
+    /* The CLIPS (render/layer.h: renderer_set_clip): the number in force,
+     * how many of the table are used this frame (number 0, no clip, is
+     * never written), and the table. Reset each frame to none. */
+    Uint8                 clip, clip_count;
+    RenderClip            clips[RENDERER_MAX_CLIPS];
     /* Which interface layers are left out of the window, and which a
      * captured frame takes (bits 1u << RenderLayer). Kept across frames;
      * zero is the default: the window shows every layer, a capture the
@@ -228,6 +252,24 @@ typedef struct Renderer {
     SDL_GPUTransferBuffer *capture_buffer;    /* DOWNLOAD buffer the GPU copies that texture into */
     SDL_GPUFence          *capture_fence;     /* the last frame's "download finished" signal */
 
+    /* The OFFSCREEN mode (renderer_init_offscreen: a hidden run, core/host.h):
+     * no swapchain; each frame is drawn into the capture texture when there
+     * is one, else into 'offscreen_texture', the window's size in pixels
+     * (made on the first frame, made again when that size changes). OWNED:
+     * released by renderer_shutdown. */
+    bool                   offscreen;
+    SDL_GPUTexture        *offscreen_texture;
+    Uint32                 offscreen_width, offscreen_height;
+    /* With no swapchain nothing holds the CPU back: it could submit frames
+     * far faster than the GPU runs them, and every frame waiting on the GPU
+     * keeps its memory (the transfer buffers SDL cycles behind each upload),
+     * until the card is full. So an offscreen renderer keeps the fences of
+     * its last RENDERER_OFFSCREEN_IN_FLIGHT frames and waits for the oldest
+     * before it submits another (renderer_timing.c). OWNED, oldest first;
+     * released by renderer_timing_stop (renderer_shutdown calls it). */
+    SDL_GPUFence          *offscreen_fences[RENDERER_OFFSCREEN_IN_FLIGHT];
+    int                    offscreen_in_flight;
+
     /* The COLLECTING mode (renderer_begin_collect, at the end of this file):
      * a renderer for tests that has no window and no GPU and writes its
      * vertices into the caller's array. Both are zero in a normal renderer. */
@@ -250,6 +292,18 @@ typedef struct Renderer {
  * outlive the renderer. False if anything could not be made; what was made
  * is already released then. */
 bool renderer_init(Renderer *r, SDL_GPUDevice *gpu, SDL_Window *window);
+/* The format of an offscreen renderer's picture: 8 bits a channel in the
+ * order a Vulkan window's swapchain usually has, so a capture reads it as
+ * "bgra" (renderer_capture_format). */
+#define RENDERER_OFFSCREEN_FORMAT SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM
+/* The same for a HIDDEN RUN (core/host.h): 'window' was never claimed by
+ * 'gpu', so there is no swapchain; renderer_end_frame draws the finished
+ * picture into a texture instead (the capture's, when renderer_capture_enable
+ * made one, which a snapshot or a recording then reads; else one of the
+ * window's size in pixels), waits for no display and presents nothing.
+ * Everything else is as renderer_init. 'window' may be NULL (the picture is
+ * then 1920 x 1080). */
+bool renderer_init_offscreen(Renderer *r, SDL_GPUDevice *gpu, SDL_Window *window);
 /* Releases every GPU object the renderer owns (the capture ones too). Safe
  * on a half-made renderer; call it before the device is destroyed. For a
  * collecting renderer it only lets go of the caller's buffer. */
@@ -338,9 +392,11 @@ void renderer_report_lights(Renderer *r, Uint32 shaded, Uint32 dropped);
  * these). start: from now on each frame is fenced; 'serial' also waits for
  * the fence right after the submit, so the frame's GPU time is measured on
  * its own (and the CPU and GPU no longer overlap: frames get slower). stop:
- * releases the fences still held (renderer_shutdown calls it too). Both do
- * nothing for a collecting renderer. Normal and snapshot runs never call
- * start, and submit exactly as before.
+ * releases the fences still held, an offscreen renderer's too
+ * (renderer_shutdown calls it). Both do nothing for a collecting renderer.
+ * Normal and snapshot runs never call start; with a window they submit
+ * exactly as before, offscreen they keep a fence a frame
+ * (Renderer.offscreen_fences).
  * Example (from src/core/bench.c):
  *     renderer_timing_start(&app->renderer, bench_gpu_serial()); */
 void renderer_timing_start(Renderer *r, bool serial);
@@ -399,6 +455,14 @@ Vec2 renderer_window_to_game(const Renderer *r, float window_x, float window_y);
  * screen), or (false, a new renderer's) at the window's own pixels. */
 void renderer_set_bloom(Renderer *r, bool on);
 void renderer_set_cap_1080(Renderer *r, bool on);
+
+/* THE PICTURE'S LOOK (PostLook in render/postfx.h): how much glows and how
+ * far, the exposure and the tone map. A game's or a host's own choice (not
+ * a person's setting): set once, or whenever the world shown changes.
+ * 'look' is copied, its numbers kept within range; it lasts until changed.
+ * renderer_look gives the one in force (postfx_look_default in a new renderer). */
+void renderer_set_look(Renderer *r, const PostLook *look);
+PostLook renderer_look(const Renderer *r);
 
 /* Shifts everything drawn AFTER this call by 'offset' logical units, until
  * changed again or the frame ends. Used for screen shake: the game world is

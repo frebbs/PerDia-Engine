@@ -184,7 +184,9 @@ Splits 'text' into lines at most 'max_width' wide at 'size':
   spaces at the end of a line are left out of its span;
 - a '\n' always ends a line ("a\n\nb" is three lines, the middle one
   empty); a '\n' at the very end does not start another line;
-- a word wider than 'max_width' on its own is hard-broken: as many of its
+- a word wider than 'max_width' on its own is hard-broken: just after
+  a dash, a slash, an underscore, a stop, a comma, a closing bracket or
+  '=' in what fits (past its first two letters), else as many of its
   characters as fit (at least one), the rest on the next line;
 - max_width <= 0 means no limit (lines end only at '\n').
 ```

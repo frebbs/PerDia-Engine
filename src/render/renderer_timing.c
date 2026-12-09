@@ -24,8 +24,16 @@
  * renderer_report_cull is here too: what a 3D pass's culling kept, for the
  * same benchmark report.
  *
- * OWNERSHIP: the fences are the Renderer's (RendererTiming.fences), released
- * as soon as they are seen signalled, and all of them by renderer_timing_stop.
+ * Also here, in EVERY run with an offscreen renderer (a hidden run): the cap
+ * on frames in flight. A window's swapchain makes the CPU wait when it is
+ * frames ahead (SDL's frames-in-flight limit); an offscreen renderer has no
+ * swapchain, so without the cap a hidden run submits frames as fast as the
+ * CPU makes them, and each frame the GPU has not reached keeps its upload
+ * memory alive: the card fills. Decided 2026-12-08, after a hidden run did.
+ *
+ * OWNERSHIP: the fences are the Renderer's (RendererTiming.fences,
+ * Renderer.offscreen_fences), released as soon as they are seen signalled
+ * or waited for, and all of them by renderer_timing_stop.
  * ============================================================================= */
 
 #include "render/renderer.h"
@@ -49,10 +57,33 @@ void renderer_timing_start(Renderer *r, bool serial)
     r->timing.gpu_ms = -1.0;
 }
 
+/* Releases the oldest offscreen fence and moves the rest down. */
+static void drop_oldest_offscreen(Renderer *r)
+{
+    SDL_ReleaseGPUFence(r->gpu, r->offscreen_fences[0]);
+    for (int i = 1; i < r->offscreen_in_flight; i++) r->offscreen_fences[i - 1] = r->offscreen_fences[i];
+    r->offscreen_in_flight--;
+    r->offscreen_fences[r->offscreen_in_flight] = NULL;
+}
+
+/* An offscreen renderer's submit: waits for the oldest frame when
+ * RENDERER_OFFSCREEN_IN_FLIGHT are still on the GPU, then submits this one
+ * and keeps its fence. */
+static void submit_offscreen(Renderer *r)
+{
+    if (r->offscreen_in_flight == RENDERER_OFFSCREEN_IN_FLIGHT) {
+        SDL_WaitForGPUFences(r->gpu, true, &r->offscreen_fences[0], 1);
+        drop_oldest_offscreen(r);
+    }
+    SDL_GPUFence *fence = SDL_SubmitGPUCommandBufferAndAcquireFence(r->cmd);
+    if (fence != NULL) r->offscreen_fences[r->offscreen_in_flight++] = fence;
+}
+
 void renderer_timing_stop(Renderer *r)
 {
     if (r == NULL || r->gpu == NULL) return;
     while (r->timing.fence_count > 0) drop_oldest(r);
+    while (r->offscreen_in_flight > 0) drop_oldest_offscreen(r);
     r->timing.on = false;
 }
 
@@ -73,7 +104,11 @@ void renderer_timing_submit(Renderer *r)
 {
     RendererTiming *t = &r->timing;
     if (!t->on) {
-        SDL_SubmitGPUCommandBuffer(r->cmd);   /* a normal run: as always */
+        if (r->offscreen) {
+            submit_offscreen(r);   /* a hidden run: at most RENDERER_OFFSCREEN_IN_FLIGHT frames ahead */
+        } else {
+            SDL_SubmitGPUCommandBuffer(r->cmd);   /* a window: its swapchain paces it */
+        }
         return;
     }
     if (t->fence_count == RENDERER_TIMING_FENCES) {   /* never with SDL's frames-in-flight limit; to be safe */

@@ -22,6 +22,7 @@
 #include "core/heapcount.h"
 #include "core/pacing.h"
 #include "core/sort.h"
+#include "render/gpu_budget.h"
 #include "render/gpu_ledger.h"
 #include "render/gpu_staging.h"
 #include "render/texture_array.h"
@@ -198,6 +199,12 @@ static void test_perf_gpu_lines(void)
     CHECK(perf_overlay_gpu_lines(&t, lines, PERF_GPU_LINES) == 2);
     CHECK(SDL_strcmp(lines[0], "GPU MEM 512.0 MB  PEAK 1.5 GB") == 0);
     CHECK(SDL_strcmp(lines[1], "GPU OBJECTS 63  CREATED LAST FRAME 0") == 0);
+    /* Refusals by the budget: a third line, only then. */
+    t.refused = 2;
+    t.refused_bytes = 1536 * mib;
+    CHECK(perf_overlay_gpu_lines(&t, lines, PERF_GPU_LINES) == 3 && SDL_strcmp(lines[2], "GPU REFUSED 2  ASKED 1.5 GB") == 0);
+    t.refused = 0;
+    t.refused_bytes = 0;
     t.frame_created = 7;   /* churn: the number the ledger exists for is on the panel */
     CHECK(perf_overlay_gpu_lines(&t, lines, PERF_GPU_LINES) == 2 && SDL_strstr(lines[1], "CREATED LAST FRAME 7") != NULL);
     /* Fewer lines asked for: no more written. */
@@ -214,8 +221,11 @@ static void test_perf_gpu_lines(void)
             t.peak_bytes = sizes[SDL_arraysize(sizes) - 1 - (size_t)a];
             t.count = counts[b];
             t.frame_created = counts[SDL_arraysize(counts) - 1 - (size_t)b];
-            CHECK(perf_overlay_gpu_lines(&t, lines, PERF_GPU_LINES) == 2);
-            for (int i = 0; i < 2; i++) {
+            t.refused = counts[b];
+            t.refused_bytes = sizes[a];
+            const int want = counts[b] > 0 ? 3 : 2;
+            CHECK(perf_overlay_gpu_lines(&t, lines, PERF_GPU_LINES) == want);
+            for (int i = 0; i < want; i++) {
                 too_long += SDL_strlen(lines[i]) > (size_t)PERF_PANEL_CHARS;
                 too_wide += vecfont_text_width(VECFONT_DISPLAY, lines[i], 15.0f) > 700.0f;
             }
@@ -284,6 +294,79 @@ static void test_gpu_ledger(void)
     msaa.sample_count = SDL_GPU_SAMPLECOUNT_4;
     CHECK(gpu_ledger_texture_bytes(&msaa) == 8 * 4 * 4 * 3 * 4);
     gpu_ledger_reset();
+}
+
+/* The GPU budget's decision (render/gpu_budget.h), headless, with made-up
+ * cards: under it, over the program's budget, over the card's reserve, no
+ * card's numbers, the environment's override, numbers that would overflow a
+ * sum. Then the live wrapper with a small budget: refused before SDL is
+ * asked, counted, the tag named. */
+static void test_gpu_budget(void)
+{
+    const Uint64 MB = 1024u * 1024u;
+    GpuBudgetNumbers n = { .program_bytes = 900 * MB, .program_limit = 1024 * MB, .card_known = true,
+                           .card_total = 20480 * MB, .card_used = 4096 * MB, .reserve = 2560 * MB };
+    CHECK(gpu_budget_decide(&n, 0) == GPU_BUDGET_OK);
+    CHECK(gpu_budget_decide(&n, 100 * MB) == GPU_BUDGET_OK);
+    CHECK(gpu_budget_decide(&n, 124 * MB) == GPU_BUDGET_OK);             /* exactly up to the budget */
+    CHECK(gpu_budget_decide(&n, 124 * MB + 1) == GPU_BUDGET_OVER_PROGRAM);
+    CHECK(gpu_budget_decide(&n, SDL_MAX_UINT64) == GPU_BUDGET_OVER_PROGRAM);   /* no sum wraps round */
+    /* The card nearly full (other programs): 20480 - 2560 = 17920 MB usable. */
+    n.program_limit = 8192 * MB;
+    n.card_used = 17800 * MB;
+    CHECK(gpu_budget_decide(&n, 120 * MB) == GPU_BUDGET_OK);
+    CHECK(gpu_budget_decide(&n, 121 * MB) == GPU_BUDGET_OVER_CARD);
+    n.card_used = 19000 * MB;   /* already past the reserve: even a small make is refused */
+    CHECK(gpu_budget_decide(&n, 1) == GPU_BUDGET_OVER_CARD);
+    /* No card's numbers (another driver, macOS): only the budget applies. */
+    n.card_known = false;
+    CHECK(gpu_budget_decide(&n, 1000 * MB) == GPU_BUDGET_OK);
+    CHECK(gpu_budget_decide(&n, 7300 * MB) == GPU_BUDGET_OVER_PROGRAM);
+    /* A card no bigger than the reserve. */
+    n = (GpuBudgetNumbers){ .program_limit = 8192 * MB, .card_known = true, .card_total = 2048 * MB, .reserve = 2560 * MB };
+    CHECK(gpu_budget_decide(&n, 1) == GPU_BUDGET_OVER_CARD);
+
+    /* The budget: min(8 GB, 45 %) of the card, 8 GB when it is not known, the environment over both. */
+    CHECK(gpu_budget_program_limit(20480 * MB, NULL) == 8192 * MB);
+    CHECK(gpu_budget_program_limit(8192 * MB, NULL) == 8192 * MB / 100 * 45);
+    CHECK(gpu_budget_program_limit(0, NULL) == 8192 * MB);
+    CHECK(gpu_budget_program_limit(20480 * MB, "64") == 64 * MB);
+    CHECK(gpu_budget_program_limit(0, "100000") == 100000 * MB);   /* the override may pass the default */
+    const char *bad[] = { "", "0", "-5", "64x", " 64", "lots", "99999999999999999999" };
+    for (int i = 0; i < (int)SDL_arraysize(bad); i++) CHECK(gpu_budget_program_limit(20480 * MB, bad[i]) == 8192 * MB);
+    /* The reserve: 2.5 GB, at most a quarter of the card; above the outside watchdog's 1.5 GB on a big card. */
+    CHECK(gpu_budget_reserve(20480 * MB) == 2560 * MB && gpu_budget_reserve(4096 * MB) == 1024 * MB);
+    CHECK(gpu_budget_reserve(0) == 2560 * MB && gpu_budget_reserve(20480 * MB) > 1536 * MB);
+    CHECK(SDL_strcmp(gpu_budget_verdict_name(GPU_BUDGET_OVER_CARD), "over the card's reserve") == 0);
+
+    /* The live wrapper: a 64 MB budget, a 128 MB buffer asked twice. Refused
+     * before SDL (no device here: SDL would only have said no for that). */
+    gpu_ledger_reset();
+    gpu_budget_set_program_limit(64 * MB);
+    GpuBudgetNumbers live;
+    gpu_budget_numbers(&live);
+    CHECK(live.program_limit == 64 * MB && live.program_bytes == 0);
+    const SDL_GPUBufferCreateInfo big = { .usage = SDL_GPU_BUFFERUSAGE_VERTEX, .size = 128u * 1024u * 1024u };
+    CHECK(gpu_create_buffer(NULL, &big, "test.big") == NULL);
+    CHECK(gpu_create_buffer(NULL, &big, "test.big") == NULL);
+    const SDL_GPUTextureCreateInfo cube = { .type = SDL_GPU_TEXTURETYPE_3D, .format = SDL_GPU_TEXTUREFORMAT_R32G32B32A32_FLOAT,
+                                            .width = 256, .height = 256, .layer_count_or_depth = 256, .num_levels = 1 };
+    CHECK(gpu_create_texture(NULL, &cube, "test.volume") == NULL);   /* 256 MB */
+    const char *last = NULL;
+    CHECK(gpu_ledger_refused(&last) == 3 && last != NULL && SDL_strcmp(last, "test.volume") == 0);
+    GpuLedgerTotals t;
+    gpu_ledger_totals(&t);
+    CHECK(t.refused == 3 && t.refused_bytes == 512 * MB && t.count == 0 && t.bytes == 0);   /* nothing written as made */
+    GpuLedgerTag tag;
+    REQUIRE(gpu_ledger_tag(0, &tag));
+    CHECK(SDL_strcmp(tag.tag, "test.big") == 0 && tag.refused == 2 && tag.created == 0);
+    char line[GPU_LEDGER_LINE_LEN];
+    gpu_ledger_format(line, sizeof line);
+    CHECK(SDL_strstr(line, "| REFUSED 3 (512.0 MB)") != NULL);
+    CHECK(!gpu_ledger_note_refused("test.big", 1) && gpu_ledger_note_refused("test.new", 1));   /* the first of a tag only */
+    gpu_budget_set_program_limit(0);
+    gpu_ledger_reset();
+    CHECK(gpu_ledger_refused(NULL) == 0);
 }
 
 /* PAST THE TABLE: with GPU_LEDGER_MAX_LIVE objects alive, more are still
@@ -520,6 +603,7 @@ int main(void)
     test_perf_summary();
     test_perf_gpu_lines();
     test_gpu_ledger();
+    test_gpu_budget();
     test_gpu_ledger_past_table();
     test_gpu_ledger_churn();
     test_heapcount();

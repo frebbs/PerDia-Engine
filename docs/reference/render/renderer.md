@@ -5,9 +5,10 @@
 **Contents**
 
 - [About](#about) · [Example](#example)
-- Types: [`Color`](#color), [`Vertex`](#vertex), [`DrawRun`](#drawrun), [`RenderStyle`](#renderstyle), [`RendererTiming`](#renderertiming), [`RendererCull`](#renderercull), [`Renderer`](#renderer), [`RendererStats`](#rendererstats), [`RendererScale`](#rendererscale)
-- Constants: [`RENDERER_MAX_VERTICES`](#renderer_max_vertices), [`RENDERER_MAX_RUNS`](#renderer_max_runs), [`RENDERER_TIMING_FENCES`](#renderer_timing_fences), [`RENDERER_SKIP_SHADOW`](#renderer_skip_shadow-renderer_skip_meshes-renderer_skip_terrain-), [`RENDERER_SKIP_MESHES`](#renderer_skip_shadow-renderer_skip_meshes-renderer_skip_terrain-), [`RENDERER_SKIP_TERRAIN`](#renderer_skip_shadow-renderer_skip_meshes-renderer_skip_terrain-), [`RENDERER_SKIP_STREAM`](#renderer_skip_shadow-renderer_skip_meshes-renderer_skip_terrain-), [`RENDERER_SKIP_CULL`](#renderer_skip_shadow-renderer_skip_meshes-renderer_skip_terrain-), [`RENDERER_SKIP_DEPTH`](#renderer_skip_shadow-renderer_skip_meshes-renderer_skip_terrain-), [`RENDERER_SKIP_BLOOM`](#renderer_skip_shadow-renderer_skip_meshes-renderer_skip_terrain-), [`RENDERER_CAPTURE_MIN`](#renderer_capture_min-renderer_capture_max), [`RENDERER_CAPTURE_MAX`](#renderer_capture_min-renderer_capture_max), [`RENDERER_TEST_TEXTURES`](#renderer_test_textures)
-- Functions: [`color_scale`](#color_scale), [`renderer_init`](#renderer_init), [`renderer_shutdown`](#renderer_shutdown), [`renderer_begin_frame`](#renderer_begin_frame), [`renderer_end_frame`](#renderer_end_frame), [`renderer_gpu`](#renderer_gpu), [`renderer_frame_commands`](#renderer_frame_commands), [`renderer_scene_width`](#renderer_scene_width), [`renderer_is_collecting`](#renderer_is_collecting), [`renderer_stats`](#renderer_stats), [`renderer_report_pass`](#renderer_report_pass), [`renderer_report_pass_counts`](#renderer_report_pass_counts), [`renderer_report_cull`](#renderer_report_cull), [`renderer_report_lights`](#renderer_report_lights), [`renderer_timing_start`](#renderer_timing_start-renderer_timing_stop), [`renderer_timing_stop`](#renderer_timing_start-renderer_timing_stop), [`renderer_timing_poll`](#renderer_timing_poll-renderer_timing_submit), [`renderer_timing_submit`](#renderer_timing_poll-renderer_timing_submit), [`renderer_capture_enable`](#renderer_capture_enable), [`renderer_capture_set_size`](#renderer_capture_set_size), [`renderer_capture_size`](#renderer_capture_size-renderer_capture_map-renderer_capture_unmap), [`renderer_capture_map`](#renderer_capture_size-renderer_capture_map-renderer_capture_unmap), [`renderer_capture_unmap`](#renderer_capture_size-renderer_capture_map-renderer_capture_unmap), [`renderer_capture_format`](#renderer_capture_format), [`renderer_window_to_game`](#renderer_window_to_game), [`renderer_set_bloom`](#renderer_set_bloom-renderer_set_cap_1080), [`renderer_set_cap_1080`](#renderer_set_bloom-renderer_set_cap_1080), [`renderer_set_offset`](#renderer_set_offset), [`renderer_set_scale`](#renderer_set_scale-renderer_reset_scale), [`renderer_reset_scale`](#renderer_set_scale-renderer_reset_scale), [`renderer_push_scale`](#renderer_push_scale), [`renderer_pop_scale`](#renderer_pop_scale), [`renderer_triangle`](#renderer_triangle), [`renderer_triangle_uv`](#renderer_triangle_uv), [`renderer_glow`](#renderer_glow), [`renderer_rect`](#renderer_rect), [`renderer_rect_gradient`](#renderer_rect_gradient), [`renderer_line`](#renderer_line), [`renderer_flow_sprite`](#renderer_flow_sprite), [`renderer_sprite`](#renderer_sprite), [`renderer_sprite_region`](#renderer_sprite_region), [`renderer_textured_triangle`](#renderer_textured_triangle), [`renderer_set_atlas`](#renderer_set_atlas), [`renderer_begin_collect`](#renderer_begin_collect), [`renderer_collected`](#renderer_collected), [`renderer_vertex_bounds`](#renderer_vertex_bounds), [`renderer_run_first`](#renderer_run_first-renderer_run_vertices), [`renderer_run_vertices`](#renderer_run_first-renderer_run_vertices), [`renderer_run_uses`](#renderer_run_uses), [`renderer_test_texture`](#renderer_test_texture)
+- Types: [`Color`](#color), [`Vertex`](#vertex), [`DrawRun`](#drawrun), [`RenderClip`](#renderclip), [`RenderStyle`](#renderstyle), [`RendererTiming`](#renderertiming), [`RendererCull`](#renderercull), [`Renderer`](#renderer), [`RendererStats`](#rendererstats), [`RendererScale`](#rendererscale)
+- Constants: [`RENDERER_MAX_VERTICES`](#renderer_max_vertices), [`RENDERER_MAX_RUNS`](#renderer_max_runs), [`RENDERER_MAX_CLIPS`](#renderer_max_clips), [`RENDERER_TIMING_FENCES`](#renderer_timing_fences-renderer_offscreen_in_flight), [`RENDERER_OFFSCREEN_IN_FLIGHT`](#renderer_timing_fences-renderer_offscreen_in_flight), [`RENDERER_SKIP_SHADOW`](#renderer_skip_shadow-renderer_skip_meshes-renderer_skip_terrain-), [`RENDERER_SKIP_MESHES`](#renderer_skip_shadow-renderer_skip_meshes-renderer_skip_terrain-), [`RENDERER_SKIP_TERRAIN`](#renderer_skip_shadow-renderer_skip_meshes-renderer_skip_terrain-), [`RENDERER_SKIP_STREAM`](#renderer_skip_shadow-renderer_skip_meshes-renderer_skip_terrain-), [`RENDERER_SKIP_CULL`](#renderer_skip_shadow-renderer_skip_meshes-renderer_skip_terrain-), [`RENDERER_SKIP_DEPTH`](#renderer_skip_shadow-renderer_skip_meshes-renderer_skip_terrain-), [`RENDERER_SKIP_BLOOM`](#renderer_skip_shadow-renderer_skip_meshes-renderer_skip_terrain-), [`RENDERER_CAPTURE_MIN`](#renderer_capture_min-renderer_capture_max), [`RENDERER_CAPTURE_MAX`](#renderer_capture_min-renderer_capture_max), [`RENDERER_TEST_TEXTURES`](#renderer_test_textures)
+- Functions: [`color_scale`](#color_scale), [`renderer_init`](#renderer_init), [`renderer_init_offscreen`](#renderer_init_offscreen), [`renderer_shutdown`](#renderer_shutdown), [`renderer_begin_frame`](#renderer_begin_frame), [`renderer_end_frame`](#renderer_end_frame), [`renderer_gpu`](#renderer_gpu), [`renderer_frame_commands`](#renderer_frame_commands), [`renderer_scene_width`](#renderer_scene_width), [`renderer_is_collecting`](#renderer_is_collecting), [`renderer_stats`](#renderer_stats), [`renderer_report_pass`](#renderer_report_pass), [`renderer_report_pass_counts`](#renderer_report_pass_counts), [`renderer_report_cull`](#renderer_report_cull), [`renderer_report_lights`](#renderer_report_lights), [`renderer_timing_start`](#renderer_timing_start-renderer_timing_stop), [`renderer_timing_stop`](#renderer_timing_start-renderer_timing_stop), [`renderer_timing_poll`](#renderer_timing_poll-renderer_timing_submit), [`renderer_timing_submit`](#renderer_timing_poll-renderer_timing_submit), [`renderer_capture_enable`](#renderer_capture_enable), [`renderer_capture_set_size`](#renderer_capture_set_size), [`renderer_capture_size`](#renderer_capture_size-renderer_capture_map-renderer_capture_unmap), [`renderer_capture_map`](#renderer_capture_size-renderer_capture_map-renderer_capture_unmap), [`renderer_capture_unmap`](#renderer_capture_size-renderer_capture_map-renderer_capture_unmap), [`renderer_capture_format`](#renderer_capture_format), [`renderer_window_to_game`](#renderer_window_to_game), [`renderer_set_bloom`](#renderer_set_bloom-renderer_set_cap_1080), [`renderer_set_cap_1080`](#renderer_set_bloom-renderer_set_cap_1080), [`renderer_set_look`](#renderer_set_look-renderer_look), [`renderer_look`](#renderer_set_look-renderer_look), [`renderer_set_offset`](#renderer_set_offset), [`renderer_set_scale`](#renderer_set_scale-renderer_reset_scale), [`renderer_reset_scale`](#renderer_set_scale-renderer_reset_scale), [`renderer_push_scale`](#renderer_push_scale), [`renderer_pop_scale`](#renderer_pop_scale), [`renderer_triangle`](#renderer_triangle), [`renderer_triangle_uv`](#renderer_triangle_uv), [`renderer_glow`](#renderer_glow), [`renderer_rect`](#renderer_rect), [`renderer_rect_gradient`](#renderer_rect_gradient), [`renderer_line`](#renderer_line), [`renderer_flow_sprite`](#renderer_flow_sprite), [`renderer_sprite`](#renderer_sprite), [`renderer_sprite_region`](#renderer_sprite_region), [`renderer_textured_triangle`](#renderer_textured_triangle), [`renderer_set_atlas`](#renderer_set_atlas), [`renderer_begin_collect`](#renderer_begin_collect), [`renderer_collected`](#renderer_collected), [`renderer_vertex_bounds`](#renderer_vertex_bounds), [`renderer_run_first`](#renderer_run_first-renderer_run_vertices), [`renderer_run_vertices`](#renderer_run_first-renderer_run_vertices), [`renderer_run_uses`](#renderer_run_uses), [`renderer_test_texture`](#renderer_test_texture)
+- [Macros](#macros): `RENDERER_OFFSCREEN_FORMAT`
 
 ## About
 
@@ -107,7 +108,29 @@ typedef struct DrawRun {
     float           params[4]; /* M12: its uniforms (time, drift, breathe, unused) */
     Uint8           layer;     /* which layer of the frame it belongs to: a RenderLayer (render/layer.h); 0 = the scene */
     Uint8           kind;      /* how its pixels are made: a RenderKind (render/layer.h); 0 = texture x colour */
+    Uint8           clip;      /* the box it is cut to: a number into the frame's clips (render/layer.h); 0 = none */
 } DrawRun;
+```
+
+### `RENDERER_MAX_CLIPS`
+
+The most CLIPS one frame holds (render/layer.h: renderer_set_clip), the number 0 (no clip) included: a scrolled panel takes one.
+
+```c
+enum { RENDERER_MAX_CLIPS = 64 };
+```
+
+### `RenderClip`
+
+A box the runs drawn while it is in force are CUT to (render/layer.h: renderer_set_clip), in the picture's units as the vertices are (the scale and offset in force when it was set are applied), with a soft FADE 'fade_top' / 'fade_bottom' units deep inside its top and bottom edges (0: a hard cut there). 'on' false: it cuts nothing (a placeholder a caller writes over once it knows the box). A plain value.
+
+```c
+typedef struct RenderClip {
+    float x, y, w, h;
+    float fade_top, fade_bottom;
+    bool  on;
+    bool  spare[3];   /* always false */
+} RenderClip;
 ```
 
 ### `RenderStyle`
@@ -122,13 +145,14 @@ typedef struct RenderStyle {
 } RenderStyle;
 ```
 
-### `RENDERER_TIMING_FENCES`
+### `RENDERER_TIMING_FENCES`, `RENDERER_OFFSCREEN_IN_FLIGHT`
 
 The benchmark's GPU timing (render/renderer_timing.c; read by core/bench.c). Off (all zero but wait_ms) unless renderer_timing_start ran, which only a benchmark run does: then each frame is submitted with a FENCE, a flag the GPU raises when it has finished that frame's commands. SDL3's GPU API has no timestamp queries, so a fence is the only clock the GPU gives: it says WHEN the work was done, as seen by the CPU when it asks.
 
 ```c
 enum {
     RENDERER_TIMING_FENCES = 4,   /* frames whose fence is still held (SDL keeps at most 3 in flight) */
+    RENDERER_OFFSCREEN_IN_FLIGHT = 2,   /* frames an offscreen renderer lets the GPU be behind (Renderer.offscreen_fences) */
 };
 ```
 
@@ -215,6 +239,9 @@ typedef struct Renderer {
     Vec2                  scale_shift;
     /* The LAYER and KIND in force (render/layer.h: renderer_set_layer, renderer_set_kind): what is drawn now goes into runs marked with them. Reset each frame to the scene and the plain kind. */
     Uint8                 layer, kind;
+    /* The CLIPS (render/layer.h: renderer_set_clip): the number in force, how many of the table are used this frame (number 0, no clip, is never written), and the table. Reset each frame to none. */
+    Uint8                 clip, clip_count;
+    RenderClip            clips[RENDERER_MAX_CLIPS];
     /* Which interface layers are left out of the window, and which a captured frame takes (bits 1u << RenderLayer). Kept across frames; zero is the default: the window shows every layer, a capture the scene alone. */
     Uint32                layers_hidden, capture_layers;
     /* Accessibility (M10 stage 5): options that change HOW things are drawn. The App copies them in from the settings (app_apply_settings); the drawing code reads them, so the game rules never know about them. */
@@ -230,6 +257,13 @@ typedef struct Renderer {
     SDL_GPUTexture        *capture_texture;   /* the composite pass draws the frame here too */
     SDL_GPUTransferBuffer *capture_buffer;    /* DOWNLOAD buffer the GPU copies that texture into */
     SDL_GPUFence          *capture_fence;     /* the last frame's "download finished" signal */
+    /* The OFFSCREEN mode (renderer_init_offscreen: a hidden run, core/host.h): no swapchain; each frame is drawn into the capture texture when there is one, else into 'offscreen_texture', the window's size in pixels (made on the first frame, made again when that size changes). OWNED: released by renderer_shutdown. */
+    bool                   offscreen;
+    SDL_GPUTexture        *offscreen_texture;
+    Uint32                 offscreen_width, offscreen_height;
+    /* With no swapchain nothing holds the CPU back: it could submit frames far faster than the GPU runs them, and every frame waiting on the GPU keeps its memory (the transfer buffers SDL cycles behind each upload), until the card is full. So an offscreen renderer keeps the fences of its last RENDERER_OFFSCREEN_IN_FLIGHT frames and waits for the oldest before it submits another (renderer_timing.c). OWNED, oldest first; released by renderer_timing_stop (renderer_shutdown calls it). */
+    SDL_GPUFence          *offscreen_fences[RENDERER_OFFSCREEN_IN_FLIGHT];
+    int                    offscreen_in_flight;
     /* The COLLECTING mode (renderer_begin_collect, at the end of this file): a renderer for tests that has no window and no GPU and writes its vertices into the caller's array. Both are zero in a normal renderer. */
     bool                   collecting;        /* true: 'vertices' is the caller's array, and no GPU call is ever made */
     Uint32                 vertex_capacity;   /* how many vertices that array holds; 0 = the normal limit, RENDERER_MAX_VERTICES */
@@ -248,6 +282,16 @@ Zeroes '\*r' and creates its GPU objects (the post-processing, the shape and flo
 
 ```c
 bool renderer_init(Renderer *r, SDL_GPUDevice *gpu, SDL_Window *window);
+```
+
+### `renderer_init_offscreen`
+
+The format of an offscreen renderer's picture: 8 bits a channel in the order a Vulkan window's swapchain usually has, so a capture reads it as "bgra" (renderer_capture_format).
+
+The same for a HIDDEN RUN (core/host.h): 'window' was never claimed by 'gpu', so there is no swapchain; renderer_end_frame draws the finished picture into a texture instead (the capture's, when renderer_capture_enable made one, which a snapshot or a recording then reads; else one of the window's size in pixels), waits for no display and presents nothing. Everything else is as renderer_init. 'window' may be NULL (the picture is then 1920 x 1080).
+
+```c
+bool renderer_init_offscreen(Renderer *r, SDL_GPUDevice *gpu, SDL_Window *window);
 ```
 
 ### `renderer_shutdown`
@@ -385,7 +429,7 @@ void renderer_report_lights(Renderer *r, Uint32 shaded, Uint32 dropped);
 
 ### `renderer_timing_start`, `renderer_timing_stop`
 
-The benchmark's GPU timing (RendererTiming above; core/bench.c calls these). start: from now on each frame is fenced; 'serial' also waits for the fence right after the submit, so the frame's GPU time is measured on its own (and the CPU and GPU no longer overlap: frames get slower). stop: releases the fences still held (renderer_shutdown calls it too). Both do nothing for a collecting renderer. Normal and snapshot runs never call start, and submit exactly as before. Example (from src/core/bench.c):
+The benchmark's GPU timing (RendererTiming above; core/bench.c calls these). start: from now on each frame is fenced; 'serial' also waits for the fence right after the submit, so the frame's GPU time is measured on its own (and the CPU and GPU no longer overlap: frames get slower). stop: releases the fences still held, an offscreen renderer's too (renderer_shutdown calls it). Both do nothing for a collecting renderer. Normal and snapshot runs never call start; with a window they submit exactly as before, offscreen they keep a fence a frame (Renderer.offscreen_fences). Example (from src/core/bench.c):
 
 ```text
 renderer_timing_start(&app->renderer, bench_gpu_serial());
@@ -462,6 +506,15 @@ THE PICTURE'S OPTIONS, as a person's settings choose them (the App's from its sa
 ```c
 void renderer_set_bloom(Renderer *r, bool on);
 void renderer_set_cap_1080(Renderer *r, bool on);
+```
+
+### `renderer_set_look`, `renderer_look`
+
+THE PICTURE'S LOOK (PostLook in render/postfx.h): how much glows and how far, the exposure and the tone map. A game's or a host's own choice (not a person's setting): set once, or whenever the world shown changes. 'look' is copied, its numbers kept within range; it lasts until changed. renderer_look gives the one in force (postfx_look_default in a new renderer).
+
+```c
+void renderer_set_look(Renderer *r, const PostLook *look);
+PostLook renderer_look(const Renderer *r);
 ```
 
 ### `renderer_set_offset`
@@ -658,3 +711,7 @@ Test texture number 'index', 'width' x 'height' (see above); returned BY VALUE.
 ```c
 Texture renderer_test_texture(Uint32 index, int width, int height);
 ```
+
+## Macros
+
+- `#define RENDERER_OFFSCREEN_FORMAT SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM`: Zeroes '\*r' and creates its GPU objects (the post-processing, the shape and flow pipelines, the vertex buffers, the sampler, the white texture) for drawing into 'window'. 'gpu' and 'window' are BORROWED: they must outlive the renderer. False if anything could not be made; what was made is already released then. The format of an offscreen renderer's picture: 8 bits a channel in the order a Vulkan window's swapchain usually has, so a capture reads it as "bgra" (renderer_capture_format).

@@ -5,8 +5,9 @@
  * buttons, on the same seams as every other piece (ui_internal.h): a box
  * from the layout, a touch for an acting piece, words through the one text
  * call. Two of them draw AFTER everything else, from ui_end
- * (ui_internal_teach_end): the spotlight's frame and the tip's card, so
- * they lie over every panel whatever order the panels were called in.
+ * (ui_internal_teach_end): the spotlight's frame, the coach card's arrow
+ * and the tip's card, so they lie over every panel whatever order the
+ * panels were called in.
  *
  * WHERE A BOX IS. A panel hanging from the bottom or the middle is moved
  * as it closes, once its height is known (ui_layout.c); a box found inside
@@ -16,6 +17,7 @@
 
 #include "ui/ui_teach.h"
 #include "ui/ui_internal.h"
+#include "ui/ui_scroll.h"   /* the card's foot */
 
 #include <stdio.h>   /* snprintf */
 #include <SDL3/SDL.h>
@@ -27,6 +29,15 @@ static const float TIP_GAP = 12.0f;        /* from the piece to its tip */
 static const float TIP_FADE = 0.15f;       /* seconds a tip takes to appear */
 static const float COACH_WIDTH = 470.0f;
 static const float COACH_GAP = 26.0f;      /* from the lit-up piece to the card */
+static const float COACH_ARROW_GAP = 88.0f; /* ...when an arrow goes between them: room for one */
+static const float COACH_REACH = 560.0f;   /* a free target further than this from a card that stood still: the card follows */
+static const float ARROW_TAIL = 4.0f;      /* from the card's edge to the arrow's tail */
+static const float ARROW_CLEAR = 16.0f;    /* from a lit box to the arrow's tip: outside the light's three frames */
+static const float ARROW_CLEAR_ROUND = 12.0f;   /* the same from a point's ring */
+static const float ARROW_MIN = 44.0f;      /* a shorter arrow than this is not drawn: a head and no shaft */
+static const float ARROW_HEAD = 30.0f;     /* the head's length; it is as wide as it is long */
+static const float ARROW_NOD = 8.0f;       /* how far the tip draws back and comes forward again */
+static const float POINT_RADIUS = 14.0f;   /* ui_point_at's ring when the caller names none */
 static const float COACH_FADE = 0.3f;      /* seconds a new step takes to fade and slide in */
 static const float EDGE = 12.0f;           /* kept clear of the picture's edges */
 static const Uint32 COACH_SALT = 0xC0AC4u; /* the card's buttons are told apart from the caller's */
@@ -48,7 +59,8 @@ void ui_tip(Ui *ui, const char *text)
     const Uint32 id = ui_id(ui, text);
     if (ui->acting) {
         if (ui->active != 0u) return;   /* something is held (a slider dragged): no tip meanwhile */
-        const bool over = ui->pointer_live && ui_internal_inside(at, ui->in.pointer_x, ui->in.pointer_y);
+        const bool over = ui->pointer_live && ui_internal_inside(at, ui->in.pointer_x, ui->in.pointer_y) &&
+                          ui_internal_visible(ui, ui->in.pointer_y);
         const bool keys = ui->parked && ui->last_touch != 0u && ui->focus == ui->last_touch;
         if (over || keys) ui->tip_next = id;
         return;
@@ -101,7 +113,7 @@ static void draw_tip(Ui *ui)
 {
     const float s = ui_internal_scale(ui), size = ui->style.text_small * s * 1.08f, pad = 10.0f * s;
     const float step = size * 1.6f;
-    enum { TIP_LINES = 12 };
+    enum { TIP_LINES = 20 };
     SdfSpan lines[TIP_LINES];
     const int count = ui_internal_wrap(ui, ui->tip_text, size, TIP_WIDTH * s - 2.0f * pad, lines, TIP_LINES);
     if (count <= 0) return;
@@ -132,7 +144,22 @@ void ui_spotlight(Ui *ui, const char *label)
 {
     ui->spot_id = (label != NULL && label[0] != '\0') ? ui_id(ui, label) : 0u;
     SDL_zero(ui->spot_box);
-    ui->spot_shift = false;
+    ui->spot_shift = ui->spot_free = ui->spot_round = false;
+}
+
+void ui_spotlight_at(Ui *ui, UiRect at)
+{
+    ui_spotlight(ui, NULL);   /* no piece is looked for: the box is the caller's */
+    if (!(at.w > 0.0f) || !(at.h > 0.0f)) return;   /* written this way round, a NaN is refused too */
+    ui->spot_box = at;
+    ui->spot_free = true;
+}
+
+void ui_point_at(Ui *ui, float x, float y, float radius)
+{
+    if (!(radius > 0.0f)) radius = POINT_RADIUS * ui_internal_scale(ui);
+    ui_spotlight_at(ui, (UiRect){ x - radius, y - radius, 2.0f * radius, 2.0f * radius });
+    ui->spot_round = ui->spot_free;
 }
 
 bool ui_spotlight_box(const Ui *ui, UiRect *out)
@@ -146,19 +173,163 @@ UiRect ui_last_box(const Ui *ui)
     return ui->last_box;
 }
 
-/* Three frames round the lit-up piece, each fainter and further out,
- * breathing in and out (held still with REDUCE FLASHING). */
+/* The light's breath, 0..1 (held still with REDUCE FLASHING): the frames
+ * grow with it and the arrow's tip draws back, so the two move as one. */
+static float teach_pulse(const Ui *ui)
+{
+    return ui->reduce_flashing ? 0.6f : 0.5f + 0.5f * SDL_sinf(ui->time * 4.0f);
+}
+
+/* The colour to put round 'c' so it shows on any picture: near black round
+ * a light colour, near white round a dark one (the lightness the eye sees:
+ * green counts most, blue least). */
+static Color teach_rim(Color c)
+{
+    const float light = 0.2126f * c.r + 0.7152f * c.g + 0.0722f * c.b;
+    return light > 0.45f ? (Color){ 0.02f, 0.03f, 0.05f, c.a } : (Color){ 0.97f, 0.98f, 1.0f, c.a };
+}
+
+/* A circle's line: short straight pieces, more of them the bigger it is. */
+static void draw_ring(Ui *ui, Vec2 mid, float radius, float width, Color color)
+{
+    if (ui->r == NULL || radius <= 0.0f || color.a <= 0.0f) return;
+    const int pieces = SDL_clamp((int)(radius * 0.5f), 16, 64);
+    Vec2 from = vec2(mid.x + radius, mid.y);
+    for (int i = 1; i <= pieces; i++) {
+        const float angle = 6.2831853f * (float)i / (float)pieces;
+        const Vec2 to = vec2(mid.x + radius * SDL_cosf(angle), mid.y + radius * SDL_sinf(angle));
+        renderer_line(ui->r, from, to, width, color);
+        from = to;
+    }
+}
+
+/* Three frames round the lit-up piece (rings round a point), each fainter
+ * and further out, breathing in and out (held still with REDUCE FLASHING). */
 static void draw_spot(Ui *ui)
 {
     const float s = ui_internal_scale(ui);
-    const float pulse = ui->reduce_flashing ? 0.6f : 0.5f + 0.5f * SDL_sinf(ui->time * 4.0f);
+    const float pulse = teach_pulse(ui);
     const UiRect b = ui->spot_box;
     for (int k = 0; k < 3; k++) {
         const float grow = (3.0f + 3.0f * pulse + 4.0f * (float)k) * s;
+        if (ui->spot_round) {   /* a point: rings, each with a thin rim of the other lightness behind it */
+            const Vec2 mid = vec2(b.x + b.w * 0.5f, b.y + b.h * 0.5f);
+            const float radius = b.w * 0.5f + grow - 3.0f * s, width = SDL_max(1.0f, (k == 0 ? 2.5f : 1.5f) * s);
+            const float a = (0.95f - 0.3f * (float)k) * (0.55f + 0.45f * pulse);
+            if (k == 0) draw_ring(ui, mid, radius, width + 2.0f * SDL_max(1.0f, s), faded(teach_rim(ui->style.accent), 0.7f));
+            draw_ring(ui, mid, radius, width, faded(ui->style.accent, a));
+            continue;
+        }
         const UiRect at = { b.x - grow, b.y - grow, b.w + 2.0f * grow, b.h + 2.0f * grow };
         const float a = (0.95f - 0.3f * (float)k) * (0.55f + 0.45f * pulse);
         ui_internal_frame(ui, at, (k == 0 ? 2.5f : 1.5f) * s, faded(ui->style.accent, a));
     }
+}
+
+/* ---- The arrow ----------------------------------------------------------------------- */
+
+/* The ray from 'from' along the unit 'dir' against the box 'b': how far
+ * along it the box is entered ('*in', below 0 when 'from' is inside) and
+ * left ('*out'). False: the ray misses the box. The SLAB method: a box is
+ * where two slabs cross (x between its sides, y between its top and
+ * bottom), and the ray is in the box while it is in both. */
+static bool ray_box(Vec2 from, Vec2 dir, UiRect b, float *in, float *out)
+{
+    const float lo[2] = { b.x, b.y }, hi[2] = { b.x + b.w, b.y + b.h };
+    const float p[2] = { from.x, from.y }, d[2] = { dir.x, dir.y };
+    float enter = -1.0e30f, leave = 1.0e30f;
+    for (int k = 0; k < 2; k++) {
+        if (SDL_fabsf(d[k]) < 1.0e-6f) {   /* along this slab: in it all the way, or never */
+            if (p[k] < lo[k] || p[k] > hi[k]) return false;
+            continue;
+        }
+        const float a = (lo[k] - p[k]) / d[k], c = (hi[k] - p[k]) / d[k];
+        enter = SDL_max(enter, SDL_min(a, c));
+        leave = SDL_min(leave, SDL_max(a, c));
+    }
+    if (enter > leave || leave < 0.0f) return false;
+    *in = enter;
+    *out = leave;
+    return true;
+}
+
+/* 'b' grown by 'by' on every side. */
+static UiRect grown(UiRect b, float by)
+{
+    return (UiRect){ b.x - by, b.y - by, b.w + 2.0f * by, b.h + 2.0f * by };
+}
+
+UiArrow ui_arrow_plan(UiRect card, UiRect target, bool round, float scale)
+{
+    UiArrow arrow;
+    SDL_zero(arrow);
+    if (!(card.w > 0.0f) || !(card.h > 0.0f) || !(target.w > 0.0f) || !(target.h > 0.0f) || !(scale > 0.0f)) return arrow;
+    /* The part of the target that is in the picture: that is what is pointed at. */
+    const float x0 = SDL_max(target.x, 0.0f), x1 = SDL_min(target.x + target.w, (float)GAME_WIDTH);
+    const float y0 = SDL_max(target.y, 0.0f), y1 = SDL_min(target.y + target.h, (float)GAME_HEIGHT);
+    const bool beyond = x1 <= x0 || y1 <= y0, whole = x1 - x0 >= target.w && y1 - y0 >= target.h;
+    const UiRect seen = beyond ? target : (UiRect){ x0, y0, x1 - x0, y1 - y0 };
+    const Vec2 from = vec2(card.x + card.w * 0.5f, card.y + card.h * 0.5f);
+    const Vec2 aim = vec2(seen.x + seen.w * 0.5f, seen.y + seen.h * 0.5f);
+    const float length = vec2_length(vec2_sub(aim, from));
+    if (length < 0.001f) return arrow;
+    const Vec2 dir = vec2_scale(vec2_sub(aim, from), 1.0f / length);
+    float in = 0.0f, tail = 0.0f, head = 0.0f;
+    if (!ray_box(from, dir, grown(card, ARROW_TAIL * scale), &in, &tail)) return arrow;
+    if (beyond) {   /* to the picture's edge, on the way to it */
+        const UiRect picture = { EDGE, EDGE, (float)GAME_WIDTH - 2.0f * EDGE, (float)GAME_HEIGHT - 2.0f * EDGE };
+        if (!ray_box(from, dir, picture, &in, &head)) return arrow;
+    } else if (round && whole) {   /* a circle: its rim is the same distance from its middle whichever way */
+        head = length - target.w * 0.5f - ARROW_CLEAR_ROUND * scale;
+    } else if (!ray_box(from, dir, grown(seen, ARROW_CLEAR * scale), &head, &in)) {
+        return arrow;
+    }
+    if (head - tail < ARROW_MIN * scale) return arrow;   /* also: the target under the card (its tip would be behind its tail) */
+    arrow.tail = vec2_add(from, vec2_scale(dir, tail));
+    arrow.head = vec2_add(from, vec2_scale(dir, head));
+    arrow.shown = true;
+    arrow.beyond = beyond;
+    return arrow;
+}
+
+bool ui_coach_arrow(const Ui *ui, UiArrow *out)
+{
+    const UiArrow arrow = ui_arrow_plan(ui->coach_box, ui->spot_box, ui->spot_round, ui_internal_scale(ui));
+    if (out != NULL) *out = arrow;
+    return arrow.shown;
+}
+
+/* One arrow as three triangles: a shaft that widens from 'thin' at the
+ * tail to 'thick' where the head begins (both half a width), and the head,
+ * 'head' long and twice 'head_half' wide. */
+static void arrow_shape(Ui *ui, Vec2 tail, Vec2 tip, float thin, float thick, float head, float head_half, Color color)
+{
+    const Vec2 dir = vec2_normalise(vec2_sub(tip, tail), vec2(1.0f, 0.0f));
+    const Vec2 side = vec2(-dir.y, dir.x);   /* a quarter turn from the arrow's line */
+    const Vec2 neck = vec2_sub(tip, vec2_scale(dir, head));
+    const Vec2 a = vec2_add(tail, vec2_scale(side, thin)), b = vec2_sub(tail, vec2_scale(side, thin));
+    const Vec2 c = vec2_add(neck, vec2_scale(side, thick)), d = vec2_sub(neck, vec2_scale(side, thick));
+    renderer_triangle(ui->r, a, b, c, color);
+    renderer_triangle(ui->r, b, d, c, color);
+    renderer_triangle(ui->r, tip, vec2_add(neck, vec2_scale(side, head_half)), vec2_sub(neck, vec2_scale(side, head_half)), color);
+}
+
+/* The coach card's arrow: a rim of the other lightness first, a little
+ * bigger all round, then the arrow in the accent on it. Its tip draws back
+ * from the target and comes forward again with the light's breath. */
+static void draw_arrow(Ui *ui)
+{
+    UiArrow arrow;
+    if (ui->r == NULL || ui->coach_alpha <= 0.0f || !ui_coach_arrow(ui, &arrow)) return;
+    const float s = ui_internal_scale(ui), rim = SDL_max(1.0f, 1.5f * s), head = ARROW_HEAD * s;
+    const Vec2 dir = vec2_normalise(vec2_sub(arrow.head, arrow.tail), vec2(1.0f, 0.0f));
+    const float nod = ui->reduce_flashing ? 0.0f : ARROW_NOD * s * teach_pulse(ui);
+    const Vec2 tip = vec2_sub(arrow.head, vec2_scale(dir, nod));
+    const float thin = SDL_max(1.0f, 2.5f * s), thick = SDL_max(1.5f, 5.5f * s);   /* half the shaft's width at its two ends */
+    /* The rim's tip is further out than its sides are: a point needs more to keep an even edge. */
+    arrow_shape(ui, vec2_sub(arrow.tail, vec2_scale(dir, rim)), vec2_add(tip, vec2_scale(dir, rim * 2.2f)), thin + rim,
+                thick + rim, head + rim * 3.2f, head * 0.5f + rim * 1.6f, faded(teach_rim(ui->style.accent), 0.85f * ui->coach_alpha));
+    arrow_shape(ui, arrow.tail, tip, thin, thick, head, head * 0.5f, faded(ui->style.accent, ui->coach_alpha));
 }
 
 void ui_internal_teach_shift(Ui *ui, Vec2 move)
@@ -187,6 +358,7 @@ void ui_internal_teach_end(Ui *ui)
     }
     if (ui->r == NULL) return;
     if (ui->spot_box.w > 0.0f) draw_spot(ui);
+    draw_arrow(ui);
     if (ui->tip_box.w > 0.0f) draw_tip(ui);
 }
 
@@ -264,17 +436,40 @@ bool ui_more(Ui *ui, const char *label)
 
 /* ---- Card buttons ---------------------------------------------------------------------- */
 
+/* The most lines of a card's words; more end the last with "..." at a word. */
+enum { CARD_LINES = 4 };
+
+/* The last line of a card's words that go on beyond it: its words up to the
+ * last space that leaves room for "...", then "...". */
+static void card_last_line(Ui *ui, const char *text, int length, Vec2 pos, float size, float width)
+{
+    char line[160];
+    int keep = SDL_min(length, (int)sizeof line - 4);
+    for (;;) {
+        SDL_memcpy(line, text, (size_t)keep);
+        SDL_memcpy(line + keep, "...", 4);   /* with its '\0' */
+        if (ui_internal_text_width(ui, line, size) <= width || keep <= 1) break;
+        int space = keep - 1;
+        while (space > 0 && text[space] != ' ') space--;
+        keep = space > 0 ? space : keep - 1;   /* back to the word before; a single long word loses letters */
+    }
+    ui_internal_text(ui, line, pos, size, FONT_ALIGN_LEFT, ui->style.dim, 0.0f);
+}
+
 bool ui_card_button(Ui *ui, const char *title, const char *sub, const char *badge, bool selected)
 {
     ui_internal_count(ui);
     const float s = ui_internal_scale(ui), size = ui->style.text_body * s, small = ui->style.text_small * s;
     const float pad = 9.0f * s, stripe = 4.0f * s, step = small * 1.6f;
     const float inner = ui_internal_width(ui) - 2.0f * pad - stripe;
-    SdfSpan lines[2];
-    const int count = (sub != NULL && sub[0] != '\0' && inner > 0.0f) ? ui_internal_wrap(ui, sub, small, inner, lines, 2) : 0;
+    SdfSpan lines[CARD_LINES];
+    const bool has_sub = sub != NULL && sub[0] != '\0' && inner > 0.0f;
+    const int count = has_sub ? ui_internal_wrap(ui, sub, small, inner, lines, CARD_LINES) : 0;
+    const bool cut = has_sub && ui_internal_wrap_count(ui, sub, small, inner) > CARD_LINES;
     const UiRect at = ui_internal_place(ui, 2.0f * pad + size * 1.3f + step * (float)count);
     if (at.w <= 0.0f) return false;
     const UiTouch t = ui_internal_touch(ui, ui_id(ui, title), at);
+    if (cut) ui_tip(ui, sub);   /* the words that did not fit, whole, when the pointer rests on the card */
     ui_internal_back(ui, at, &t);
     if (ui->r == NULL) return t.clicked;
     const bool lit = selected || t.hot || t.focus;
@@ -289,7 +484,8 @@ bool ui_card_button(Ui *ui, const char *title, const char *sub, const char *badg
     ui_internal_text(ui, title, vec2(x, at.y + pad), size, FONT_ALIGN_LEFT, selected ? ui->style.value : ui->style.text, right - x);
     for (int i = 0; i < count; i++) {
         const Vec2 pos = vec2(x, at.y + pad + size * 1.3f + step * (float)i + (step - small) * 0.5f);
-        ui_internal_span(ui, sub + lines[i].start, lines[i].length, pos, small, FONT_ALIGN_LEFT, ui->style.dim);
+        if (cut && i == count - 1) card_last_line(ui, sub + lines[i].start, lines[i].length, pos, small, inner);
+        else ui_internal_span(ui, sub + lines[i].start, lines[i].length, pos, small, FONT_ALIGN_LEFT, ui->style.dim);
     }
     return t.clicked;
 }
@@ -305,9 +501,9 @@ UiCoachWords ui_coach_words_default(void)
 /* Where the card's top-left corner goes: beside the lit-up piece if there
  * is one (right, left, below, above: the first that fits), else at the
  * bottom middle; inside the picture. */
-static Vec2 coach_corner(const Ui *ui, float w, float h)
+static Vec2 coach_corner(const Ui *ui, float w, float h, float gap)
 {
-    const float s = ui_internal_scale(ui), gap = COACH_GAP * s;
+    const float s = ui_internal_scale(ui);
     const float right = (float)GAME_WIDTH - EDGE, bottom = (float)GAME_HEIGHT - EDGE;
     Vec2 at = vec2(((float)GAME_WIDTH - w) * 0.5f, bottom - h - 70.0f * s);
     const UiRect b = ui->spot_box;
@@ -320,6 +516,37 @@ static Vec2 coach_corner(const Ui *ui, float w, float h)
     }
     at.x = SDL_clamp(at.x, EDGE, SDL_max(EDGE, right - w));
     at.y = SDL_clamp(at.y, EDGE, SDL_max(EDGE, bottom - h));
+    return at;
+}
+
+/* How far apart two boxes are (0: they touch or overlap). */
+static float box_gap(UiRect a, UiRect b)
+{
+    const float dx = SDL_max(0.0f, SDL_max(a.x - (b.x + b.w), b.x - (a.x + a.w)));
+    const float dy = SDL_max(0.0f, SDL_max(a.y - (b.y + b.h), b.y - (a.y + a.h)));
+    return SDL_sqrtf(dx * dx + dy * dy);
+}
+
+/* The card's corner for the step 'key'. Beside a piece: coach_corner, anew
+ * each pass. Beside a FREE target (ui_spotlight_at), which may move every
+ * frame: where the card stood last tick, as long as the target is still
+ * clear of it (nearly the whole gap) and within reach; else placed anew.
+ * So a target that comes at the card pushes it along, and one that
+ * wanders off is let go a long way before the card follows. Only a tick's
+ * pass remembers the place; a frame's pass reads it. */
+static Vec2 coach_place(Ui *ui, Uint32 key, float w, float h, float gap)
+{
+    Vec2 at = coach_corner(ui, w, h, gap);
+    const bool free_target = ui->spot_free && ui->spot_box.w > 0.0f;
+    if (free_target && ui->coach_held == key) {
+        const float away = box_gap((UiRect){ ui->coach_x, ui->coach_y, w, h }, ui->spot_box);
+        if (away >= gap * 0.95f && away <= SDL_max(COACH_REACH, gap * 2.0f)) at = vec2(ui->coach_x, ui->coach_y);
+    }
+    if (ui->acting) {
+        ui->coach_held = free_target ? key : 0u;
+        ui->coach_x = at.x;
+        ui->coach_y = at.y;
+    }
     return at;
 }
 
@@ -356,7 +583,7 @@ static void coach_task(Ui *ui, const UiCoach *c, const UiCoachWords *w)
     char text[UI_TIP_CHARS];
     snprintf(text, sizeof text, "%s %s", c->done ? w->done : w->task, c->task);
     const float s = ui_internal_scale(ui), size = ui->style.text_body * s, mark = size * 1.1f, step = size * 1.6f;
-    enum { TASK_LINES = 4 };
+    enum { TASK_LINES = 8 };
     SdfSpan lines[TASK_LINES];
     const int count = ui_internal_wrap(ui, text, size, ui_internal_width(ui) - mark * 2.0f, lines, TASK_LINES);
     const UiRect at = ui_internal_place(ui, step * (float)SDL_max(count, 1) + 8.0f * s);
@@ -370,6 +597,16 @@ static void coach_task(Ui *ui, const UiCoach *c, const UiCoachWords *w)
         ui_internal_span(ui, text + lines[i].start, lines[i].length, pos, size, FONT_ALIGN_LEFT,
                          c->done ? ui->style.accent : ui->style.text);
     }
+}
+
+/* The card's panel id, the same wherever it stands (under COACH_SALT). */
+static Uint32 coach_id(Ui *ui)
+{
+    const Uint32 kept = ui->salt;
+    ui->salt = COACH_SALT;
+    const Uint32 id = ui_id(ui, "ui_coach card");
+    ui->salt = kept;
+    return id;
 }
 
 /* BACK and NEXT (NEXT lit when there is nothing left to do), END, the extra. */
@@ -405,6 +642,7 @@ UiCoachAct ui_coach(Ui *ui, const UiCoach *c)
         if (key != ui->coach_key) {
             ui->coach_key = key;
             ui->coach_time = 0.0f;
+            ui_internal_scroll_reset(ui, coach_id(ui));   /* a new step's words are read from their top */
         } else {
             ui->coach_time += ui->dt;
         }
@@ -413,24 +651,31 @@ UiCoachAct ui_coach(Ui *ui, const UiCoach *c)
     a = 1.0f - (1.0f - a) * (1.0f - a) * (1.0f - a);   /* eased: quick, then settling */
     if (ui->disabled) a = 1.0f;
     const float h = ui->coach_height > 0.0f ? ui->coach_height : 280.0f * s;
-    Vec2 at = coach_corner(ui, width * s, h);
+    Vec2 at = coach_place(ui, key, width * s, h, (c->no_arrow ? COACH_GAP : COACH_ARROW_GAP) * s);
     at.y += (1.0f - a) * 18.0f * s;
+    if (!c->no_arrow) {   /* for the arrow ui_end draws (and ui_coach_arrow): where the card is, how far faded in */
+        ui->coach_box = (UiRect){ at.x, at.y, width * s, h };
+        ui->coach_alpha = a;
+    }
     const UiStyle kept = ui->style;
     const Uint32 salt = ui->salt;
     ui->style = coach_style(&kept, a);
     ui_set_salt(ui, COACH_SALT);
-    ui_panel_begin_at(ui, at, width, NULL);
     /* One id for the card wherever it stands (an untitled panel is known by
      * its point, and a sliding card would take a new slot every tick,
-     * pushing other panels' heights out of the table). */
-    ui->panel.id = ui_id(ui, "ui_coach card");
+     * pushing other panels' heights out of the table, and its scroll). */
+    const Uint32 id = coach_id(ui);
+    ui->next_panel_id = id;
+    ui_panel_begin_at(ui, at, width, NULL);
     coach_progress(ui, c, w);
     if (c->title != NULL) ui_heading(ui, c->title);
     if (c->text != NULL) ui_paragraph(ui, c->text);
     if (c->task != NULL) coach_task(ui, c, w);
+    ui_panel_footer(ui);   /* the buttons stay at the card's foot while long words scroll above them */
     const UiCoachAct act = coach_buttons(ui, c, w);
-    ui->coach_height = ui_internal_depth(ui) + ui->style.padding * s - ui->style.row_gap * s;
     ui_panel_end(ui);
+    const UiPanelSlot *slot = ui_internal_slot(ui, id);
+    if (slot != NULL) ui->coach_height = slot->height;   /* as tall as it was drawn: its room, if its words scroll */
     ui->style = kept;
     ui_set_salt(ui, salt);
     return ui->acting ? act : UI_COACH_NONE;

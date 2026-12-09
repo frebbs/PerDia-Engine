@@ -271,7 +271,7 @@ void depth3_blend_order(const Depth3BlendQuad *quads, Uint32 count, Vec3 eye, De
 
 ### `depth3_blend_instance`
 
-Quad 'q' as the GPU takes it for a camera at 'eye' looking by 'view' (read: used only when the eye is on the quad's centre or along its u, where there is no line of sight to square to), into '\*out' (every byte written): u and v turned as its facing says, the rest packed.
+Quad 'q' as the GPU takes it for a camera at 'eye' looking by 'view' (read: whether it is mirrored, orient3d.h, and its axes where the eye is on the quad's centre or along its u, with no line of sight to square to), into '\*out' (every byte written): u and v turned as its facing says, the rest packed.
 
 ```c
 void depth3_blend_instance(const Depth3BlendQuad *q, Vec3 eye, const Basis3 *view, Depth3BlendInstance *out);

@@ -9,13 +9,16 @@
  * of their 7 steps; the detail and the pattern under it are untouched; the
  * largest code is a whole number a float holds exactly (below 2^24).
  * depth3_set_shine reaches depth3_polygon's vertices and a new frame starts
- * with none. The scene has no cube map unless a game asks, and its
- * reflections are as bright as the sky when it does.
+ * with none. The scene has no cube map and no studio unless a game asks,
+ * its reflections are as bright as the sky when it does, and a highlight
+ * has a ceiling. The post chain's look (render/postfx.h): its defaults and
+ * its numbers kept in range.
  * ============================================================================= */
 
 #include "test_common.h"
 
 #include <SDL3/SDL.h>
+#include "render/postfx.h"
 #include "render3d/depth3d.h"
 
 /* A code taken apart as engine_depth3d.frag does: the shine part first,
@@ -86,6 +89,43 @@ static void test_scene_defaults(void)
     depth3_scene_default(&s);
     CHECK(s.sky_cube == 0);
     CHECK(s.reflect_strength == 1.0f);
+    CHECK(s.reflect_studio == 0.0f);    /* no studio unless asked for */
+    CHECK(s.highlight_max == 6.0f);     /* a highlight at most six times its light */
+}
+
+/* The post chain's look (render/postfx.h): the defaults, and every number
+ * kept where the shaders can work with it (a ceiling of 0 would mark the
+ * first bloom pass as a later one; a spread of 1 would leave the tight
+ * level no share at all). No GPU: postfx_set_look only copies numbers. */
+static void test_post_look(void)
+{
+    const PostLook d = postfx_look_default();
+    CHECK(d.bloom_strength == 1.0f && d.bloom_threshold == 0.6f && d.bloom_spread == 0.6f);
+    CHECK(d.bloom_ceiling == 12.0f && d.exposure == 1.0f && d.tone == POST_TONE_FILM);
+    PostFx fx;
+    SDL_memset(&fx, 0, sizeof fx);
+    const PostLook wild = { .bloom_strength = -1.0f, .bloom_threshold = -2.0f, .bloom_spread = 3.0f,
+                            .bloom_ceiling = 0.0f, .exposure = 0.0f, .tone = (PostTone)7 };
+    postfx_set_look(&fx, &wild);
+    CHECK(fx.look.bloom_strength == 0.0f && fx.look.bloom_threshold == 0.0f);
+    CHECK(fx.look.bloom_spread < 1.0f && fx.look.bloom_ceiling > 0.0f && fx.look.exposure > 0.0f);
+    CHECK(fx.look.tone == POST_TONE_FILM);
+    const PostLook neutral = { .bloom_strength = 0.5f, .bloom_threshold = 1.0f, .bloom_spread = 0.5f,
+                               .bloom_ceiling = 4.0f, .exposure = 1.5f, .tone = POST_TONE_NEUTRAL };
+    postfx_set_look(&fx, &neutral);
+    CHECK(fx.look.bloom_strength == 0.5f && fx.look.bloom_threshold == 1.0f && fx.look.bloom_spread == 0.5f);
+    CHECK(fx.look.bloom_ceiling == 4.0f && fx.look.exposure == 1.5f && fx.look.tone == POST_TONE_NEUTRAL);
+    /* The levels' weights add up to 1 whatever the spread: level i gets
+     * spread^i x (1 - spread), the last what is left (postfx.h). */
+    for (int levels = 1; levels <= POSTFX_MAX_BLOOM_LEVELS; levels++) {
+        double sum = 0.0, rest = 1.0;
+        for (int i = 0; i < levels; i++) {
+            const double share = i + 1 < levels ? rest * (1.0 - (double)d.bloom_spread) : rest;
+            sum += share;
+            rest -= share;
+        }
+        CHECK(SDL_fabs(sum - 1.0) < 1e-12);
+    }
 }
 
 int main(void)
@@ -94,5 +134,6 @@ int main(void)
     test_packing();
     test_set_shine();
     test_scene_defaults();
+    test_post_look();
     return test_finish();
 }

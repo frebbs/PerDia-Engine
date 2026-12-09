@@ -73,6 +73,9 @@ void depth3_scene_default(Depth3Scene *s)
     s->detail_strength = 1.0f;
     s->detail_bump = 0.4f;
     s->specular_aa = 1.0f;   /* highlights widened where the normal changes within a pixel */
+    s->ambient_occlusion = 0.0f;          /* none until a game asks */
+    s->ambient_occlusion_radius = 0.5f;   /* metres */
+    s->highlight_max = 6.0f; /* a highlight at most six times its light: a small disc, not a flash */
     for (int i = 0; i < DEPTH3_MAX_DETAILS; i++) s->detail_tile[i] = 2.0f;
     depth3_ground_default(&s->ground);   /* natural ground's close-up detail (depth3d_ground.c) */
 }
@@ -100,6 +103,7 @@ void depth3_scene_quality(Depth3Scene *s, int quality)
     if (s->shadow_map_size > 0) {   /* shadows off stay off */
         s->shadow_map_size = quality_bound(s->shadow_map_size, QUALITY_SHADOW_MIN[quality], QUALITY_SHADOW_MAX[quality]);
     }
+    if (quality == HOST_QUALITY_LOW) s->ambient_occlusion = 0.0f;   /* two passes over the screen saved */
     if (quality == HOST_QUALITY_LOW) s->shadow_far_range = SDL_min(s->shadow_far_range, s->shadow_range * LOW_FAR_SHADOW);
     if (s->sky_cube > 0) {   /* reflections off stay off */
         s->sky_cube = quality_bound(s->sky_cube, QUALITY_CUBE_MIN[quality], QUALITY_CUBE_MAX[quality]);

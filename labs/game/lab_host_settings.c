@@ -3,8 +3,8 @@
  * over a lit scene
  *
  * What it shows: core/host_settings.h and ui/ui_settings.h. A UiScreen
- * (ui/ui_screen.h) of the engine's three ready-made option pages, DISPLAY,
- * GRAPHICS and ACCESS, open over a small lit scene, so what they change is
+ * (ui/ui_screen.h) of three of the engine's ready-made option pages, DISPLAY,
+ * GRAPHICS and ACCESS (the fourth, SOUND, is in the HOST AUDIO lab), open over a small lit scene, so what they change is
  * seen at once:
  *   QUALITY (depth3_scene_quality): the sun's shadow map (1024 a side at
  *     LOW, 4096 at ULTRA: the pillars' shadow edges), the far shadows'

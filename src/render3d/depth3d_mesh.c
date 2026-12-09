@@ -39,6 +39,7 @@
 /* The GPU's view of one instance: five vec4s (engine_depth3d_mesh.vert's inst_ inputs). */
 enum { INSTANCE_FLOATS = 20, INSTANCE_ROWS = INSTANCE_FLOATS / 4 };
 static const Uint32 INSTANCE_BYTES = INSTANCE_FLOATS * sizeof(float);
+_Static_assert(sizeof(Depth3GpuInstance) == INSTANCE_FLOATS * sizeof(float), "a GPU-written instance is the pass's own");
 
 /* The block 'Mesh' (set 1, binding 1) of engine_depth3d_mesh.vert, member for
  * member, pushed to vertex uniform slot 1 before each mesh's lit draw
@@ -239,7 +240,7 @@ static bool room_ok(Uint32 capacity, const Depth3Indices *ix)
  * (NULL: plain triangles): its buffer on a pass with a GPU, its CPU copy
  * unless it is indexed on a GPU pass; numbered. Empty (count 0). False
  * (logged, 'm' zeroed) on bad arguments or a refusal. */
-static bool make_room(Depth3Mesh *m, Depth3 *d, Uint32 capacity, const Depth3Indices *ix)
+static bool make_room(Depth3Mesh *m, Depth3 *d, Uint32 capacity, const Depth3Indices *ix, SDL_GPUBufferUsageFlags usage)
 {
     SDL_memset(m, 0, sizeof *m);
     if (d == NULL || !room_ok(capacity, ix)) {
@@ -265,7 +266,7 @@ static bool make_room(Depth3Mesh *m, Depth3 *d, Uint32 capacity, const Depth3Ind
         depth3_mesh_release(m);
         return false;
     }
-    const SDL_GPUBufferCreateInfo info = { .usage = SDL_GPU_BUFFERUSAGE_VERTEX, .size = (Uint32)bytes };
+    const SDL_GPUBufferCreateInfo info = { .usage = usage, .size = (Uint32)bytes };
     m->gpu = d->gpu;
     m->buffer = gpu_create_buffer(d->gpu, &info, "depth3.mesh");
     if (m->buffer == NULL) {
@@ -283,7 +284,7 @@ bool depth3_mesh_init(Depth3Mesh *m, Depth3 *d, const Depth3Vertex *vertices, Ui
         SDL_Log("depth3: a mesh needs vertices");
         return false;
     }
-    if (!make_room(m, d, count, NULL)) return false;
+    if (!make_room(m, d, count, NULL, SDL_GPU_BUFFERUSAGE_VERTEX)) return false;
     const size_t bytes = count * sizeof *vertices;
     SDL_memcpy(m->vertices, vertices, bytes);
     m->count = count;
@@ -299,7 +300,7 @@ bool depth3_mesh_init(Depth3Mesh *m, Depth3 *d, const Depth3Vertex *vertices, Ui
 
 bool depth3_mesh_init_room(Depth3Mesh *m, Depth3 *d, Uint32 capacity)
 {
-    return make_room(m, d, capacity, NULL);
+    return make_room(m, d, capacity, NULL, SDL_GPU_BUFFERUSAGE_VERTEX);
 }
 
 bool depth3_mesh_init_room_indexed(Depth3Mesh *m, Depth3 *d, Uint32 capacity, const Depth3Indices *ix)
@@ -309,7 +310,26 @@ bool depth3_mesh_init_room_indexed(Depth3Mesh *m, Depth3 *d, Uint32 capacity, co
         SDL_Log("depth3: an indexed mesh needs its numbers");
         return false;
     }
-    return make_room(m, d, capacity, ix);
+    return make_room(m, d, capacity, ix, SDL_GPU_BUFFERUSAGE_VERTEX);
+}
+
+bool depth3_mesh_init_gpu_written(Depth3Mesh *m, Depth3 *d, Uint32 capacity, const Depth3Indices *ix, Vec3 centre,
+                                  float radius)
+{
+    if (ix == NULL || ix->indices == NULL || !(radius > 0.0f)) {
+        SDL_memset(m, 0, sizeof *m);
+        SDL_Log("depth3: a GPU-written mesh needs its numbers and a sphere round it");
+        return false;
+    }
+    /* A vertex buffer the compute stage may also read and write (render/gpu_compute.h binds it read-write). */
+    const SDL_GPUBufferUsageFlags usage = SDL_GPU_BUFFERUSAGE_VERTEX | SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ |
+                                          SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_WRITE;
+    if (!make_room(m, d, capacity, ix, usage)) return false;
+    m->count = capacity;   /* the shader writes them all */
+    m->centre = centre;
+    m->radius = radius;
+    m->gpu_written = true;
+    return true;
 }
 
 bool depth3_indices_init(Depth3Indices *ix, Depth3 *d, const Uint16 *indices, Uint32 count)
@@ -355,8 +375,9 @@ static bool refill_ok(const Depth3Mesh *m, Uint32 count)
 
 bool depth3_mesh_refill(Depth3Mesh *m, Depth3 *d, const Depth3Vertex *vertices, Uint32 count)
 {
-    if (m == NULL || d == NULL || vertices == NULL || !refill_ok(m, count)) {
-        SDL_Log("depth3: a refill needs a mesh and 3 to %u vertices (whole triangles, or all its numbers use), not %u",
+    if (m == NULL || d == NULL || vertices == NULL || m->gpu_written || !refill_ok(m, count)) {
+        SDL_Log("depth3: a refill needs a mesh not written on the GPU and 3 to %u vertices (whole triangles, or all its "
+                "numbers use), not %u",
                 m != NULL ? (unsigned)m->capacity : 0u, (unsigned)count);
         return false;
     }
@@ -409,6 +430,28 @@ static void set4(float *out, Vec3 v, float w)
     out[0] = v.x; out[1] = v.y; out[2] = v.z; out[3] = w;
 }
 
+/* The five rows of an instance and its look (NULL: none), as the GPU reads them. */
+static void pack_instance(float *gpu, const Depth3Instance *in, const Depth3InstanceLook *look)
+{
+    set4(&gpu[0], in->pos, in->glow);
+    set4(&gpu[4], in->x, in->tint.r);
+    set4(&gpu[8], in->y, in->tint.g);
+    set4(&gpu[12], in->z, in->tint.b);
+    /* The fifth row: the look's glow colour and see-through (zero: none). */
+    if (look != NULL) {
+        set4(&gpu[16], vec3(look->glow_color.r, look->glow_color.g, look->glow_color.b), look->see_through);
+    } else {
+        set4(&gpu[16], vec3(0.0f, 0.0f, 0.0f), 0.0f);
+    }
+}
+
+Depth3GpuInstance depth3_gpu_instance(const Depth3Instance *in, const Depth3InstanceLook *look)
+{
+    Depth3GpuInstance out;
+    pack_instance(&out.pos[0], in, look);   /* the struct is twenty floats in a row (its _Static_assert) */
+    return out;
+}
+
 void depth3_mesh_draw(Depth3 *d, const Depth3Mesh *m, const Depth3Instance *in)
 {
     depth3_mesh_draw_reach_look(d, m, in, NULL, NULL);
@@ -452,16 +495,7 @@ void depth3_mesh_draw_reach_look(Depth3 *d, const Depth3Mesh *m, const Depth3Ins
     item->sphere[3] = depth3_instance_bounds(m, in, &centre);
     item->sphere[0] = centre.x; item->sphere[1] = centre.y; item->sphere[2] = centre.z;
     item->reach = reach != NULL ? *reach : (Depth3Reach){ 0.0f, 0.0f };
-    set4(&item->gpu[0], in->pos, in->glow);
-    set4(&item->gpu[4], in->x, in->tint.r);
-    set4(&item->gpu[8], in->y, in->tint.g);
-    set4(&item->gpu[12], in->z, in->tint.b);
-    /* The fifth row: the look's glow colour and see-through (zero: none). */
-    if (look != NULL) {
-        set4(&item->gpu[16], vec3(look->glow_color.r, look->glow_color.g, look->glow_color.b), look->see_through);
-    } else {
-        set4(&item->gpu[16], vec3(0.0f, 0.0f, 0.0f), 0.0f);
-    }
+    pack_instance(item->gpu, in, look);
 }
 
 /* Two meshes' order in the sorted list. What matters to the drawing is only
@@ -505,6 +539,7 @@ static void cull_items(Depth3 *d)
 
 void depth3_mesh_upload(Depth3 *d, SDL_GPUCopyPass *copy)
 {
+    depth3_mesh_gpu_cull(d);   /* the GPU-written runs: which passes (depth3d_mesh_gpu.c) */
     if (d->instance_count == 0) return;
     sort_array(d->instances, d->instance_count, sizeof *d->instances, compare_items);   /* core/sort.h: SDL_qsort would allocate */
     cull_items(d);
@@ -576,17 +611,19 @@ static void draw_runs(const Depth3 *d, SDL_GPURenderPass *pass, SDL_GPUCommandBu
 void depth3_mesh_draw_shadow(Depth3 *d, SDL_GPURenderPass *pass, SDL_GPUCommandBuffer *cmd, const float *sun_matrix,
                              int cascade)
 {
-    if (d->instance_count == 0 || d->mesh_shadow_pipeline == NULL) return;
+    if ((d->instance_count == 0 && d->gpu_run_count == 0) || d->mesh_shadow_pipeline == NULL) return;
     SDL_BindGPUGraphicsPipeline(pass, d->mesh_shadow_pipeline);
     SDL_PushGPUVertexUniformData(cmd, 0, sun_matrix, 16 * sizeof(float));
     draw_runs(d, pass, NULL, 1 + cascade);
+    depth3_mesh_gpu_draw(d, pass, NULL, 1 + cascade);
 }
 
 void depth3_mesh_draw_lit(Depth3 *d, SDL_GPURenderPass *pass, SDL_GPUCommandBuffer *cmd,
                           const Depth3VertexUniforms *vu, const Depth3FragmentUniforms *fu)
 {
-    if (d->instance_count == 0 || d->mesh_pipeline == NULL) return;
+    if ((d->instance_count == 0 && d->gpu_run_count == 0) || d->mesh_pipeline == NULL) return;
     SDL_BindGPUGraphicsPipeline(pass, d->mesh_pipeline);
     depth3_bind_lit(d, pass, cmd, vu, fu);
     draw_runs(d, pass, cmd, 0);
+    depth3_mesh_gpu_draw(d, pass, cmd, 0);
 }

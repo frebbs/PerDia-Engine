@@ -13,7 +13,7 @@
 
 The vector font (render/font.h) is the arcade face. This is the other kind: Inter, a typeface made for screens (SIL Open Font License, assets/fonts/), in two weights, for interfaces that are read rather than glanced at. The build bakes each weight into an atlas of DISTANCES to the glyphs' outlines (tools/bake_font.c says how and why), so ONE atlas draws sharp text at any size, at 1080p and at 4K. No font file is opened while the program runs.
 
-WHAT IT DRAWS. ASCII 32 to 126 and Latin-1 160 to 255 (accented letters, the pound, yen and cent signs, the degree sign...). Text is UTF-8, as C source files are: an e with an acute accent is the two bytes "\xC3\xA9". A character the font lacks, or a byte that is not UTF-8, is drawn as '?'; a control character ('\n' among them) draws nothing and takes no room. Pairs of letters are KERNED as the font says ("AV" sits closer than an A and a V apart).
+WHAT IT DRAWS. ASCII 32 to 126, Latin-1 160 to 255 (accented letters, the pound, yen and cent signs, the degree sign...), and the Greek alphabet with the signs of mathematics that Inter has (the minus, sum, product, integral and root signs, infinity, the partial d, primes, arrows, the comparisons: the list is SDFFONT_BAKED_EXTRA in render/sdffont_baked.h; render/formula.h sets them as formulas). Text is UTF-8, as C source files are: an e with an acute accent is the two bytes "\xC3\xA9". A character the font lacks, or a byte that is not UTF-8, is drawn as '?'; a control character ('\n' among them) draws nothing and takes no room. Pairs of letters are KERNED as the font says ("AV" sits closer than an A and a V apart).
 
 'size' IS THE CAPITALS' HEIGHT, exactly as in font_draw_text: pos.y is the TOP of the capitals and the baseline is at pos.y + size, so a call can swap one font for the other and keep its place. (Inter's descenders reach about size / 3 below the baseline, as the vector font's do.) Sizes and places are the renderer's logical units.
 
@@ -145,7 +145,7 @@ typedef struct SdfSpan {
 
 ### `SDFFONT_WRAP_LINE_BYTES`
 
-The most bytes one line of sdffont_wrap holds: a longer run with no space in it is broken there even if it would fit the width.
+(A word too wide for a line is broken just after a dash, a slash, an underscore, a stop, a comma, a closing bracket or '=' in it when it has one past its first two letters, else where the line is full.) The most bytes one line of sdffont_wrap holds: a longer run with no space in it is broken there even if it would fit the width.
 
 ```c
 enum { SDFFONT_WRAP_LINE_BYTES = 255 };

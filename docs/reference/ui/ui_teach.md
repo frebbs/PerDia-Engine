@@ -5,8 +5,8 @@
 **Contents**
 
 - [About](#about) · [Example](#example)
-- Types: [`UiCoachWords`](#uicoachwords), [`UiCoach`](#uicoach), [`UiCoachAct`](#uicoachact)
-- Functions: [`ui_tip`](#ui_tip), [`ui_more`](#ui_more), [`ui_more_set`](#ui_more_set), [`ui_more_is_open`](#ui_more_is_open), [`ui_spotlight`](#ui_spotlight), [`ui_spotlight_box`](#ui_spotlight_box), [`ui_last_box`](#ui_last_box), [`ui_coach_words_default`](#ui_coach_words_default), [`ui_coach`](#ui_coach), [`ui_card_button`](#ui_card_button)
+- Types: [`UiCoachWords`](#uicoachwords), [`UiCoach`](#uicoach), [`UiCoachAct`](#uicoachact), [`UiArrow`](#uiarrow)
+- Functions: [`ui_tip`](#ui_tip), [`ui_more`](#ui_more), [`ui_more_set`](#ui_more_set), [`ui_more_is_open`](#ui_more_is_open), [`ui_spotlight`](#ui_spotlight), [`ui_spotlight_at`](#ui_spotlight_at), [`ui_point_at`](#ui_point_at), [`ui_spotlight_box`](#ui_spotlight_box), [`ui_last_box`](#ui_last_box), [`ui_coach_words_default`](#ui_coach_words_default), [`ui_coach`](#ui_coach), [`ui_arrow_plan`](#ui_arrow_plan), [`ui_coach_arrow`](#ui_coach_arrow), [`ui_card_button`](#ui_card_button)
 - [Macros](#macros): `UI_TIP_DELAY`
 
 ## About
@@ -23,9 +23,14 @@ ui_more         a row with an arrow that opens and closes a SECTION:
 ui_spotlight    names one piece (by its label) or panel (by its title)
                 to be lit up this pass: a soft pulsing frame round it,
                 drawn over everything by ui_end.
+ui_spotlight_at the same light on a box the CALLER gives this pass,
+ui_point_at     or on a point (rings round it): a place that is no
+                piece of the interface, such as a point of a 3D world
+                the caller projected, or a place on a graph.
 ui_coach        a COACH CARD: one step of a guided tour (a title, the
                 words, a task with a mark that ticks when done, and
-                BACK / NEXT / END), placed beside the lit-up piece.
+                BACK / NEXT / END), placed beside the lit-up piece,
+                with an ARROW from the card to it.
 ui_card_button  a tall button with a title, a line or two under it and
                 a badge: a browser's entry.
 ui_last_box     the box of the last piece placed, for a caller that
@@ -36,7 +41,27 @@ THE WORDS. The pieces print no words of their own: the coach card's buttons and 
 
 HOW A TIP IS TIMED. The tick's pass notes which tip is under the pointer (the box of the piece placed just before ui_tip) and ui_end counts how long it has stayed there; the frame's pass draws it once that is UI_TIP_DELAY. The words are COPIED into the Ui (at most UI_TIP_CHARS bytes), so they may be a caller's local. A tip never shows while a piece is held (a slider being dragged), nor on a Ui that is not live.
 
+THE ARROW. A light says "this one"; an arrow says "here", and is what a newcomer's eye follows from the words to the thing. When a coach card is shown and something is lit this pass, ui_end draws an arrow over everything, on the straight line between the two centres: its tail at the card's edge, its head just outside the light's frames. It is the style's accent with a thin rim of the opposite lightness, so it reads on a dark and on a light picture, and its head nods a few units towards the target in time with the light (held still with REDUCE FLASHING). Where it goes is a pure function, ui_arrow_plan, so it can be tested and a caller can draw an arrow of its own. On purpose:
+
+```text
+- nothing lit, the target under the card, or too close to it for an
+  arrow to fit: no arrow;
+- a target that lies wholly BEYOND the picture: the arrow points
+  towards it and stops at the picture's edge ("it is over there");
+  one partly in the picture is pointed at where it shows;
+- UiCoach.no_arrow turns it off for a step (a step that lights a
+  whole panel may read better without).
+```
+
+A FREE TARGET MOVES. ui_spotlight_at and ui_point_at take the place anew in every pass, so the light and the arrow's head are where the caller's point is in that very pass: no lag. The CARD does not chase it: it is placed beside the target once, then stands still while the target stays clear of it and within reach, and only the arrow swings (a card that swam about could not be read, nor its buttons clicked). A target that comes at the card pushes it away; one that goes far is followed.
+
 Ownership: nothing is allocated. Every text is borrowed for its call (the tip's is copied); the state these pieces keep is inside the Ui (ui.h: tip_id, more_open, coach_key ...).
+
+and a step that points into the world (the caller's own point, each pass):
+
+```text
+ui_point_at(ui, block.x, block.y, 62.0f);
+```
 
 ## Example
 
@@ -102,9 +127,25 @@ Lights up, this pass, the piece called 'label' (an acting piece by its label, a 
 void ui_spotlight(Ui *ui, const char *label);
 ```
 
+### `ui_spotlight_at`
+
+Lights up, this pass, the box 'at' of the picture (logical units): a place that is no piece, the caller's own (a part of its world, of a graph). Lit, pointed at and stood beside as a piece is. Call it in both passes with the place as it is in that pass, anywhere before ui_coach; it takes the place of ui_spotlight's piece (the later call wins). A box with no width or height: nothing is lit.
+
+```c
+void ui_spotlight_at(Ui *ui, UiRect at);
+```
+
+### `ui_point_at`
+
+The same for a POINT (x, y) of the picture: rings of 'radius' round it (logical units, not scaled; 0 or less: 14 times the interface's scale), and the arrow's head stops just outside them.
+
+```c
+void ui_point_at(Ui *ui, float x, float y, float radius);
+```
+
 ### `ui_spotlight_box`
 
-After the pieces: whether the lit-up piece was found this pass, and its box in '\*out' (may be NULL).
+After the pieces: whether the lit-up piece was found this pass (or a box or point was given), and its box in '\*out' (may be NULL).
 
 ```c
 bool ui_spotlight_box(const Ui *ui, UiRect *out);
@@ -159,7 +200,8 @@ typedef struct UiCoach {
     int   step, steps;     /* 1-based: this step, and how many */
     float width;           /* the card's width at size 1 (0: 470) */
     bool  done;            /* the task is done: NEXT is lit */
-    bool  spare[3];        /* always false */
+    bool  no_arrow;        /* true: no arrow from the card to what is lit, this step */
+    bool  spare[2];        /* always false */
 } UiCoach;
 ```
 
@@ -179,17 +221,49 @@ typedef enum UiCoachAct {
 
 ### `ui_coach`
 
-The card for step 'c' as a panel of its own (a panel left open is closed first), placed beside the piece ui_spotlight lit up this pass (to its right, else its left, else below or above it), or at the bottom middle when nothing is lit: so call it after the pieces it points at. A new step fades and slides in. Returns what was pressed this tick.
+The card for step 'c' as a panel of its own (a panel left open is closed first), placed beside what is lit this pass (ui_spotlight's piece, ui_spotlight_at's box, ui_point_at's point: to its right, else its left, else below or above it), or at the bottom middle when nothing is lit: so call it after the pieces it points at. An arrow goes from the card to what is lit (THE ARROW, above; the card then stands a little further off, to leave it room), unless 'no_arrow'. A new step fades and slides in. Returns what was pressed this tick.
 
 ```c
 UiCoachAct ui_coach(Ui *ui, const UiCoach *c);
+```
+
+**The arrow**
+
+### `UiArrow`
+
+Where an arrow from a card to a target goes. A plain value.
+
+```c
+typedef struct UiArrow {
+    Vec2 tail;       /* where it starts: on the line between the two centres, just outside the card */
+    Vec2 head;       /* its tip: just outside the target (its frames, its rings), or at the picture's edge */
+    bool shown;      /* false: there is no arrow (tail and head are then zero) */
+    bool beyond;     /* the target lies wholly outside the picture: the head is at the edge it lies beyond */
+    bool spare[2];   /* always false */
+} UiArrow;
+```
+
+### `ui_arrow_plan`
+
+The arrow from the box 'card' to the box 'target' (both in the picture's logical units) at the interface's size 'scale' (the clearances grow with it). 'round': the target is a circle in that box (ui_point_at), met on its rim. Pure: no Ui, nothing drawn. Not shown when either box is empty, when the target's middle is under the card, or when less than a short arrow's length (44 units at size 1) lies between the two.
+
+```c
+UiArrow ui_arrow_plan(UiRect card, UiRect target, bool round, float scale);
+```
+
+### `ui_coach_arrow`
+
+After ui_coach: the arrow of this pass (as ui_end draws it, without the nod) in '\*out' (may be NULL), and whether there is one.
+
+```c
+bool ui_coach_arrow(const Ui *ui, UiArrow *out);
 ```
 
 **Card buttons**
 
 ### `ui_card_button`
 
-A tall button: 'title' (the row's words), 'sub' (may be NULL: up to two lines of smaller words under it) and 'badge' (may be NULL: a short word at the right of the title, in the accent). 'selected' marks it with the accent. True on the tick it is clicked or confirmed. Its id is the title's (two cards with one title need a salt).
+A tall button: 'title' (the row's words), 'sub' (may be NULL: up to four lines of smaller words under it; longer, the fourth ends in "..." at a word, and the whole text is the card's hover tip) and 'badge' (may be NULL: a short word at the right of the title, in the accent). 'selected' marks it with the accent. True on the tick it is clicked or confirmed. Its id is the title's (two cards with one title need a salt).
 
 ```c
 bool ui_card_button(Ui *ui, const char *title, const char *sub, const char *badge, bool selected);

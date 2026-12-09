@@ -16,6 +16,7 @@
 #include <stdio.h>          /* printf, fputs */
 #include <SDL3/SDL.h>
 #include "core/words.h"     /* GAME_WINDOW_NAME (through game/game_info.h) */
+#include "core/host.h"      /* host_hidden_active: a hidden run shows no dialog */
 #include "perdia_version.h"   /* PERDIA_GAME_VERSION, PERDIA_ENGINE_VERSION, PERDIA_ENGINE_COMMIT (written by CMake) */
 
 /* The start-up's state. 'static' at file level: private to this file, and
@@ -240,7 +241,7 @@ int startup_report(void)
      * missing desktop (where it simply fails). SDL may show it before
      * SDL_Init or after SDL_Quit. */
     const char *no_dialog = SDL_getenv("PERDIA_NO_DIALOG");
-    if (!g_check && (no_dialog == NULL || no_dialog[0] == '\0') && failure != STARTUP_NO_DISPLAY) {
+    if (!g_check && (no_dialog == NULL || no_dialog[0] == '\0') && failure != STARTUP_NO_DISPLAY && !host_hidden_active()) {   /* hidden: nothing shown */
         char title[128];
         SDL_snprintf(title, sizeof title, "%s could not start", GAME_WINDOW_NAME);
         SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, title, text, NULL);

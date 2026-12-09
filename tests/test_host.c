@@ -21,6 +21,10 @@
  * THE LOOP (host_run) with no window and a collecting renderer: 'frames'
  * draws exactly that many frames and ends the run; on the fixed clock each
  * frame is drawn after exactly its ticks, whatever the real time.
+ *
+ * HIDDEN RUNS' CHOICE (host_hidden_asked): PERDIA_HIDDEN unset or empty
+ * keeps the caller's default, "0" says no, anything else yes. (A hidden
+ * run on the GPU: tests/test_hidden_run.c.)
  * ============================================================================= */
 
 #include <stdio.h>
@@ -253,6 +257,18 @@ static void test_run(void)
     CHECK(f.updates == 8 && h.ticks == 8);
 }
 
+static void test_hidden_asked(void)
+{
+    CHECK(!host_hidden_asked(NULL, false));   /* not set: the caller's default */
+    CHECK(host_hidden_asked(NULL, true));
+    CHECK(host_hidden_asked("", true));       /* set but empty: as not set */
+    CHECK(!host_hidden_asked("", false));
+    CHECK(!host_hidden_asked("0", true));     /* "0" forbids it, even where the caller wants it */
+    CHECK(host_hidden_asked("1", false));     /* anything else asks for it */
+    CHECK(host_hidden_asked("yes", false));
+    CHECK(!host_hidden_active());             /* nothing prepared in this program: no run is hidden */
+}
+
 int main(void)
 {
     if (!SDL_Init(SDL_INIT_EVENTS)) {   /* the loop polls events; no video */
@@ -265,6 +281,7 @@ int main(void)
     test_fixed_clock();
     test_rec_frames();
     test_run();
+    test_hidden_asked();
     SDL_Quit();
     if (g_failures > 0) {
         printf("test_host: %d check(s) failed\n", g_failures);

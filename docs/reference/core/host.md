@@ -6,9 +6,9 @@
 
 - [About](#about) · [Example](#example)
 - Types: [`HostWindow`](#hostwindow), [`HostOpenResult`](#hostopenresult), [`HostInput`](#hostinput), [`HostDesc`](#hostdesc), [`Host`](#host), [`HostCallbacks`](#hostcallbacks), [`HostVsync`](#hostvsync)
-- Constants: [`HOST_KEY_WORDS`](#host_key_words)
-- Functions: [`host_pick_display`](#host_pick_display), [`host_display_id`](#host_display_id), [`host_open_window_and_gpu`](#host_open_window_and_gpu), [`host_input_event`](#host_input_event), [`host_input_tick`](#host_input_tick), [`host_key`](#host_key-host_pressed), [`host_pressed`](#host_key-host_pressed), [`host_button`](#host_button-host_button_pressed), [`host_button_pressed`](#host_button-host_button_pressed), [`host_ticks_due`](#host_ticks_due), [`host_fixed_ticks_before`](#host_fixed_ticks_before), [`host_fixed_alpha`](#host_fixed_alpha), [`host_rec_number`](#host_rec_number), [`host_rec_file`](#host_rec_file), [`host_init`](#host_init), [`host_run`](#host_run), [`host_quit`](#host_quit), [`host_set_fullscreen`](#host_set_fullscreen), [`host_present_mode`](#host_present_mode), [`host_set_vsync`](#host_set_vsync), [`host_set_display`](#host_set_display), [`host_shutdown`](#host_shutdown)
-- [Macros](#macros): `HOST_FRAME_MAX_SECONDS`
+- Constants: [`HOST_KEY_WORDS`](#host_key_words-host_typed_max), [`HOST_TYPED_MAX`](#host_key_words-host_typed_max)
+- Functions: [`host_pick_display`](#host_pick_display), [`host_display_id`](#host_display_id), [`host_open_window_and_gpu`](#host_open_window_and_gpu), [`host_hidden_asked`](#host_hidden_asked), [`host_hidden_prepare`](#host_hidden_prepare), [`host_hidden_active`](#host_hidden_active), [`host_input_event`](#host_input_event), [`host_input_tick`](#host_input_tick), [`host_key`](#host_key-host_pressed), [`host_pressed`](#host_key-host_pressed), [`host_button`](#host_button-host_button_pressed), [`host_button_pressed`](#host_button-host_button_pressed), [`host_ticks_due`](#host_ticks_due), [`host_fixed_ticks_before`](#host_fixed_ticks_before), [`host_fixed_alpha`](#host_fixed_alpha), [`host_rec_number`](#host_rec_number), [`host_rec_file`](#host_rec_file), [`host_init`](#host_init), [`host_run`](#host_run), [`host_quit`](#host_quit), [`host_set_fullscreen`](#host_set_fullscreen), [`host_present_mode`](#host_present_mode), [`host_set_vsync`](#host_set_vsync), [`host_set_display`](#host_set_display), [`host_shutdown`](#host_shutdown)
+- [Macros](#macros): `HOST_HIDDEN_ENV`, `HOST_TYPED_REPEAT`, `HOST_FRAME_MAX_SECONDS`
 
 ## About
 
@@ -32,15 +32,19 @@ host_shutdown  the caller's GPU objects (through its callback), then the
                renderer, the device and the window, in that order.
 ```
 
+SOUND. HostDesc.audio asks for a mixer (audio/host_audio.h: a narrating voice, sounds, live sources, a duck): host_init opens it into h->audio, host_run does its once-a-frame housekeeping, host_shutdown closes it first (so no callback of the host's runs while the rest is released). With no sound device, and in every UNATTENDED run (below), h->audio is off: each host_audio_ call is then safe and does nothing, so a host calls them without asking. Its volumes are a host's settings (core/host_settings.h).
+
 EDGES ARE PER TICK, as the arcade Input does it: events are collected between ticks (a key going down is LATCHED), and each tick turns them into 'held' and 'pressed'. A key pressed and released between two ticks is still held and pressed for one tick; a key held over many ticks is pressed on the first only. So no press is lost or seen twice whatever the frame rate.
 
-UNATTENDED RUNS. HostDesc.frames > 0 draws that many frames and quits; the window is then made unfocusable (it never takes the keyboard from whatever the person at the computer is doing) and every frame is drawn. HostDesc.snap_path saves one of them as a .bmp file (the renderer's capture: render/renderer.h), 1920 x 1080.
+UNATTENDED RUNS. HostDesc.frames > 0 draws that many frames and quits; the window is then made unfocusable (it never takes the keyboard from whatever the person at the computer is doing) and every frame is drawn.
+
+HIDDEN RUNS (decided 2026-12-08: a run nobody watches never takes the focus). HostDesc.hidden, or the environment variable PERDIA_HIDDEN=1, runs with NO WINDOW ON ANY SCREEN: SDL's video is started with its "offscreen" driver (a window there is a record in memory, never on a desktop, whatever is asked of it), the window is made with SDL_WINDOW_HIDDEN and never claimed by the GPU device (no swapchain), and every frame is drawn into a texture of its own (renderer_init_offscreen, render/renderer.h): the window's size in pixels, or, when a snapshot or a recording is made, the capture's texture itself, which is then the frame's only picture. Nothing waits for a display, so the loop runs as fast as the GPU draws; nothing is paused for being hidden; no input is read, a host plays no sound and no dialog is shown (core/startup.c). A host turns it on for its own unattended runs (perdia_view: .hidden = args.frames > 0 || args.rec != NULL); PERDIA_HIDDEN=1 turns it on for any run, PERDIA_HIDDEN=0 off (to watch an unattended run). The App (core/app.h) runs hidden in every snapshot run (PERDIA_SNAP with a moment or a recording) unless PERDIA_HIDDEN=0. The GPU work is the same as in a window, less the present: a snapshot is the picture a window would show. HostDesc.snap_path saves one of them as a .bmp file (the renderer's capture: render/renderer.h), 1920 x 1080.
 
 RECORDING. HostDesc.rec_path saves a RUN of frames, each through the same capture, as &lt;rec_path>_00000.bmp, _00001.bmp, ... (host_rec_file), and the run ends after the last. While it records the CLOCK IS FIXED: every drawn frame moves the world on by exactly 1 / rec_fps seconds, however long the frame really took (writing an 8 MB file, a slow GPU). Frame k (0 = the first drawn) shows the world after host_fixed_ticks_before(k) ticks, so the same command gives the same frames on every run, and a slow machine records as smoothly as a fast one. When tick_rate is a whole multiple of rec_fps each frame is the same whole number of ticks (2 at 60 and 30); otherwise the frames take the ticks unevenly (2, 3, 2, 3 ... at 60 and 24) and the draw's 'alpha' carries the part of a tick left over, so a draw that blends by alpha is still evenly spaced in time. An unattended run that sets rec_fps without rec_path runs on the same fixed clock (a snapshot at the very moment a recording's frame shows).
 
 WHAT A SAVED FRAME SHOWS. The scene, and the interface layers named in HostDesc.capture_layers (render/layer.h): none by default, so a snapshot or a recording shows the world alone while the window shows the working interface. A host with a show HUD passes RENDER_LAYERS_SHOW.
 
-KNOWN LIMITS (on purpose: the frame pacing of core/pacing.h reads a game's tuning, so it is per-game): vsync on unless the host asks otherwise (host_set_vsync; a host's saved settings: core/host_settings.h), no frame-rate cap, no smoothing of the frame's length to whole ticks. A hidden or minimised window draws nothing and sleeps a tick a frame instead. The logical size is the renderer's, 1920 x 1080 (core/config.h): HostDesc chooses the window's size, not the picture's.
+KNOWN LIMITS (on purpose: the frame pacing of core/pacing.h reads a game's tuning, so it is per-game): vsync on unless the host asks otherwise (host_set_vsync; a host's saved settings: core/host_settings.h), no frame-rate cap, no smoothing of the frame's length to whole ticks. A hidden or minimised window draws nothing and sleeps a tick a frame instead (not in a hidden run, which draws every frame offscreen). The logical size is the renderer's, 1920 x 1080 (core/config.h): HostDesc chooses the window's size, not the picture's.
 
 Ownership: the Host is the caller's (a static: the Renderer in it is big). It OWNS the window and the device (made by host_init, destroyed by host_shutdown) and the Renderer, embedded. The callbacks' 'ctx' is the caller's, BORROWED for the length of host_run and host_shutdown.
 
@@ -112,17 +116,43 @@ SDL_DisplayID host_display_id(int number);
 Opens a resizable, high-density window of 'width' x 'height' on the monitor host_pick_display(display) chooses (0: the desktop's choice), a GPU device (SPIR-V or MSL shaders; the debug layer on in a Debug build) and joins them. 'focusable' false: the window never takes the keyboard (an unattended run). Each failure is logged with SDL's reason, which SDL_GetError still holds on return.
 
 ```c
-HostOpenResult host_open_window_and_gpu(const char *title, int width, int height, bool focusable, int display, HostWindow *out);
+HostOpenResult host_open_window_and_gpu(const char *title, int width, int height, bool focusable, bool hidden, int display, HostWindow *out);
+```
+
+**Hidden runs (HIDDEN RUNS above)**
+
+### `host_hidden_asked`
+
+Is a run hidden, given PERDIA_HIDDEN's 'value' (NULL: not set) and the caller's own choice 'by_default'? Not set or empty: 'by_default'; "0": no; anything else ("1"): yes. Pure.
+
+```c
+bool host_hidden_asked(const char *value, bool by_default);
+```
+
+### `host_hidden_prepare`
+
+Decides whether this run is hidden (host_hidden_asked of PERDIA_HIDDEN and 'by_default') and, if it is, sets SDL's video driver to "offscreen" (as an override: an SDL_VIDEO_DRIVER in the environment cannot bring a window back). Call it BEFORE SDL_Init: a driver already started is kept (logged), and the window is then only hidden, never claimed and never shown. host_init and app_init call it; a host calls host_init instead.
+
+```c
+bool host_hidden_prepare(bool by_default);
+```
+
+### `host_hidden_active`
+
+What the last host_hidden_prepare decided (false before any). Read by what must never show itself in a hidden run (core/startup.c's dialog).
+
+```c
+bool host_hidden_active(void);
 ```
 
 **Raw input**
 
-### `HOST_KEY_WORDS`
+### `HOST_KEY_WORDS`, `HOST_TYPED_MAX`
 
-Bits for every scancode: 64 a word.
+Bits for every scancode: 64 a word. The most keys one tick remembers in the order they were typed (HostInput.typed).
 
 ```c
-enum { HOST_KEY_WORDS = (SDL_SCANCODE_COUNT + 63) / 64 };
+enum { HOST_KEY_WORDS = (SDL_SCANCODE_COUNT + 63) / 64, HOST_TYPED_MAX = 16 };
 ```
 
 ### `HostInput`
@@ -138,7 +168,11 @@ typedef struct HostInput {
     float  mouse_x, mouse_y;          /* the pointer: logical pixels in host_run (window units before) */
     float  mouse_dx, mouse_dy;        /* its motion since the last tick, the same units */
     float  wheel;                     /* wheel notches since the last tick: > 0 away from the user */
+    Uint16 typed[HOST_TYPED_MAX];     /* the keys that went down this tick IN ORDER, auto-repeats too (with HOST_TYPED_REPEAT): what a text field types (ui_input_from_host) */
+    int    typed_count;
     /* ---- collected from events, used and cleared by host_input_tick ---- */
+    Uint16 typed_now[HOST_TYPED_MAX];
+    int    typed_now_count;
     Uint64 down_now[HOST_KEY_WORDS];  /* keys down as the events say */
     Uint64 latched[HOST_KEY_WORDS];   /* keys that went down since the last tick */
     Uint32 buttons_now, buttons_latched;
@@ -151,7 +185,7 @@ typedef struct HostInput {
 
 ### `host_input_event`
 
-Takes one SDL event into 'in': key and mouse button downs and ups, motion, the wheel. A key's auto-repeat is not a press. Losing the keyboard's focus lets every key go (its key-up goes to another window). Other events are ignored. Pure: needs no window.
+Takes one SDL event into 'in': key and mouse button downs and ups, motion, the wheel. A key's auto-repeat is not a press (it is typed: 'typed', past HOST_TYPED_MAX a tick dropped). Losing the keyboard's focus lets every key go (its key-up goes to another window). Other events are ignored. Pure: needs no window.
 
 ```c
 void host_input_event(HostInput *in, const SDL_Event *e);
@@ -231,6 +265,8 @@ typedef struct HostDesc {
     int         rec_frames;      /* how many frames are saved; 0 (with rec_path): 1 */
     int         rec_fps;         /* the fixed clock's frames a second; 0: 30 while recording. Set in an unattended run without rec_path, it fixes the clock all the same */
     Uint32      capture_layers;  /* which interface layers a snapshot or a recording takes: RENDER_LAYERS_ bits (render/layer.h). 0: none, the world alone. The window shows every layer */
+    bool        audio;           /* open the host's mixer into Host.audio (SOUND above). An unattended run ('frames' > 0, a recording) never does: it stays silent */
+    bool        hidden;          /* run with no window on any screen (HIDDEN RUNS above); PERDIA_HIDDEN wins over it. A host sets it for its own unattended runs */
 } HostDesc;
 ```
 
@@ -262,7 +298,9 @@ typedef struct Host {
     SDL_DisplayID  display;     /* the monitor chosen (0: the desktop's choice) */
     Renderer       renderer;    /* OWNED, embedded: the 2D batch into the window */
     HostInput      input;       /* this tick's input */
+    HostAudio      audio;       /* OWNED, embedded: the mixer (HostDesc.audio); off when not asked for or no device */
     bool           running;     /* host_run goes on while true */
+    bool           hidden;      /* a hidden run (HIDDEN RUNS above): the window is never shown, frames go offscreen */
     bool           fullscreen;  /* the window's state as last set */
     SDL_GPUPresentMode present; /* the swapchain's present mode as last set: VSYNC from the start (host_set_vsync) */
     double         tick_seconds;
@@ -289,7 +327,7 @@ typedef struct HostCallbacks {
 
 ### `host_init`
 
-Starts SDL's video, opens the window and the device, makes the renderer (and the capture, for a snapshot or a recording) and sets 'running'. 'h' is zeroed first. False (logged) if any step fails, a recording's capture included; what was made is released then.
+Starts SDL's video, opens the window and the device, makes the renderer (and the capture, for a snapshot or a recording), opens the mixer when the HostDesc asks for audio (no device is not a failure: h->audio is off) and sets 'running'. 'h' is zeroed first. False (logged) if any step fails, a recording's capture included; what was made is released then.
 
 ```c
 bool host_init(Host *h, const HostDesc *desc);
@@ -358,7 +396,7 @@ void host_set_display(Host *h, int number);
 
 ### `host_shutdown`
 
-Waits for the GPU to finish, calls cb->gpu_shutdown (the caller's GPU objects go while the device lives), releases the renderer, logs any GPU object still alive (render/gpu_ledger.h), destroys the device and the window and quits SDL. 'cb' may be NULL. Safe after a failed host_init.
+Closes the mixer (after it no live source's callback runs), waits for the GPU to finish, calls cb->gpu_shutdown (the caller's GPU objects go while the device lives), releases the renderer, logs any GPU object still alive (render/gpu_ledger.h), destroys the device and the window and quits SDL. 'cb' may be NULL. Safe after a failed host_init.
 
 ```c
 void host_shutdown(Host *h, const HostCallbacks *cb, void *ctx);
@@ -366,4 +404,6 @@ void host_shutdown(Host *h, const HostCallbacks *cb, void *ctx);
 
 ## Macros
 
+- `#define HOST_HIDDEN_ENV "PERDIA_HIDDEN"`: The environment variable that asks for a hidden run, or forbids one.
+- `#define HOST_TYPED_REPEAT 0x8000u`: In HostInput.typed: the bit that marks a key's auto-repeat (the same as ui/ui_number.h's UI_TYPED_REPEAT, which reads the list).
 - `#define HOST_FRAME_MAX_SECONDS 0.25`: A frame longer than this counts as this long: after a stall (the window dragged) the loop does not try to catch up hundreds of ticks at once, which would stall it longer (the "spiral of death"). At 60 ticks a second at most 15 ticks a frame.

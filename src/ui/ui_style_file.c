@@ -53,6 +53,7 @@ static const Field FIELDS[] = {
     NUMBER(text_body, 1.0f, 200.0f),
     NUMBER(text_small, 1.0f, 200.0f),
     NUMBER(text_heading, 1.0f, 200.0f),
+    NUMBER(text_title, 1.0f, 200.0f),
     COLOR(text),
     COLOR(dim),
     COLOR(heading),
@@ -70,13 +71,15 @@ static const Field FIELDS[] = {
     NUMBER(edge_width, 0.0f, 20.0f),
     NUMBER(large_scale, 1.0f, 3.0f),
     NUMBER(panel_radius, 0.0f, 100.0f),
+    NUMBER(shadow, 0.0f, 1.0f),
     { "in_scene", FIELD_BOOL, offsetof(UiStyle, in_scene), 0.0f, 0.0f },
+    { "title_bold", FIELD_BOOL, offsetof(UiStyle, title_bold), 0.0f, 0.0f },
 };
 #undef NUMBER
 #undef COLOR
 enum { FIELD_COUNT = sizeof FIELDS / sizeof FIELDS[0] };   /* bytes of the table / bytes of one row */
 
-/* One bit a field says "this name was already given": 22 fields fit a
+/* One bit a field says "this name was already given": 25 fields fit a
  * Uint32, and the bit after them is 'base'. The build stops if a field is
  * added past what the mask can hold. */
 _Static_assert(FIELD_COUNT < 31, "the 'seen' mask is a Uint32: one bit a field and one for 'base'");

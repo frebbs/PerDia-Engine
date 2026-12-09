@@ -18,7 +18,11 @@
  *     at dusk and at night, with and without air;
  *   - the pass fitted to the height (depth3_air_fit): shadows off high up,
  *     the sky box pushed beyond the planet, the scene itself when nothing changes;
- *   - the uniform rows, the vertex block's a copy of the fragment block's.
+ *   - the uniform rows, the vertex block's a copy of the fragment block's;
+ *   - ANY UNIT OF LENGTH: the same air in metres and in units of 100 km (each
+ *     length over 1e5, each scattering per unit times 1e5) scatters and lets
+ *     through the same light, from orbit and along the limb, and dims the
+ *     sun the same (a host drawing in scaled units: no floor of "a metre").
  * ============================================================================= */
 
 #include "test_common.h"
@@ -202,6 +206,56 @@ static void test_uniforms(void)
           vu.sun_dir[1] == 1.0f && vu.air_mix[1] == 8.0f);
 }
 
+/* The air of planet_air() with every length in units of 'unit' metres. */
+static Depth3Air scaled_air(float unit)
+{
+    Depth3Air a = planet_air();
+    a.centre = vec3(a.centre.x / unit, a.centre.y / unit, a.centre.z / unit);
+    a.radius /= unit;
+    a.thickness /= unit;
+    a.rayleigh_height /= unit;
+    a.mie_height /= unit;
+    a.blend_low /= unit;
+    a.blend_high /= unit;
+    a.shadow_height /= unit;
+    a.rayleigh = (Color){ a.rayleigh.r * unit, a.rayleigh.g * unit, a.rayleigh.b * unit, 1.0f };
+    a.mie *= unit;
+    return a;
+}
+
+static void test_any_unit(void)
+{
+    const float unit = 1e5f;   /* 100 km: the planet 2 units across, its air's scale height 0.08 */
+    const Depth3Air m = planet_air(), u = scaled_air(unit);
+    const Vec3 sun = vec3(0.6f, 0.8f, 0.0f), dir_down = vec3(0.0f, -1.0f, 0.0f);
+    const Color white = { 1, 1, 1, 1 };
+    /* straight down from 400 km up, and along the limb from beside the planet */
+    const Vec3 eye_m[2] = { vec3(0.0f, 400000.0f, 0.0f), vec3(-600000.0f, 1000.0f, 0.0f) };
+    const Vec3 dirs[2] = { dir_down, vec3(1.0f, 0.0f, 0.0f) };
+    double worst = 0.0;
+    for (int k = 0; k < 2; k++) {
+        Color tm, tu;
+        const Color lm = depth3_air_light(&m, sun, white, eye_m[k], dirs[k], 1e30f, &tm);
+        const Color lu = depth3_air_light(&u, sun, white, vec3(eye_m[k].x / unit, eye_m[k].y / unit, eye_m[k].z / unit), dirs[k], 1e30f, &tu);
+        const double d[6] = { lm.r - lu.r, lm.g - lu.g, lm.b - lu.b, tm.r - tu.r, tm.g - tu.g, tm.b - tu.b };
+        for (int c = 0; c < 6; c++) worst = SDL_max(worst, SDL_fabs(d[c]) / SDL_max(SDL_fabs((c < 3 ? (&lm.r)[c] : (&tm.r)[c - 3])), 1e-3));
+        CHECK(lu.b > 0.0f && tu.r > 0.0f && tu.r < 1.0f);   /* (something scattered, something dimmed) */
+    }
+    /* the sun at sunset on the ground (it crosses the most air) */
+    const Color sm = depth3_air_sunlight(&m, vec3(0.0f, 10.0f, 0.0f), vec3(0.999f, 0.04f, 0.0f));
+    const Color su = depth3_air_sunlight(&u, vec3(0.0f, 10.0f / unit, 0.0f), vec3(0.999f, 0.04f, 0.0f));
+    worst = SDL_max(worst, SDL_fabs((double)sm.b - su.b) / SDL_max((double)sm.b, 1e-3));
+    CHECK(worst < 1e-3);
+    /* BREAK IT: the old floor of a metre (every height at least 1 unit: here 100 km) changes the picture */
+    Depth3Air floored = u;
+    floored.rayleigh_height = floored.mie_height = 1.0f;
+    Color tf;
+    const Color lf = depth3_air_light(&floored, sun, white, vec3(0.0f, 4.0f, 0.0f), dir_down, 1e30f, &tf);
+    Color tu0;
+    const Color lu0 = depth3_air_light(&u, sun, white, vec3(0.0f, 4.0f, 0.0f), dir_down, 1e30f, &tu0);
+    CHECK(SDL_fabs((double)lf.b - lu0.b) > 0.1 * lu0.b);
+}
+
 int main(void)
 {
     printf("test_depth3d_air\n");
@@ -213,5 +267,6 @@ int main(void)
     test_night_flag();
     test_fit();
     test_uniforms();
+    test_any_unit();
     return test_finish();
 }

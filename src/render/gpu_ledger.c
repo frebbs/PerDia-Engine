@@ -13,6 +13,8 @@
  * ============================================================================= */
 #include "render/gpu_ledger.h"
 
+#include "render/gpu_budget.h"   /* gpu_budget_allow: weighed before SDL is asked */
+
 #include <stdint.h>   /* uintptr_t: an address as a number */
 
 enum {
@@ -34,6 +36,7 @@ typedef struct TagLine {
     Uint64 bytes, peak_bytes;
     Uint64 created, released;
     Uint32 frame_created, last_frame_created;
+    Uint32 refused;
 } TagLine;
 
 /* The one ledger. 'static' at file level: private to this file, and zeroed
@@ -58,6 +61,9 @@ static struct {
      * last one takes what is left, so an empty pool is exactly 0 bytes). */
     Uint32  past_live[GPU_KIND_COUNT];
     Uint64  past_bytes[GPU_KIND_COUNT];
+    Uint32  refused;                  /* makes the budget refused */
+    Uint64  refused_bytes;
+    const char *last_refused;         /* the latest one's tag (borrowed: static) */
 } g;
 
 static SDL_SpinLock g_lock;   /* 0: unlocked. Guards 'g' (the art stream or a game's thread may make textures) */
@@ -180,6 +186,28 @@ bool gpu_ledger_note_create(GpuKind kind, const char *tag, Uint64 bytes, const v
     return ok;
 }
 
+bool gpu_ledger_note_refused(const char *tag, Uint64 bytes)
+{
+    SDL_LockSpinlock(&g_lock);
+    const Uint8 t = tag_index(tag);
+    const bool first = g.tags[t].refused == 0;
+    g.tags[t].refused++;
+    g.refused++;
+    g.refused_bytes += bytes;
+    g.last_refused = g.tags[t].name;
+    SDL_UnlockSpinlock(&g_lock);
+    return first;
+}
+
+Uint32 gpu_ledger_refused(const char **last_tag)
+{
+    SDL_LockSpinlock(&g_lock);
+    const Uint32 n = g.refused;
+    if (last_tag != NULL) *last_tag = g.last_refused;
+    SDL_UnlockSpinlock(&g_lock);
+    return n;
+}
+
 bool gpu_ledger_note_release(GpuKind kind, const void *handle)
 {
     if (handle == NULL) return false;
@@ -265,6 +293,8 @@ void gpu_ledger_totals(GpuLedgerTotals *out)
     out->frame_created_bytes = g.last_created_bytes;
     out->bad_releases = g.bad_releases;
     out->untracked = g.untracked;
+    out->refused = g.refused;
+    out->refused_bytes = g.refused_bytes;
     SDL_UnlockSpinlock(&g_lock);
 }
 
@@ -298,7 +328,8 @@ bool gpu_ledger_tag(int i, GpuLedgerTag *out)
     const bool ok = i >= 0 && i < g.tag_count;
     if (ok) {
         const TagLine *t = &g.tags[i];
-        *out = (GpuLedgerTag){ t->name, t->live, t->bytes, t->peak_bytes, t->created, t->released, t->last_frame_created };
+        *out = (GpuLedgerTag){ t->name, t->live, t->bytes, t->peak_bytes, t->created, t->released, t->last_frame_created,
+                               t->refused };
     }
     SDL_UnlockSpinlock(&g_lock);
     return ok;
@@ -331,6 +362,12 @@ void gpu_ledger_format(char *out, size_t size)
                  (double)t.bytes / mb, t.live[GPU_KIND_BUFFER], t.live[GPU_KIND_TEXTURE], t.live[GPU_KIND_TRANSFER],
                  (double)t.live_bytes[GPU_KIND_TRANSFER] / mb, t.live[GPU_KIND_SAMPLER], t.live[GPU_KIND_PIPELINE],
                  t.live[GPU_KIND_COMPUTE], t.live[GPU_KIND_SHADER], (double)t.peak_bytes / mb, t.frame_created);
+    if (t.refused > 0) {
+        /* Refusals by the budget (render/gpu_budget.h), only when there were
+         * any: added after what is already written ('used' characters). */
+        const size_t used = SDL_strlen(out);
+        SDL_snprintf(out + used, size - used, " | REFUSED %u (%.1f MB)", t.refused, (double)t.refused_bytes / mb);
+    }
 }
 
 Uint32 gpu_ledger_report_leaks(void)
@@ -380,6 +417,7 @@ Uint32 gpu_ledger_leaked(void)
 
 SDL_GPUBuffer *gpu_create_buffer(SDL_GPUDevice *gpu, const SDL_GPUBufferCreateInfo *info, const char *tag)
 {
+    if (!gpu_budget_allow(tag, info->size)) return NULL;   /* refused: counted and logged, SDL not asked */
     SDL_GPUBuffer *b = SDL_CreateGPUBuffer(gpu, info);
     if (b != NULL) (void)gpu_ledger_note_create(GPU_KIND_BUFFER, tag, info->size, b);
     return b;
@@ -394,6 +432,7 @@ void gpu_release_buffer(SDL_GPUDevice *gpu, SDL_GPUBuffer *buffer)
 
 SDL_GPUTexture *gpu_create_texture(SDL_GPUDevice *gpu, const SDL_GPUTextureCreateInfo *info, const char *tag)
 {
+    if (!gpu_budget_allow(tag, gpu_ledger_texture_bytes(info))) return NULL;
     SDL_GPUTexture *t = SDL_CreateGPUTexture(gpu, info);
     if (t != NULL) (void)gpu_ledger_note_create(GPU_KIND_TEXTURE, tag, gpu_ledger_texture_bytes(info), t);
     return t;
@@ -408,6 +447,7 @@ void gpu_release_texture(SDL_GPUDevice *gpu, SDL_GPUTexture *texture)
 
 SDL_GPUTransferBuffer *gpu_create_transfer(SDL_GPUDevice *gpu, const SDL_GPUTransferBufferCreateInfo *info, const char *tag)
 {
+    if (!gpu_budget_allow(tag, info->size)) return NULL;
     SDL_GPUTransferBuffer *t = SDL_CreateGPUTransferBuffer(gpu, info);
     if (t != NULL) (void)gpu_ledger_note_create(GPU_KIND_TRANSFER, tag, info->size, t);
     return t;

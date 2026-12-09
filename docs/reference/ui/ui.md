@@ -5,8 +5,8 @@
 **Contents**
 
 - [About](#about) · [Example](#example)
-- Types: [`UiInput`](#uiinput), [`UiFace`](#uiface), [`UiRole`](#uirole), [`UiStyle`](#uistyle), [`UiRect`](#uirect), [`UiPanelSlot`](#uipanelslot), [`UiPanel`](#uipanel), [`Ui`](#ui), [`UiPanelPlace`](#uipanelplace)
-- Constants: [`UI_MAX_PANELS`](#ui_max_panels-ui_max_columns-ui_max_taken), [`UI_MAX_COLUMNS`](#ui_max_panels-ui_max_columns-ui_max_taken), [`UI_MAX_TAKEN`](#ui_max_panels-ui_max_columns-ui_max_taken), [`UI_MAX_MORE`](#ui_max_more-ui_tip_chars), [`UI_TIP_CHARS`](#ui_max_more-ui_tip_chars), [`UI_PARAGRAPH_LINES`](#ui_paragraph_lines)
+- Types: [`UiInput`](#uiinput), [`UiFace`](#uiface), [`UiRole`](#uirole), [`UiStyle`](#uistyle), [`UiRect`](#uirect), [`UiScrollView`](#uiscrollview), [`UiPanelSlot`](#uipanelslot), [`UiPanel`](#uipanel), [`Ui`](#ui), [`UiPanelPlace`](#uipanelplace)
+- Constants: [`UI_MAX_PANELS`](#ui_max_panels-ui_max_columns-ui_max_taken), [`UI_MAX_COLUMNS`](#ui_max_panels-ui_max_columns-ui_max_taken), [`UI_MAX_TAKEN`](#ui_max_panels-ui_max_columns-ui_max_taken), [`UI_MAX_MORE`](#ui_max_more-ui_tip_chars), [`UI_TIP_CHARS`](#ui_max_more-ui_tip_chars)
 - Functions: [`ui_input_from_host`](#ui_input_from_host), [`ui_input_from_actions`](#ui_input_from_actions), [`ui_style_neon`](#ui_style_neon), [`ui_style_clean`](#ui_style_clean), [`ui_style_holo`](#ui_style_holo), [`ui_style_parse`](#ui_style_parse), [`ui_style_load`](#ui_style_load), [`ui_style_write`](#ui_style_write), [`ui_init`](#ui_init), [`ui_set_style`](#ui_set_style), [`ui_set_show`](#ui_set_show), [`ui_set_scale`](#ui_set_scale), [`ui_scale`](#ui_scale), [`ui_set_access`](#ui_set_access), [`ui_set_enabled`](#ui_set_enabled), [`ui_enabled`](#ui_enabled), [`ui_begin`](#ui_begin), [`ui_end`](#ui_end), [`ui_wants_pointer`](#ui_wants_pointer), [`ui_wants_keys`](#ui_wants_keys), [`ui_take_back`](#ui_take_back), [`ui_id`](#ui_id), [`ui_set_salt`](#ui_set_salt), [`ui_set_focus`](#ui_set_focus), [`ui_panel_begin`](#ui_panel_begin), [`ui_panel_begin_at`](#ui_panel_begin_at), [`ui_panel_begin_movable`](#ui_panel_begin_movable), [`ui_panel_end`](#ui_panel_end), [`ui_row`](#ui_row), [`ui_gap`](#ui_gap), [`ui_heading`](#ui_heading), [`ui_label`](#ui_label), [`ui_note`](#ui_note), [`ui_value`](#ui_value), [`ui_bar`](#ui_bar), [`ui_prompt`](#ui_prompt), [`ui_paragraph`](#ui_paragraph), [`ui_text_at`](#ui_text_at), [`ui_pin`](#ui_pin), [`ui_set_pin_arrows`](#ui_set_pin_arrows), [`ui_button`](#ui_button), [`ui_toggle`](#ui_toggle), [`ui_slider`](#ui_slider), [`ui_stepper`](#ui_stepper), [`ui_list`](#ui_list), [`ui_choice`](#ui_choice), [`ui_pin_button`](#ui_pin_button)
 - [Macros](#macros): `UI_POINTER_WAKE`, `UI_REPEAT_DELAY`, `UI_REPEAT_INTERVAL`
 
@@ -44,6 +44,8 @@ Pieces   reading: heading, label, note, value, bar, prompt, gap, a
          slider, stepper, list, a choice of a few on one row, and a
          pin that can be chosen.
 ```
+
+PANELS THAT SCROLL. A panel whose rows are taller than the room the picture leaves it stays that tall and its rows SCROLL inside it, cut cleanly at its edges: the wheel, a slim bar, the keys and a pad move them (ui/ui_scroll.h). The caller puts in every row as before; a panel that fits looks exactly as it did.
 
 A STYLE FROM A TEXT FILE. The look need not be compiled in: ui_style_parse reads lines of "name = value", one for each field of UiStyle, on top of the style it is handed (assets/styles/neon.style and clean.style are the two built-in looks written that way). A host reads a file while it runs (ui_style_load); a game may instead BAKE the text into its program (CMake's perdia_bake_text, the BAKE TEXT lab) and parse the array, so it ships no loose file.
 
@@ -156,12 +158,15 @@ typedef struct UiInput {
     int   adjust;                 /* -1 / +1 held: change the piece in focus (as nav_x does), for keys of its own */
     float wheel;                  /* wheel notches this tick, > 0 away from the user: changes the HOT slider */
     int   tab;                    /* -1 / +1 HELD this tick: the page before / after of a screen with tabs (ui/ui_screen.h; a pad's shoulders, Page Up / Page Down). The Ui acts on the tick it changes, with no repeat */
+    bool  fine, coarse;           /* Shift / Ctrl held: a number scrubbed ten times finer / coarser */
+    bool  edit, spare;            /* Enter went down (the keyboard's, not a pad's): opens a number's text field. 'spare' is always false: no stray byte before 'text' ends the struct */
+    char  text[UI_TYPED_CHARS];   /* what was typed this tick for a number's field, in order ('\b' takes one back; ui_input_type fills it and 'edit'; ui/ui_number.h) */
 } UiInput;
 ```
 
 ### `ui_input_from_host`
 
-Fills '\*out' (every field written) from a host's raw input (core/host.h) for this tick: the mouse and its left button, the wheel, the arrow keys as directions, Enter as confirm, Esc or Backspace as back, minus and equals (and the keypad's minus and plus) as adjust, Page Up and Page Down as tab. 'wasd': W A S D are directions too (false for a host that flies its camera with them). The pointer is valid while it is over the picture. A HostInput carries no gamepad: a host's interface is used with the keys or the pointer. Pure; 'in' is only read.
+Fills '\*out' (every field written) from a host's raw input (core/host.h) for this tick: the mouse and its left button, the wheel, the arrow keys as directions, Enter as confirm, Esc or Backspace as back, minus and equals (and the keypad's minus and plus) as adjust, Page Up and Page Down as tab, Shift / Ctrl as fine / coarse, the keys typed (ui_input_type). 'wasd': W A S D are directions too (false for a host that flies its camera with them). The pointer is valid while it is over the picture. A HostInput carries no gamepad: a host's interface is used with the keys or the pointer. Pure; 'in' is only read.
 
 ```c
 void ui_input_from_host(UiInput *out, const struct HostInput *in, bool wasd);
@@ -215,7 +220,8 @@ typedef struct UiStyle {
     UiFace face;            /* the words' face */
     float  text_body;       /* capitals' height of ordinary words */
     float  text_small;      /* of notes and prompts */
-    float  text_heading;    /* of a panel's title and ui_heading */
+    float  text_heading;    /* of ui_heading */
+    float  text_title;      /* of a panel's title: the top of the scale (title, heading, body, small); never drawn below text_heading */
     Color  text;            /* ordinary words */
     Color  dim;             /* a value's label, a note */
     Color  heading;         /* titles and headings */
@@ -233,8 +239,10 @@ typedef struct UiStyle {
     float  edge_width;      /* the lines' thickness (0: no line round a panel) */
     float  large_scale;     /* how much bigger everything is with the large HUD (1.25) */
     float  panel_radius;    /* a panel's corner radius (0: square corners with the line round it; above 0: round, no line) */
+    float  shadow;          /* 0..1: how dark the soft shadow under a panel is (0: none) */
     bool   in_scene;        /* true: drawn in the scene, bloomed with it (the arcade look); false: in the interface layer, after the post-effects, crisp */
-    bool   spare[3];        /* always false */
+    bool   title_bold;      /* a panel's title in the bold face (a real face's; the vector faces have none) */
+    bool   spare[2];        /* always false */
 } UiStyle;
 ```
 
@@ -325,6 +333,21 @@ typedef struct UiRect {
 } UiRect;
 ```
 
+### `UiScrollView`
+
+How a panel was scrolled (ui/ui_scroll.h: ui_last_panel). A plain value.
+
+```c
+typedef struct UiScrollView {
+    UiRect box;        /* the whole panel, as drawn (w 0: no panel was closed this pass) */
+    UiRect view;       /* the part its scrolled rows show in (between the title and the foot) */
+    float  scroll;     /* how far its rows are scrolled up now, units */
+    float  range;      /* how far they can be (0: they fit, nothing scrolls) */
+    float  content;    /* how tall its scrolled rows are, all of them */
+    Uint32 bar;        /* its scroll bar's id, an acting piece (0: it fits and has none) */
+} UiScrollView;
+```
+
 ### `UiPanelSlot`
 
 One remembered panel: the number it is known by (0: an empty slot), the height it had when it was last closed, and when that was (Ui.panel_clock then: the slot used longest ago is the one given away when all are taken). Inside a Ui; not for a caller to read.
@@ -334,6 +357,12 @@ typedef struct UiPanelSlot {
     Uint32 id;
     float  height;
     Uint32 used;
+    /* Its SCROLLING (ui/ui_scroll.c), kept from pass to pass, all 0 for a panel that fits: */
+    float  over;       /* how much taller its rows are than the room it has (0: they fit) */
+    float  scroll;     /* where the person asked it to be scrolled to, units down from the top (a tick's pass writes it) */
+    float  shown;      /* where it is scrolled to now: eases to 'scroll' (a tick's pass writes it) */
+    float  footer;     /* the height of its foot (ui_panel_footer) */
+    Uint32 revealed;   /* what was last scrolled into view by a light or a lit part (ui_internal_reveal), once */
 } UiPanelSlot;
 ```
 
@@ -352,8 +381,22 @@ typedef struct UiPanel {
     int    columns, column;  /* the row being filled: how many columns, and the next one (columns 0: none) */
     Uint32 id;               /* the number it is known by: its title and the salt, or its place (ui.h, IDS) */
     Uint32 mark;             /* where its background's vertices are in the batch (render/renderer_patch.h) */
+    Uint32 shade;            /* ...of which the first are its shadow's: how many (0: none) */
     float  dx, dy;           /* a panel the person arranges: how far it was moved from where it hangs */
     struct UiPanelPlace *place;   /* ...and the caller's record of that, BORROWED until ui_panel_end (NULL: not such a panel) */
+    /* Its scrolled part (ui/ui_scroll.c): */
+    float  room;             /* the most it may be tall; taller rows scroll (ui_panel_max_height) */
+    float  body_top;         /* where its rows start (under the title), as if not scrolled */
+    float  scroll;           /* how far its rows are moved up this pass (the slot's 'shown') */
+    float  view_top, view_bottom;   /* the part of its rows that shows, as the pass before left it (no scroll: all) */
+    float  content_end;      /* where the scrolled rows ended, as if not scrolled (ui_panel_footer) */
+    float  footer_top;       /* where its foot starts (ui_panel_footer) */
+    Uint32 bar;              /* its scroll bar's id (an acting piece, made from the panel's) */
+    Uint32 revealed;         /* what the pass before last scrolled into view (the slot's, taken at the start of a tick's pass) */
+    float  footer_h;         /* how tall its foot is (ui_panel_footer; 0: none) */
+    Uint8  clip, clip_before;   /* the renderer's clip its rows are cut to, and the one in force before (render/layer.h) */
+    bool   scrolls;          /* its rows did not fit in the pass before: they are cut and may be scrolled */
+    bool   footer;           /* ui_panel_footer was called: the rows now are its foot */
     bool   marked;           /* ...and that they really are there */
     bool   open;
     bool   movable;          /* opened by ui_panel_begin_movable: its title is a handle with a fold mark */
@@ -401,7 +444,11 @@ typedef struct Ui {
     Uint32    coach_key;       /* the coach card's step as last shown (made from its words) */
     float     coach_time;      /* seconds that step has been shown */
     float     coach_height;    /* the card's height in the pass before */
+    float     coach_x, coach_y; /* where the card stood last tick beside a FREE target (ui_spotlight_at): it stays while that moves a little */
+    Uint32    coach_held;      /* the step (coach_key) that place is for (0: none) */
     Uint32    more_open[UI_MAX_MORE];   /* the ui_more sections that are open, by id (0: an empty slot) */
+    Uint32    focus_reveal;    /* the piece the keys moved the focus to: scrolled into view when next called (0: none) */
+    UiNumberState number;      /* the numbers scrubbed, typed into and held (ui/ui_number.h) */
     /* ---- one pass ---- */
     UiInput   in;              /* this tick's input (zero in a frame's pass) */
     UiPanel   panel;
@@ -427,12 +474,20 @@ typedef struct Ui {
     UiRect    last_box;        /* the last piece's box (ui_last_box) */
     Uint32    last_touch;      /* the acting piece in that box (0: a reading piece) */
     Uint32    tip_next;        /* the tip under the pointer or the keys' focus this pass */
+    Uint32    wheel_panel;     /* the last panel closed this pass with the pointer on it: the wheel scrolls it (0: none) */
+    int       wheel_taken;     /* a piece used this tick's wheel (a slider): no panel scrolls with it */
+    Uint32    scroll_to_id;    /* the piece to scroll into view this pass (ui_scroll_to; 0: none) */
+    Uint32    next_panel_id;   /* the id the next panel opened takes instead of its own (0: its own; for the coach card) */
+    UiScrollView last_panel;   /* the last panel closed this pass (ui_last_panel) */
     Uint32    spot_id;         /* the piece to light up this pass (ui_spotlight; 0: none) */
     UiRect    spot_box;        /* where it was found (w 0: not yet) */
     UiRect    tip_box;         /* the piece whose tip ui_end draws (w 0: none) */
+    UiRect    coach_box;       /* the coach card of this pass, for its arrow (w 0: no card, or its arrow is off) */
+    float     coach_alpha;     /* how far that card has faded in, 0..1: its arrow fades with it */
     bool      spot_shift;      /* spot_box was found in the open panel: moved with it when it closes */
     bool      tip_shift;       /* the same for tip_box */
-    bool      teach_spare[2];  /* always false (no stray bytes) */
+    bool      spot_free;       /* spot_box is the caller's own (ui_spotlight_at, ui_point_at), not a piece's */
+    bool      spot_round;      /* ...and a point: lit with rings, not frames (ui_point_at). Four bools: no stray bytes */
     char      tip_text[UI_TIP_CHARS];   /* the tip's words, copied (a caller's text may be a local) */
 } Ui;
 ```
@@ -529,7 +584,7 @@ bool ui_wants_pointer(const Ui *ui);
 
 ### `ui_wants_keys`
 
-True when, in the last tick's pass, a screen was open over the world (ui/ui_screen.h): the directions, confirm and back were its own, and the host then does not also steer its world with them.
+True when, in the last tick's pass, a screen was open over the world (ui/ui_screen.h) or a number's text field (ui/ui_number.h): the keys were its own, and the host then does not also act on them.
 
 ```c
 bool ui_wants_keys(const Ui *ui);
@@ -616,7 +671,7 @@ bool ui_panel_begin_movable(Ui *ui, UiPanelPlace *place, HudAnchor anchor, float
 
 ### `ui_panel_end`
 
-Closes the panel: its background and edge take its rows' height (in this same pass), and a panel hanging from the middle or the bottom is moved to where that height puts it.
+Closes the panel: its background and edge take its rows' height (in this same pass), and a panel hanging from the middle or the bottom is moved to where that height puts it. Taller than its room, it is the room's height and its rows scroll (PANELS THAT SCROLL above).
 
 ```c
 void ui_panel_end(Ui *ui);
@@ -688,17 +743,9 @@ A key and what it does: 'key' in a small box, 'what' after it. What a "keys line
 void ui_prompt(Ui *ui, const char *key, const char *what);
 ```
 
-### `UI_PARAGRAPH_LINES`
-
-The most lines one ui_paragraph shows.
-
-```c
-enum { UI_PARAGRAPH_LINES = 24 };
-```
-
 ### `ui_paragraph`
 
-'text' as ordinary words broken into as many lines as the panel's width asks for (at spaces; a '\n' ends a line): a help page's explanation. It takes whole rows, never a column of a ui_row. At most UI_PARAGRAPH_LINES lines are shown.
+'text' as ordinary words broken into as many lines as the panel's width asks for (at spaces; a '\n' ends a line; a word wider than the panel is broken after a dash or a slash in it when it has one, else where the line is full): a help page's explanation. It takes whole rows, never a column of a ui_row. Every line is shown, however many: a panel it makes too tall scrolls (PANELS THAT SCROLL above). The lines are measured in the face they are drawn in, so no word runs past the panel's edge.
 
 ```c
 void ui_paragraph(Ui *ui, const char *text);
@@ -748,7 +795,7 @@ bool ui_toggle(Ui *ui, const char *label, bool *on);
 
 ### `ui_slider`
 
-A number on a track from 'min' to 'max': dragged by the pointer, turned by the wheel while the pointer is on it, moved by left / right with the focus on it. '\*v' is kept on a multiple of 'step' from 'min' (step 0 or less: any value, and the keys move a twentieth of the range). True on a tick it changed.
+A number on a track from 'min' to 'max': dragged by the pointer, turned by the wheel while the pointer is on it, moved by left / right with the focus on it (held: faster the longer); its NUMBER is scrubbed and typed into (ui/ui_number.h). '\*v' is kept on a multiple of 'step' from 'min' (step 0 or less: any value, the keys move a twentieth of the range). True on a tick it changed.
 
 ```c
 bool ui_slider(Ui *ui, const char *label, float *v, float min, float max, float step);
@@ -756,7 +803,7 @@ bool ui_slider(Ui *ui, const char *label, float *v, float min, float max, float 
 
 ### `ui_stepper`
 
-A whole number with an arrow either side: a click on an arrow, left / right or the wheel moves '\*v' by one within 'min' .. 'max'; confirm adds one. True on a tick it changed.
+A whole number with an arrow either side: a click on an arrow, left / right or the wheel moves '\*v' by one within 'min' .. 'max' (an arrow or a direction held repeats, faster the longer); its NUMBER is scrubbed and typed into (ui/ui_number.h); confirm adds one (Enter, the keyboard's, opens the number's field instead). True on a tick it changed.
 
 ```c
 bool ui_stepper(Ui *ui, const char *label, int *v, int min, int max);

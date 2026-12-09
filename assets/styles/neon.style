@@ -13,7 +13,8 @@ face          = vector_display   # vector_display | vector_reading | vector_roun
 
 text_body     = 20               # the capitals' height of ordinary words
 text_small    = 15               # of notes and key prompts
-text_heading  = 26               # of titles
+text_heading  = 26               # of headings
+text_title    = 26               # of a panel's title
 
 text          = 0.55 0.9 1.0 1.0     # ordinary words
 dim           = 0.3 0.6 0.8 1.0      # a value's label, a note
@@ -34,3 +35,5 @@ edge_width    = 2                # the lines' thickness
 large_scale   = 1.25             # how much bigger the large HUD is
 panel_radius  = 0                # 0: square corners with a line round them
 in_scene      = yes              # drawn in the scene, so it blooms
+shadow        = 0                # no shadow under a panel
+title_bold    = no               # the vector faces have no bold

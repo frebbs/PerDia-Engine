@@ -66,6 +66,22 @@ Basis3 basis3_orthonormalise(const Basis3 *b)
     return out;
 }
 
+Basis3 basis3_mirrored(const Basis3 *b)
+{
+    Basis3 out = *b;   /* a copy: the caller's basis is only read */
+    out.right = vec3_scale(b->right, -1.0f);
+    return out;
+}
+
+bool basis3_is_mirrored(const Basis3 *b)
+{
+    /* The triple product right . (up x forward): the signed volume of the
+     * box the three directions span, +1 for the engine's own handedness
+     * and -1 for the mirror image. Its sign is all that is read, so a basis
+     * a little off orthonormal is still told right. */
+    return vec3_dot(b->right, vec3_cross(b->up, b->forward)) < 0.0f;
+}
+
 Vec3 basis3_to_world(const Basis3 *b, Vec3 local)
 {
     return vec3_add(vec3_add(vec3_scale(b->right, local.x), vec3_scale(b->up, local.y)), vec3_scale(b->forward, local.z));

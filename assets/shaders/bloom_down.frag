@@ -12,7 +12,8 @@ layout(set = 2, binding = 0) uniform sampler2D src;   // SDL_GPU: fragment sampl
 
 layout(set = 3, binding = 0) uniform Params {         // SDL_GPU: fragment uniforms in set 3
     vec2  texel;       // one source pixel in uv units
-    float first_pass;  // 1.0 on the first downsample (from the scene) only
+    float ceiling;     // above 0 on the first downsample (from the scene) only: the brightest a
+                       // pixel may be to the glow (the rest of its light is left out of it)
     float threshold;   // first pass: brightness below which nothing blooms
 };
 
@@ -41,7 +42,8 @@ void main()
     vec3 g4 = (e + f + h + i) * 0.25;
 
     vec3 result;
-    if (first_pass > 0.5) {
+    bool first_pass = ceiling > 0.0;
+    if (first_pass) {
         float w0 = 0.5   * karis_weight(g0);
         float w1 = 0.125 * karis_weight(g1);
         float w2 = 0.125 * karis_weight(g2);
@@ -57,13 +59,20 @@ void main()
     // dark background and dim stars don't glow and wash out the picture.
     // The "knee" makes the cut-off gradual (a curve instead of a hard step),
     // so things don't pop in and out of the glow as they brighten.
-    if (first_pass > 0.5) {
+    if (first_pass) {
         float bright = max(result.r, max(result.g, result.b));
         float knee   = threshold * 0.5;
         float soft   = clamp(bright - threshold + knee, 0.0, 2.0 * knee);
         soft = soft * soft / (4.0 * knee + 0.00001);
         float keep = max(soft, bright - threshold) / max(bright, 0.00001);
         result *= keep;
+        // THE CEILING: a sharp highlight or a thousand points of light drawn
+        // over each other can be a hundred times as bright as a white wall,
+        // and its glow would then drown everything near it. Past the
+        // ceiling a pixel's glow stops growing (its colour kept: all three
+        // channels are scaled alike).
+        float kept = max(result.r, max(result.g, result.b));
+        if (kept > ceiling) result *= ceiling / kept;
     }
     out_color = vec4(result, 1.0);
 }

@@ -60,6 +60,7 @@ typedef struct App {
     int            dev_tick_carry;       /* half-ticks owed by the speed cheat */
     bool           dev_help;             /* F1: the cheat list is showing */
     bool           dev_unlock_all;       /* F8 on the launch screen: every craft open for this session (a game in an unearned one is cheated) */
+    bool           hidden;               /* a hidden run (core/host.h, HIDDEN RUNS): no window on any screen, frames drawn offscreen; every snapshot run unless PERDIA_HIDDEN=0, any run with PERDIA_HIDDEN=1. Also unattended */
     bool           unattended;           /* a snapshot run (PERDIA_SNAP with PERDIA_SNAP_AT or PERDIA_SNAP_REC, in a build with the scenes), a benchmark (PERDIA_BENCH) or a --check: it plays by itself, so it reads no keyboard or gamepad and writes no player files */
     bool           mouse_captured;       /* the pointer is captured for mouse-look (GAME_MOUSE_LOOK, GAME_MOUSE_LOOK_ON) */
     Snap           snap;                 /* PERDIA_SNAP still frames (Debug builds; core/snap.h) */

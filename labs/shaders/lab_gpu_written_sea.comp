@@ -1,0 +1,43 @@
+// labs/shaders/lab_gpu_written_sea.comp: the GPU WRITTEN lab's sea (labs/game/lab_gpu_written.c)
+// One thread a vertex of a SIDE x SIDE grid: its height is a sum of four
+// travelling waves at the time given, its normal from the same waves'
+// slopes, and the whole Depth3Vertex (twelve floats: place, normal, albedo,
+// emissive, material, see-through: render3d/depth3d.h) is written straight
+// into the mesh's own vertex buffer (depth3_mesh_init_gpu_written), which the
+// lit pass then draws. The CPU never sees a vertex.
+#version 450
+layout(local_size_x = 16, local_size_y = 16, local_size_z = 1) in;
+
+// set 1: the read-write storage buffers (render/gpu_compute.h): the mesh's vertices, twelve floats each.
+layout(std430, set = 1, binding = 0) buffer Vertices { float v[]; };
+// set 2: the uniforms. a: x side (vertices), y size (metres), z time (s), w the material code.
+// colour: rgb the albedo.
+layout(std140, set = 2, binding = 0) uniform Params { vec4 a; vec4 colour; };
+
+// Four waves: direction (x, z), wavenumber (1/m), height (m). Speed from deep water: omega^2 = g k.
+const vec4 WAVES[4] = vec4[4](vec4(1.0, 0.0, 0.55, 0.30), vec4(0.6, 0.8, 0.9, 0.16),
+                              vec4(-0.4, 0.9, 1.6, 0.07), vec4(0.9, -0.45, 2.7, 0.035));
+
+void main()
+{
+    uint side = uint(a.x);
+    uvec2 id = gl_GlobalInvocationID.xy;
+    if (id.x >= side || id.y >= side) return;
+    float size = a.y, t = a.z;
+    vec2 p = (vec2(id) / float(side - 1u) - 0.5) * size;
+    float h = 0.0;
+    vec2 slope = vec2(0.0);
+    for (int i = 0; i < 4; i++) {
+        vec2 dir = normalize(WAVES[i].xy);
+        float k = WAVES[i].z, amp = WAVES[i].w;
+        float phase = k * dot(dir, p) - sqrt(9.81 * k) * t;
+        h += amp * sin(phase);
+        slope += amp * k * cos(phase) * dir;
+    }
+    vec3 n = normalize(vec3(-slope.x, 1.0, -slope.y));
+    uint o = (id.x + side * id.y) * 12u;
+    v[o + 0u] = p.x;  v[o + 1u] = h;    v[o + 2u] = p.y;
+    v[o + 3u] = n.x;  v[o + 4u] = n.y;  v[o + 5u] = n.z;
+    v[o + 6u] = colour.r; v[o + 7u] = colour.g; v[o + 8u] = colour.b;
+    v[o + 9u] = 0.0;  v[o + 10u] = a.w; v[o + 11u] = 0.0;
+}

@@ -192,6 +192,8 @@ void lab_input_begin(Input *in)
     in->mouse_dx = in->mouse_dy = 0.0f;
     in->wheel = in->wheel_x = in->pinch = 0.0f;
     in->menu_x = in->menu_y = 0.0f;
+    in->typed_count = 0;   /* no key typed, no modifier held, unless the bot says so this tick */
+    in->shift = in->ctrl = false;
     /* The pointer too: no place, not seen, not moved, no button. A bot that
      * uses it sets it again every tick. Without this, what one lab's bot
      * left here (a click, "the pointer moved") would still be set when the

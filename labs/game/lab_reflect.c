@@ -1,7 +1,7 @@
 /* =============================================================================
  * game/lab_reflect.c: the REFLECTIONS lab, shiny faces in the lit pass
  *
- * What it shows: Depth3Scene.sky_cube and reflect_strength,
+ * What it shows: Depth3Scene.sky_cube, reflect_strength, reflect_studio and highlight_max,
  * depth3_material_shine and depth3_set_shine (render3d/depth3d.h; the work
  * in render3d/depth3d_reflect.c). Five faceted spheres in a row on a dark
  * floor, under space's sky with the engine's default wormhole in it (the
@@ -13,8 +13,11 @@
  * Every facet is flat, at its own angle, and the spheres turn slowly, so
  * the mirrored sky and the highlights jump from facet to facet.
  *   ALT:  the albedo of all five: silver, gold, copper-red.
- *   FIRE: the reflections on and off (sky_cube 256 or 0: with 0 a shiny
- *         face keeps only its highlights).
+ *   FIRE: what the shiny faces mirror: the sky (sky_cube 256), then the
+ *         STUDIO (reflect_studio 1 and no cube map: a soft lamp overhead and
+ *         a strip of light, for a world whose sky is black), then nothing
+ *         (a shiny face keeps only its highlights, cut off at the scene's
+ *         highlight_max: small even discs, not flashes).
  *   MOVE: turn the view round the row.
  *
  * Seen through the labs' shared lit pass (game/labs_gpu.h); with no GPU only
@@ -54,7 +57,7 @@
 
 typedef struct LabReflect {
     int    albedo;                        /* which albedo (ALT): 0 silver, 1 gold, 2 copper-red */
-    bool   reflect;                       /* the sky's cube map on (FIRE): true at the start */
+    int    reflect;                       /* what is mirrored (FIRE): MIRROR_SKY at the start */
     float  yaw, prev_yaw;                 /* the view's turn round the row, radians */
     float  pitch, prev_pitch;             /* and how far it looks down on it (down > 0) */
     float  spin, prev_spin;               /* the spheres' turn about their axis, radians (kept below 2 pi) */
@@ -89,6 +92,7 @@ static const char *const ALBEDO_WORDS[] = {
     "ALBEDO: COPPER-RED (0.85, 0.35, 0.25)",
 };
 enum { SHAPE_COUNT = 5, ALBEDO_COUNT = 3 };
+enum { MIRROR_SKY, MIRROR_STUDIO, MIRROR_NONE, MIRROR_COUNT };   /* LabReflect.reflect */
 
 /* A sphere of LON x LAT flat facets: LON round its waist, LAT from pole to
  * pole (the rows at the poles are triangles, the rest flat quads). */
@@ -133,7 +137,7 @@ static void lab_reflect_start(LabReflect *s, Uint64 seed)
 {
     (void)seed;   /* no randomness here */
     s->albedo = 0;
-    s->reflect = true;
+    s->reflect = MIRROR_SKY;
     s->yaw = s->prev_yaw = START_YAW;
     s->pitch = s->prev_pitch = START_PITCH;
     s->spin = s->prev_spin = 0.0f;
@@ -151,9 +155,9 @@ static void lab_reflect_update(LabReflect *s, const LabTick *t)
         lab_emit(t, EVT_LAB_PING, s->albedo, (float)GAME_WIDTH * 0.5f);
     }
     if (input_pressed(in, ACTION_FIRE)) {
-        s->reflect = !s->reflect;
+        s->reflect = (s->reflect + 1) % MIRROR_COUNT;
         s->presses++;
-        lab_emit(t, EVT_LAB_PING, s->reflect ? 1 : 0, (float)GAME_WIDTH * 0.5f);
+        lab_emit(t, EVT_LAB_PING, s->reflect, (float)GAME_WIDTH * 0.5f);
     }
     s->yaw += in->move_x * TURN_RATE * t->dt;
     s->pitch = SDL_clamp(s->pitch + in->move_y * TURN_RATE * t->dt, PITCH_MIN, PITCH_MAX);
@@ -214,8 +218,9 @@ static void fill_scene(const LabReflect *s, Depth3Scene *scene, float alpha, flo
     scene->sky = DEPTH3_SKY_SPACE;
     scene->planet_radius = 0.0f;
     scene->fog_density = 0.0f;
-    scene->sky_cube = s->reflect ? CUBE_SIZE : 0;
+    scene->sky_cube = s->reflect == MIRROR_SKY ? CUBE_SIZE : 0;
     scene->reflect_strength = 1.0f;
+    scene->reflect_studio = s->reflect == MIRROR_STUDIO ? 1.0f : 0.0f;
 }
 
 static void draw_world(const LabReflect *s, Depth3 *d, Renderer *r, float alpha, float time)
@@ -249,10 +254,14 @@ static void draw_hud(const LabReflect *s, Renderer *r, bool drawn)
                             : "NO LIT PASS HERE (NO GPU): NOTHING 3D IS DRAWN",
                    vec2(HUD_X, HUD_Y), HUD_SIZE, FONT_ALIGN_LEFT, HUD_TEXT);
     font_draw_text(r, ALBEDO_WORDS[s->albedo], vec2(HUD_X, HUD_Y + HUD_STEP), HUD_SIZE, FONT_ALIGN_LEFT, HUD_DIM);
-    font_draw_text(r, s->reflect ? "REFLECTIONS ON: THE SKY'S CUBE MAP, 256 A SIDE, AND HIGHLIGHTS"
-                                 : "REFLECTIONS OFF (NO CUBE MAP): HIGHLIGHTS ONLY",
+    static const char *const MIRROR_WORDS[MIRROR_COUNT] = {
+        "MIRRORED: THE SKY'S CUBE MAP, 256 A SIDE, AND HIGHLIGHTS",
+        "MIRRORED: THE STUDIO (A FORMULA, NO CUBE MAP), AND HIGHLIGHTS",
+        "MIRRORED: NOTHING. HIGHLIGHTS ONLY",
+    };
+    font_draw_text(r, MIRROR_WORDS[s->reflect],
                    vec2(HUD_X, HUD_Y + HUD_STEP * 2.0f), HUD_SIZE, FONT_ALIGN_LEFT, HUD_DIM);
-    font_draw_text(r, "ALT: THE NEXT ALBEDO   FIRE: REFLECTIONS ON / OFF   MOVE: TURN ROUND THEM",
+    font_draw_text(r, "ALT: THE NEXT ALBEDO   FIRE: SKY / STUDIO / NOTHING   MOVE: TURN ROUND THEM",
                    vec2(HUD_X, HUD_Y + HUD_STEP * 3.0f), HUD_SIZE, FONT_ALIGN_LEFT, HUD_DIM);
 }
 
@@ -272,4 +281,4 @@ static void lab_reflect_bot(const LabReflect *s, Input *in, Uint64 tick)
 }
 
 /* ---- Registration: this file is the whole lab ---------------------------------- */
-LAB_DEFINE(reflect, LabReflect, "REFLECTIONS", "FIVE SHINES, PLAIN TO MIRROR. ALT: METAL  FIRE: REFLECTIONS ON/OFF", "lit", NULL);
+LAB_DEFINE(reflect, LabReflect, "REFLECTIONS", "FIVE SHINES, PLAIN TO MIRROR. ALT: METAL  FIRE: SKY/STUDIO/NONE", "lit", NULL);

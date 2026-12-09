@@ -148,6 +148,7 @@ static UiStyle uil_style(void)
     UiStyle st = ui_style_clean();
     st.focus = UIL_FOCUS;
     st.bar_back = UIL_BACK;
+    st.shadow = 0.0f;   /* the soft shadow reaches past the panel on purpose */
     return st;
 }
 
@@ -272,7 +273,8 @@ static void test_choice(void)
         "FIRST PERSON", "THIRD PERSON", "ORBIT", "TOP DOWN", "FREE CAMERA", "COCKPIT", "CHASE", "SIDE ON", "FLY BY",
         "TARGET LOCK", "PLANET FRAME", "STATION FRAME",
     };
-    const UiStyle styles[2] = { ui_style_neon(), ui_style_clean() };
+    UiStyle styles[2] = { ui_style_neon(), ui_style_clean() };
+    styles[1].shadow = 0.0f;   /* the soft shadow reaches past the panel on purpose: this is about the row */
     for (int k = 0; k < 2; k++) {
         const UiStyle *st = &styles[k];
         const float y = uil_row_y(st, 0);

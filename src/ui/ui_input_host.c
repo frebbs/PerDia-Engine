@@ -14,6 +14,8 @@
 #include "core/config.h"
 #include "core/host.h"
 
+_Static_assert(HOST_TYPED_REPEAT == UI_TYPED_REPEAT, "a host's typed keys are read by ui_input_type");
+
 /* -1, 0 or +1 from two held keys (both or neither: 0). */
 static int pair(bool negative, bool positive)
 {
@@ -41,4 +43,8 @@ void ui_input_from_host(UiInput *out, const struct HostInput *in, bool wasd)
     out->adjust = pair(host_key(in, SDL_SCANCODE_MINUS) || host_key(in, SDL_SCANCODE_KP_MINUS),
                        host_key(in, SDL_SCANCODE_EQUALS) || host_key(in, SDL_SCANCODE_KP_PLUS));
     out->tab = pair(host_key(in, SDL_SCANCODE_PAGEUP), host_key(in, SDL_SCANCODE_PAGEDOWN));
+    /* A number scrubbed finer or coarser, and typed into (ui/ui_number.h). */
+    out->fine = host_key(in, SDL_SCANCODE_LSHIFT) || host_key(in, SDL_SCANCODE_RSHIFT);
+    out->coarse = host_key(in, SDL_SCANCODE_LCTRL) || host_key(in, SDL_SCANCODE_RCTRL);
+    ui_input_type(out, in->typed, SDL_min(in->typed_count, HOST_TYPED_MAX));
 }

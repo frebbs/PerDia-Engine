@@ -7,7 +7,7 @@
 - [About](#about) · [Example](#example)
 - Types: [`GpuKind`](#gpukind), [`GpuLedgerTotals`](#gpuledgertotals), [`GpuLedgerTag`](#gpuledgertag)
 - Constants: [`GPU_LEDGER_MAX_LIVE`](#gpu_ledger_max_live-gpu_ledger_max_tags-gpu_ledger_exit_leak-gpu_ledger_line_len), [`GPU_LEDGER_MAX_TAGS`](#gpu_ledger_max_live-gpu_ledger_max_tags-gpu_ledger_exit_leak-gpu_ledger_line_len), [`GPU_LEDGER_EXIT_LEAK`](#gpu_ledger_max_live-gpu_ledger_max_tags-gpu_ledger_exit_leak-gpu_ledger_line_len), [`GPU_LEDGER_LINE_LEN`](#gpu_ledger_max_live-gpu_ledger_max_tags-gpu_ledger_exit_leak-gpu_ledger_line_len)
-- Functions: [`gpu_create_buffer`](#gpu_create_buffer-gpu_release_buffer-gpu_create_texture-), [`gpu_release_buffer`](#gpu_create_buffer-gpu_release_buffer-gpu_create_texture-), [`gpu_create_texture`](#gpu_create_buffer-gpu_release_buffer-gpu_create_texture-), [`gpu_release_texture`](#gpu_create_buffer-gpu_release_buffer-gpu_create_texture-), [`gpu_create_transfer`](#gpu_create_buffer-gpu_release_buffer-gpu_create_texture-), [`gpu_release_transfer`](#gpu_create_buffer-gpu_release_buffer-gpu_create_texture-), [`gpu_create_sampler`](#gpu_create_buffer-gpu_release_buffer-gpu_create_texture-), [`gpu_release_sampler`](#gpu_create_buffer-gpu_release_buffer-gpu_create_texture-), [`gpu_create_pipeline`](#gpu_create_buffer-gpu_release_buffer-gpu_create_texture-), [`gpu_release_pipeline`](#gpu_create_buffer-gpu_release_buffer-gpu_create_texture-), [`gpu_create_compute_pipeline`](#gpu_create_buffer-gpu_release_buffer-gpu_create_texture-), [`gpu_release_compute_pipeline`](#gpu_create_buffer-gpu_release_buffer-gpu_create_texture-), [`gpu_create_shader`](#gpu_create_buffer-gpu_release_buffer-gpu_create_texture-), [`gpu_release_shader`](#gpu_create_buffer-gpu_release_buffer-gpu_create_texture-), [`gpu_ledger_note_create`](#gpu_ledger_note_create), [`gpu_ledger_note_release`](#gpu_ledger_note_release), [`gpu_ledger_texture_bytes`](#gpu_ledger_texture_bytes), [`gpu_ledger_frame_end`](#gpu_ledger_frame_end), [`gpu_ledger_reset`](#gpu_ledger_reset), [`gpu_ledger_totals`](#gpu_ledger_totals), [`gpu_ledger_live_bytes`](#gpu_ledger_live_bytes-gpu_ledger_live_count), [`gpu_ledger_live_count`](#gpu_ledger_live_bytes-gpu_ledger_live_count), [`gpu_ledger_tag_count`](#gpu_ledger_tag_count-gpu_ledger_tag), [`gpu_ledger_tag`](#gpu_ledger_tag_count-gpu_ledger_tag), [`gpu_kind_name`](#gpu_kind_name), [`gpu_ledger_format`](#gpu_ledger_format), [`gpu_ledger_report_leaks`](#gpu_ledger_report_leaks), [`gpu_ledger_leaked`](#gpu_ledger_leaked)
+- Functions: [`gpu_create_buffer`](#gpu_create_buffer-gpu_release_buffer-gpu_create_texture-), [`gpu_release_buffer`](#gpu_create_buffer-gpu_release_buffer-gpu_create_texture-), [`gpu_create_texture`](#gpu_create_buffer-gpu_release_buffer-gpu_create_texture-), [`gpu_release_texture`](#gpu_create_buffer-gpu_release_buffer-gpu_create_texture-), [`gpu_create_transfer`](#gpu_create_buffer-gpu_release_buffer-gpu_create_texture-), [`gpu_release_transfer`](#gpu_create_buffer-gpu_release_buffer-gpu_create_texture-), [`gpu_create_sampler`](#gpu_create_buffer-gpu_release_buffer-gpu_create_texture-), [`gpu_release_sampler`](#gpu_create_buffer-gpu_release_buffer-gpu_create_texture-), [`gpu_create_pipeline`](#gpu_create_buffer-gpu_release_buffer-gpu_create_texture-), [`gpu_release_pipeline`](#gpu_create_buffer-gpu_release_buffer-gpu_create_texture-), [`gpu_create_compute_pipeline`](#gpu_create_buffer-gpu_release_buffer-gpu_create_texture-), [`gpu_release_compute_pipeline`](#gpu_create_buffer-gpu_release_buffer-gpu_create_texture-), [`gpu_create_shader`](#gpu_create_buffer-gpu_release_buffer-gpu_create_texture-), [`gpu_release_shader`](#gpu_create_buffer-gpu_release_buffer-gpu_create_texture-), [`gpu_ledger_note_create`](#gpu_ledger_note_create), [`gpu_ledger_note_refused`](#gpu_ledger_note_refused), [`gpu_ledger_note_release`](#gpu_ledger_note_release), [`gpu_ledger_texture_bytes`](#gpu_ledger_texture_bytes), [`gpu_ledger_frame_end`](#gpu_ledger_frame_end), [`gpu_ledger_reset`](#gpu_ledger_reset), [`gpu_ledger_totals`](#gpu_ledger_totals), [`gpu_ledger_live_bytes`](#gpu_ledger_live_bytes-gpu_ledger_live_count), [`gpu_ledger_live_count`](#gpu_ledger_live_bytes-gpu_ledger_live_count), [`gpu_ledger_tag_count`](#gpu_ledger_tag_count-gpu_ledger_tag), [`gpu_ledger_tag`](#gpu_ledger_tag_count-gpu_ledger_tag), [`gpu_kind_name`](#gpu_kind_name), [`gpu_ledger_format`](#gpu_ledger_format), [`gpu_ledger_refused`](#gpu_ledger_refused), [`gpu_ledger_report_leaks`](#gpu_ledger_report_leaks), [`gpu_ledger_leaked`](#gpu_ledger_leaked)
 
 ## About
 
@@ -28,6 +28,8 @@ WHAT IT IS FOR. GPU memory is invisible: a buffer made every frame and never rel
 THE BYTES are what the object asks for: a buffer's size, a texture's texels over all its levels and layers times its samples (the driver may round up and add a little). Samplers, pipelines (graphics and compute) and shaders count 0 bytes: they are counted by number only.
 
 PURE ACCOUNTING, NO ALLOCATION. The ledger is a fixed table in static memory: GPU_LEDGER_MAX_LIVE objects alive at once (a hash table from the object's address to its line), GPU_LEDGER_MAX_TAGS tags. The core (gpu_ledger_note_create / _release) never touches the GPU, so the tests check it with made-up handles, headless. One ledger for the program (one GPU device); a spin lock makes it safe from any thread.
+
+THE BUDGET. Before a buffer, a texture or a transfer buffer is asked of SDL, its bytes are weighed against the program's budget and the card's free memory (render/gpu_budget.h). One that does not fit is REFUSED: the wrapper returns NULL and SDL is never called, as if the GPU had said no. The ledger counts the refusals and their bytes, by tag (GpuLedgerTotals.refused, gpu_ledger_refused), so a host can tell the person what was not made.
 
 TAGS must be string literals (or other strings that live for the whole program): the ledger keeps the pointer, not a copy.
 
@@ -62,7 +64,7 @@ enum {
     GPU_LEDGER_MAX_LIVE = 16384,   /* objects alive at once that can be told apart; more are counted, untagged */
     GPU_LEDGER_MAX_TAGS = 96,      /* different tags; past it, new tags share the last one ("other") */
     GPU_LEDGER_EXIT_LEAK = 3,      /* the program's exit code when a strict run ends with GPU objects alive */
-    GPU_LEDGER_LINE_LEN = 288,     /* a char array this long holds gpu_ledger_format's line whatever the numbers */
+    GPU_LEDGER_LINE_LEN = 352,     /* a char array this long holds gpu_ledger_format's line whatever the numbers */
 };
 ```
 
@@ -99,6 +101,8 @@ typedef struct GpuLedgerTotals {
     Uint64 frame_created_bytes;          /* the bytes made in that frame */
     Uint32 bad_releases;                 /* releases of something the ledger never saw made (or of another kind), and makes of an address already alive: each a missed wrapper somewhere */
     Uint32 untracked;                    /* alive but past GPU_LEDGER_MAX_LIVE (counted, not told apart: "PAST THE TABLE" at the top) */
+    Uint32 refused;                      /* makes refused by the budget (render/gpu_budget.h), since the start */
+    Uint64 refused_bytes;                /* the bytes they asked for */
 } GpuLedgerTotals;
 ```
 
@@ -113,12 +117,13 @@ typedef struct GpuLedgerTag {
     Uint64 bytes, peak_bytes;   /* their bytes now, and the most at once */
     Uint64 created, released;   /* since the start */
     Uint32 frame_created;       /* in the last finished frame */
+    Uint32 refused;             /* makes refused by the budget, since the start */
 } GpuLedgerTag;
 ```
 
 ### `gpu_create_buffer`, `gpu_release_buffer`, `gpu_create_texture`, ...
 
----- The wrappers: SDL's create and release, written in the ledger ------------- Each create returns what SDL returned (NULL on failure, logged by the caller as before; a failure is not written). Each release is safe on NULL and does nothing then. 'tag': a string literal saying whose it is.
+---- The wrappers: SDL's create and release, written in the ledger ------------- Each create returns what SDL returned (NULL on failure, logged by the caller as before; a failure is not written). A buffer, texture or transfer buffer the budget refuses (render/gpu_budget.h) is NULL too, and SDL is not called: every caller must handle NULL (skip the pass, keep the CPU's answer, show nothing), never hand it on to SDL. Each release is safe on NULL and does nothing then. 'tag': a string literal saying whose it is.
 
 ```c
 SDL_GPUBuffer *gpu_create_buffer(SDL_GPUDevice *gpu, const SDL_GPUBufferCreateInfo *info, const char *tag);
@@ -145,6 +150,14 @@ Writes that an object of 'kind' and 'bytes' was made, at address 'handle' (never
 
 ```c
 bool gpu_ledger_note_create(GpuKind kind, const char *tag, Uint64 bytes, const void *handle);
+```
+
+### `gpu_ledger_note_refused`
+
+Counts a make of 'bytes' for 'tag' that the budget refused (nothing was made). True if it is the first refusal of that tag (the caller logs it then, and only then).
+
+```c
+bool gpu_ledger_note_refused(const char *tag, Uint64 bytes);
 ```
 
 ### `gpu_ledger_note_release`
@@ -221,6 +234,14 @@ One long line about GPU memory, every kind counted (see the top of this file), i
 
 ```c
 void gpu_ledger_format(char *out, size_t size);
+```
+
+### `gpu_ledger_refused`
+
+How many makes the budget has refused since the start (0: none), and in '\*last_tag' (may be NULL) the tag of the latest one (NULL if none): what a host names when it tells the person something was not made.
+
+```c
+Uint32 gpu_ledger_refused(const char **last_tag);
 ```
 
 ### `gpu_ledger_report_leaks`

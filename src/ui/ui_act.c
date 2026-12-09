@@ -101,19 +101,35 @@ bool ui_toggle(Ui *ui, const char *label, bool *on)
     return *on != before;
 }
 
-/* 'v' kept inside min .. max, on a multiple of 'step' from 'min' (step 0
- * or less: anywhere). */
-static float snap(float v, float min, float max, float step)
-{
-    if (step > 0.0f) v = min + SDL_roundf((v - min) / step) * step;
-    return SDL_clamp(v, min, max);
-}
-
 /* A slider's number as words: as many decimals as its step needs. */
 static void format_number(char *out, size_t size, float v, float step)
 {
     const int decimals = (step >= 1.0f) ? 0 : (step >= 0.1f || step <= 0.0f) ? 1 : 2;
     snprintf(out, size, "%.*f", decimals, (double)v);   /* snprintf never writes past 'size' bytes */
+}
+
+/* The slider's own ways to move (its number part did not take the tick):
+ * the track dragged, the keys (held: faster the longer), the wheel. */
+static float slider_moves(Ui *ui, Uint32 id, const UiTouch *t, UiRect track, float before, float min, float max, float step)
+{
+    const UiInput *in = &ui->in;
+    const float size = ui->style.text_body * ui_internal_scale(ui);
+    float now = before;
+    /* Only a press ON the track drags: one on the label takes the focus
+     * and leaves the number alone (one on the number is its number part's). */
+    if (t->pressed) ui->drag = in->pointer_x >= track.x - size && in->pointer_x <= track.x + track.w + size;
+    if (t->active && ui->drag) now = min + (max - min) * SDL_clamp((in->pointer_x - track.x) / track.w, 0.0f, 1.0f);
+    const double range = (double)max - (double)min, key = step > 0.0f ? (double)step : range / 20.0;
+    if (t->adjust != 0) {   /* to the next multiple of the key's step (or of ten or a hundred of them, held) */
+        now = (float)ui_number_hop(now, t->adjust, key * ui_hold_multiplier(ui->number.key_time, range, step), min);
+    }
+    if (step > 0.0f) {
+        now += (float)(ui_internal_wheel(ui, id, t->hot) * key);   /* whole notches: a touchpad's parts add up */
+    } else if (t->hot && in->wheel != 0.0f) {
+        now += in->wheel * (float)key;   /* any value: the wheel's parts count as they come */
+        ui->wheel_taken = 1;             /* the slider takes the wheel: its panel does not scroll with it */
+    }
+    return now;
 }
 
 bool ui_slider(Ui *ui, const char *label, float *v, float min, float max, float step)
@@ -122,30 +138,35 @@ bool ui_slider(Ui *ui, const char *label, float *v, float min, float max, float 
     const float size = ui->style.text_body * ui_internal_scale(ui);
     const UiRect at = ui_internal_place(ui, ui_internal_row(ui));
     if (at.w <= 0.0f || max <= min) return false;
-    const UiTouch t = ui_internal_touch(ui, ui_id(ui, label), at);
-    /* The track: the row's middle part, between the label and the number. */
+    const Uint32 id = ui_id(ui, label);
+    const UiTouch t = ui_internal_touch(ui, id, at);
+    /* The track: the row's middle part, between the label and the number;
+     * the number: right of it (scrubbed, typed); its text field, when open,
+     * covers the track too, for room. */
     const UiRect track = { at.x + at.w * 0.45f, at.y + at.h * 0.5f - size * 0.15f, at.w * 0.35f, size * 0.3f };
+    const float number_x = track.x + track.w + size;
+    const UiRect box = { number_x, at.y, at.x + at.w - number_x, at.h };
+    const UiRect field = { track.x, at.y + at.h * 0.1f, at.x + at.w - track.x, at.h * 0.8f };
     const float before = *v;
+    char number[24];
+    format_number(number, sizeof number, before, step);
     if (ui->acting) {
-        const UiInput *in = &ui->in;
-        float now = before;
-        /* Only a press ON the track drags: one on the label takes the focus
-         * and leaves the number alone. */
-        if (t.pressed) ui->drag = in->pointer_x >= track.x - size && in->pointer_x <= track.x + track.w + size;
-        if (t.active && ui->drag) now = min + (max - min) * SDL_clamp((in->pointer_x - track.x) / track.w, 0.0f, 1.0f);
-        const float key = step > 0.0f ? step : (max - min) / 20.0f;
-        now += (float)t.adjust * key;
-        if (t.hot) now += in->wheel * key;
-        if (now != before) *v = snap(now, min, max, step);
+        const UiNumberPart part = { .min = min, .max = max, .step = step, .origin = min, .value = before,
+                                    .shown = number, .box = box, .field = field };
+        double typed = before;
+        const float now = ui_internal_number(ui, id, &t, &part, &typed) ? (float)typed
+                                                                        : slider_moves(ui, id, &t, track, before, min, max, step);
+        const float fitted = now != before ? (float)ui_number_fit(now, min, max, step) : before;
+        if (fitted != before) *v = fitted;   /* the one place it is written */
     }
     ui_internal_back(ui, at, &t);
     draw_label(ui, at, label, ui->disabled ? 0.7f : 0.42f);
-    char number[24];
     format_number(number, sizeof number, *v, step);
     if (ui->disabled) {   /* a readout: the number alone */
         draw_readout(ui, at, number, 0.28f);
         return false;
     }
+    if (ui_internal_number_field(ui, id, field)) return *v != before;   /* typing: the field instead of track and number */
     const float share = SDL_clamp((*v - min) / (max - min), 0.0f, 1.0f);
     ui_internal_box(ui, track, ui->style.bar_back);
     ui_internal_box(ui, (UiRect){ track.x, track.y, track.w * share, track.h }, ui->style.bar_fill);
@@ -166,34 +187,55 @@ static void draw_arrow(Ui *ui, UiRect box, int dir, Color color)
     renderer_triangle(ui->r, vec2(tip, cy), vec2(base, cy - half), vec2(base, cy + half), color);
 }
 
+/* The stepper's own ways to move (its number part did not take the tick):
+ * the arrows (held: repeating, faster the longer), the keys (the same),
+ * confirm, the wheel. 'less' and 'more' are the arrows' boxes. */
+static double stepper_moves(Ui *ui, Uint32 id, const UiTouch *t, UiRect less, UiRect more, int before, int min, int max)
+{
+    const UiInput *in = &ui->in;
+    const double range = (double)max - (double)min;
+    double now = before;
+    const bool on = ui->pointer_live;
+    const int under = on && ui_internal_inside(less, in->pointer_x, in->pointer_y) ? -1
+                    : on && ui_internal_inside(more, in->pointer_x, in->pointer_y) ? 1 : 0;
+    float held = 0.0f;
+    const int arrow = ui_internal_arrows(ui, id, t, under, &held);
+    if (arrow != 0) now = ui_number_hop(now, arrow, ui_hold_multiplier(held, range, 1.0), 0.0);
+    if (t->adjust != 0) now = ui_number_hop(now, t->adjust, ui_hold_multiplier(ui->number.key_time, range, 1.0), 0.0);
+    if (t->clicked && !t->by_pointer) now += 1.0;   /* confirm: one more */
+    now += ui_internal_wheel(ui, id, t->hot);
+    return now;
+}
+
 bool ui_stepper(Ui *ui, const char *label, int *v, int min, int max)
 {
     ui_internal_count(ui);
     const float size = ui->style.text_body * ui_internal_scale(ui);
     const UiRect at = ui_internal_place(ui, ui_internal_row(ui));
     if (at.w <= 0.0f || max < min) return false;
-    const UiTouch t = ui_internal_touch(ui, ui_id(ui, label), at);
+    const Uint32 id = ui_id(ui, label);
+    const UiTouch t = ui_internal_touch(ui, id, at);
     /* The right 45% of the row: an arrow, the number, an arrow. Each arrow's box is a square. */
     const UiRect less = { at.x + at.w * 0.55f, at.y, at.h, at.h };
     const UiRect more = { at.x + at.w - at.h, at.y, at.h, at.h };
+    const UiRect box = { less.x + less.w, at.y, more.x - less.x - less.w, at.h };   /* the number: scrubbed, typed */
+    const UiRect field = { box.x, at.y + at.h * 0.1f, box.w, at.h * 0.8f };
     const int before = *v;
+    char number[16];
+    snprintf(number, sizeof number, "%d", before);
     if (ui->acting) {
-        const UiInput *in = &ui->in;
-        int step = t.adjust;
-        if (t.clicked && !t.by_pointer) step = 1;   /* confirm: one more */
-        if (t.clicked && t.by_pointer) {            /* a click: on which arrow? */
-            if (ui_internal_inside(less, in->pointer_x, in->pointer_y)) step = -1;
-            else if (ui_internal_inside(more, in->pointer_x, in->pointer_y)) step = 1;
-        }
-        if (t.hot && in->wheel != 0.0f) step += in->wheel > 0.0f ? 1 : -1;
-        /* Only when the person stepped it: a number out of its range that
+        const UiNumberPart part = { .min = min, .max = max, .step = 1.0, .origin = 0.0, .value = before,
+                                    .shown = number, .box = box, .field = field };
+        double typed = before;
+        const double now = ui_internal_number(ui, id, &t, &part, &typed) ? typed
+                                                                         : stepper_moves(ui, id, &t, less, more, before, min, max);
+        /* Only when the person moved it: a number out of its range that
          * nobody touched is the caller's to mend, not a piece's to write. */
-        const int now = step != 0 ? SDL_clamp(before + step, min, max) : before;
-        if (now != before) *v = now;
+        const int fitted = now != (double)before ? (int)ui_number_fit(now, min, max, 1.0) : before;
+        if (fitted != before) *v = fitted;   /* the one place it is written */
     }
     ui_internal_back(ui, at, &t);
     draw_label(ui, at, label, ui->disabled ? 0.7f : 0.52f);
-    char number[16];
     snprintf(number, sizeof number, "%d", *v);
     if (ui->disabled) {   /* a readout: the number alone, no arrows */
         draw_readout(ui, at, number, 0.28f);
@@ -201,9 +243,10 @@ bool ui_stepper(Ui *ui, const char *label, int *v, int min, int max)
     }
     draw_arrow(ui, less, -1, *v > min ? ui->style.accent : ui->style.dim);
     draw_arrow(ui, more, 1, *v < max ? ui->style.accent : ui->style.dim);
-    const float mid = (less.x + less.w + more.x) * 0.5f;
-    ui_internal_text(ui, number, vec2(mid, ui_internal_text_y(at, size)), size, FONT_ALIGN_CENTER, ui->style.value,
-                     more.x - less.x - less.w);
+    if (!ui_internal_number_field(ui, id, field)) {
+        ui_internal_text(ui, number, vec2(box.x + box.w * 0.5f, ui_internal_text_y(at, size)), size, FONT_ALIGN_CENTER,
+                         ui->style.value, box.w);
+    }
     return *v != before;
 }
 

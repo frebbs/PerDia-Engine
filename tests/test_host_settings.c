@@ -18,6 +18,10 @@
  * twice is once; shadows and reflections that are off stay off.
  * THE PAGES: a tick's pass with the focus on a piece and confirm changes
  * the setting and says so; a pass with no input changes nothing.
+ * THE SOUND SETTINGS: their defaults; a file written before they existed
+ * reads with them; written and read back; a volume out of 0 .. 100
+ * refused; the gain's curve; in force on a mixer with no device; the SOUND
+ * page's toggle and sliders.
  * ============================================================================= */
 
 #include <stdio.h>
@@ -198,6 +202,82 @@ static void test_quality(void)
     CHECK(q.shadow_map_size == 0 && q.sky_cube == 0);   /* off stays off */
 }
 
+/* One tick's pass of the SOUND page in a panel, with 'in'. */
+static bool sound_pass(Ui *ui, HostSettings *s, const UiInput *in)
+{
+    ui_begin(ui, NULL, in, 1.0f / 60.0f);
+    ui_panel_begin(ui, HUD_TOP_LEFT, 40.0f, 40.0f, 860.0f, NULL);
+    const bool changed = ui_settings_sound(ui, s, NULL);
+    ui_panel_end(ui);
+    ui_end(ui);
+    return changed;
+}
+
+static void test_sound(void)
+{
+    HostSettings s, want;
+    host_settings_default(&s);
+    CHECK(s.narration && s.volume_master == 80 && s.volume_voice == 100 && s.volume_sounds == 70);
+
+    /* A file from before the sound settings: every line understood, and the
+     * four it does not name keep their defaults. */
+    host_settings_default(&want);
+    want.bloom = false;
+    CHECK(host_settings_parse(&s, "fullscreen = 0\nvsync = on\ndisplay = 0\ncap_1080 = 0\nbloom = 0\nquality = high\n"
+                                  "large_text = 0\nreduce_flashing = 0\n"));
+    CHECK(same(&s, &want));
+
+    s.narration = false;
+    s.volume_master = 0;
+    s.volume_voice = 35;
+    s.volume_sounds = 100;
+    char text[HOST_SETTINGS_TEXT_MAX];
+    CHECK(host_settings_write(&s, text, sizeof text) > 0);
+    CHECK(SDL_strstr(text, "volume_master = 0\n") != NULL && SDL_strstr(text, "volume_voice = 35\n") != NULL);
+    CHECK(SDL_strstr(text, "volume_sounds = 100\n") != NULL && SDL_strstr(text, "narration = 0\n") != NULL);
+    HostSettings back;
+    host_settings_default(&back);
+    CHECK(host_settings_parse(&back, text) && same(&s, &back));
+
+    const HostSettings before = s;   /* out of range, or not a number: refused, the setting kept */
+    CHECK(!host_settings_parse(&s, "volume_master = 101\n") && !host_settings_parse(&s, "volume_voice = -1\n"));
+    CHECK(!host_settings_parse(&s, "volume_sounds = loud\n") && !host_settings_parse(&s, "narration = perhaps\n"));
+    CHECK(same(&s, &before));
+
+    CHECK(host_settings_gain(0) == 0.0f && host_settings_gain(100) == 1.0f && host_settings_gain(50) == 0.25f);
+    CHECK(host_settings_gain(-20) == 0.0f && host_settings_gain(400) == 1.0f);
+
+    /* In force: a Host with no window whose mixer runs with no device. */
+    static Host h;
+    host_settings_apply(&h, &s, NULL);   /* the mixer off: nothing, and nothing breaks */
+    CHECK(!host_audio_on(&h.audio));
+    host_audio_init_offline(&h.audio);
+    host_settings_apply(&h, &s, NULL);
+    CHECK(h.audio.master == 0.0f && h.audio.sounds_volume == 1.0f && !h.audio.narration);
+    CHECK(SDL_fabsf(h.audio.voice_volume - 0.35f * 0.35f) < 1e-6f);
+    host_audio_shutdown(&h.audio);
+
+    /* The page: NARRATION flips on a confirm, a volume moves a step on a push. */
+    Ui ui;
+    ui_init(&ui, NULL);
+    host_settings_default(&s);
+    const UiInput none = { 0 }, confirm = { .confirm = true }, right = { .nav_x = 1 }, left = { .nav_x = -1 };
+    CHECK(!sound_pass(&ui, &s, &none));
+    ui_set_focus(&ui, "NARRATION");
+    CHECK(sound_pass(&ui, &s, &confirm) && !s.narration);
+    ui_set_focus(&ui, "MASTER VOLUME");
+    CHECK(sound_pass(&ui, &s, &right) && s.volume_master == 80 + UI_SETTINGS_VOLUME_STEP);
+    ui_set_focus(&ui, "SOUNDS VOLUME");
+    CHECK(sound_pass(&ui, &s, &left) && s.volume_sounds == 70 - UI_SETTINGS_VOLUME_STEP && s.volume_voice == 100);
+    UiSettingsPages pages = { .settings = &s, .words = NULL };
+    ui_begin(&ui, NULL, &none, 1.0f / 60.0f);
+    ui_panel_begin(&ui, HUD_TOP_LEFT, 40.0f, 40.0f, 860.0f, NULL);
+    ui_settings_sound_page(&ui, &pages);
+    ui_panel_end(&ui);
+    ui_end(&ui);
+    CHECK(!pages.changed);
+}
+
 /* One tick's pass of the three pages in a panel, with 'in' (NULL: none). */
 static bool pages_pass(Ui *ui, HostSettings *s, const UiInput *in)
 {
@@ -253,6 +333,7 @@ int main(void)
     test_apply();
     test_quality();
     test_pages();
+    test_sound();
     SDL_Quit();
     if (g_failures > 0) {
         printf("test_host_settings: %d check(s) failed\n", g_failures);

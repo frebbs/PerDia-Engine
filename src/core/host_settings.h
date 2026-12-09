@@ -1,10 +1,11 @@
 /* =============================================================================
- * core/host_settings.h: a host's options (display, graphics, accessibility),
- * kept in a file and put into force
+ * core/host_settings.h: a host's options (display, graphics, sound,
+ * accessibility), kept in a file and put into force
  *
  * What a person expects to find under OPTIONS in any program that draws:
  * fullscreen, vsync, which monitor, the picture's resolution, the quality of
- * the lit 3D pass, bloom, larger words and fewer flashes. A HOST (a program
+ * the lit 3D pass, bloom, the volumes and whether the program speaks, larger
+ * words and fewer flashes. A HOST (a program
  * that is not an arcade game: core/host.h) gets them here, as ONE plain
  * struct with four kinds of function:
  *   host_settings_default            the engine's values;
@@ -14,7 +15,8 @@
  *                                    (SDL_GetPrefPath(org, app), or under
  *                                    PERDIA_SAVE_DIR), "settings.cfg";
  *   host_settings_apply              into force: the window, the swapchain,
- *                                    the renderer and the interface.
+ *                                    the renderer, the mixer and the
+ *                                    interface.
  * The pages a person changes them on are ui/ui_settings.h; the quality is
  * turned into a lit scene's numbers by depth3_scene_quality
  * (render3d/depth3d.h). The arcade App keeps its own settings in its save
@@ -30,9 +32,15 @@
  *     quality = high        (low, medium, high or ultra)
  *     large_text = 0
  *     reduce_flashing = 0
+ *     volume_master = 80    (0 .. 100, a share of full volume)
+ *     volume_voice = 100    (the narration)
+ *     volume_sounds = 70    (sounds and live sources)
+ *     narration = 1         (the program speaks its explanations)
  * A yes/no takes 1 or 0 (also true / false, yes / no, on / off). A key it
  * does not know is ignored (a newer program's file read by an older one); a
- * value it cannot read leaves that setting as it was.
+ * value it cannot read leaves that setting as it was; a key that is not in
+ * the file keeps its default (an older program's file, written before the
+ * sound settings, reads as before with the default volumes).
  *
  * WHEN TO APPLY. host_settings_apply compares with what the Host already
  * has (h->fullscreen, h->display, h->present) and changes only what
@@ -99,11 +107,16 @@ typedef struct HostSettings {
     int  quality;           /* a HostQuality: the lit 3D pass's preset (depth3_scene_quality) */
     bool large_text;        /* the interface and the HUD drawn bigger (RenderStyle.hud_large, ui_set_access) */
     bool reduce_flashing;   /* no strobing, softer flashes, a focus mark that holds still */
+    bool narration;         /* the voice speaks (host_audio_set_narration); off: the words are shown only */
+    int  volume_master;     /* 0 .. 100: everything (host_settings_gain turns it into the mixer's gain) */
+    int  volume_voice;      /* 0 .. 100: the narration */
+    int  volume_sounds;     /* 0 .. 100: sounds and live sources */
 } HostSettings;
 
 /* Fills '*s' (out) with the defaults: windowed, vsync on, the desktop's
  * monitor, the window's own pixels, bloom on, HIGH, normal words, flashes
- * as drawn. Today's look of a host that sets nothing. */
+ * as drawn; narration on, the volumes 80, 100 and 70 (the voice above the
+ * sounds). Today's look of a host that sets nothing. */
 void host_settings_default(HostSettings *s);
 
 /* Writes '*s' as the file's text (THE FILE above) into 'out' of 'size'
@@ -139,10 +152,18 @@ void host_settings_desc(const HostSettings *s, HostDesc *desc);
 /* Puts '*s' into force (WHEN TO APPLY above): fullscreen (host_set_fullscreen),
  * the present mode (host_set_vsync), the monitor (host_set_display), the
  * renderer's cap_1080 and bloom (renderer_set_cap_1080, renderer_set_bloom)
- * and its RenderStyle's hud_large and reduce_flashing, and, when 'ui' is not
- * NULL, ui_set_access(ui, large_text, reduce_flashing). The quality is not
+ * and its RenderStyle's hud_large and reduce_flashing, the mixer's volumes
+ * and narration (host_audio_set_volumes with host_settings_gain of each,
+ * host_audio_set_narration: nothing when h->audio is off) and, when 'ui' is
+ * not NULL, ui_set_access(ui, large_text, reduce_flashing). The quality is not
  * the Host's: the host hands it to depth3_scene_quality each frame. */
 void host_settings_apply(Host *h, const HostSettings *s, struct Ui *ui);
+
+/* The mixer's gain for a volume setting of 'percent' (clamped to 0 .. 100):
+ * its share SQUARED, 0..1. The ear hears loudness in ratios, so a straight
+ * line would do nearly all its work in the bottom quarter of a slider; the
+ * square makes 50 sound about half as loud. Pure. */
+float host_settings_gain(int percent);
 
 /* The words the file uses for a HostVsync and a HostQuality ("on", "off",
  * "mailbox"; "low", "medium", "high", "ultra"); NULL out of range. */

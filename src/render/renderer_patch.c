@@ -7,7 +7,8 @@
  * in a collecting renderer. Either way it is ordinary memory until
  * renderer_end_frame uploads it, so a vertex written earlier can be written
  * again. This file writes only inside [0, vertex_count): it never adds a
- * vertex and never touches the draw runs.
+ * vertex and never touches the draw runs. (A clip's box is a field of the
+ * Renderer the runs only name by number, so it too can be written again.)
  * ============================================================================= */
 
 #include "render/renderer_patch.h"
@@ -55,6 +56,18 @@ void renderer_shift(Renderer *r, Uint32 first, Vec2 by)
         r->vertices[i].x += dx;
         r->vertices[i].y += dy;
     }
+}
+
+void renderer_rewrite_clip(Renderer *r, Uint8 number, RenderClip clip)
+{
+    if (number == 0 || number >= r->clip_count) return;
+    clip.x = clip.x * r->scale + r->scale_shift.x + r->offset.x;   /* as renderer_set_clip takes it (render/layer.c) */
+    clip.y = clip.y * r->scale + r->scale_shift.y + r->offset.y;
+    clip.w *= r->scale;
+    clip.h *= r->scale;
+    clip.fade_top *= r->scale;
+    clip.fade_bottom *= r->scale;
+    r->clips[number] = clip;
 }
 
 void renderer_rewrite_round_rect(Renderer *r, Uint32 first, Vec2 center, float w, float h, float radius, Color c)

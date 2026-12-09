@@ -1,0 +1,73 @@
+// =============================================================================
+// assets/shaders/engine_poisson_green.comp: a density's spectrum turned into
+// its potential's, and its pull's (render/gpu_poisson.h)
+//
+// One thread a cell of the transformed grid 'field' (vec2: rho_k). With the
+// signed wave numbers m of the cell's three indices (core/fft.h, fft_mode)
+// it computes, as core/poisson.c does in doubles:
+//     k^2 and d_a      POISSON_SPECTRAL: (2 pi m / (n cell))^2 and 2 pi m / (n cell);
+//                      POISSON_FINITE: (2 sin(pi m / n) / cell)^2 and
+//                      sin(2 pi m / n) / cell; d 0 for the Nyquist index
+//                      under both
+//     phi_k = -4 pi G rho_k / k^2   (0 for k = 0: the mean pulls nothing)
+//     g_a,k = -i d_a phi_k
+// Only the potential: field = phi_k. With the pull (params.w 1), two real
+// fields packed in each complex one, so two inverse transforms give all four:
+//     field = phi_k + i g_x,k = (1 + d_x) phi_k
+//     force = g_y,k + i g_z,k = d_z phi_k - d_y (i phi_k)
+// (the inverse of A + i B is a + i b when a and b are real).
+// =============================================================================
+#version 450
+layout(local_size_x = 256) in;
+
+const float PI = 3.14159265358979;
+const uint THREADS = 256u;
+
+layout(std430, set = 1, binding = 0) buffer Field {
+    vec2 field[];
+};
+layout(std430, set = 1, binding = 1) buffer Force {
+    vec2 force[];
+};
+layout(set = 2, binding = 0) uniform Grid {
+    uvec4 size;     // x, y, z: cells along each axis; w: the dispatch's groups along x
+    vec4  params;   // x: a cell's side, y: G, z: the scheme (0 spectral, 1 finite), w: 1 to write the pull too
+};
+
+// One axis's index k of n cells: its share of k^2 and its derivative's d.
+void axis(uint k, uint n, out float k2, out float d)
+{
+    int m = (k < n / 2u || n == 1u) ? int(k) : int(k) - int(n);
+    float cell = params.x;
+    if (params.z > 0.5) {
+        float s = 2.0 * sin(PI * float(m) / float(n)) / cell;
+        k2 = s * s;
+        d = sin(2.0 * PI * float(m) / float(n)) / cell;
+    } else {
+        float w = 2.0 * PI * float(m) / (float(n) * cell);
+        k2 = w * w;
+        d = w;
+    }
+    if (n > 1u && k == n / 2u) d = 0.0;   // the Nyquist wave: no slope (a float's sin(pi) is not 0)
+}
+
+void main()
+{
+    uint nx = size.x, ny = size.y, nz = size.z;
+    uint c = gl_GlobalInvocationID.x + gl_GlobalInvocationID.y * size.w * THREADS;
+    if (c >= nx * ny * nz) return;
+    uint i = c % nx, j = (c / nx) % ny, l = c / (nx * ny);
+    float kx2, ky2, kz2, dx, dy, dz;
+    axis(i, nx, kx2, dx);
+    axis(j, ny, ky2, dy);
+    axis(l, nz, kz2, dz);
+    float k2 = kx2 + ky2 + kz2;
+    float green = c == 0u ? 0.0 : -4.0 * PI * params.y / k2;
+    vec2 p = field[c] * green;
+    if (params.w > 0.5) {
+        field[c] = (1.0 + dx) * p;
+        force[c] = dz * p - dy * vec2(-p.y, p.x);
+    } else {
+        field[c] = p;
+    }
+}

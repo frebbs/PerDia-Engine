@@ -92,7 +92,7 @@ int flora3i_face_of(DVec3 dir, double *u, double *v)
 
 int flora3_cells_per_side(double radius, float cell, Flora3Layer layer)
 {
-    const double size = SDL_max((double)cell, 1.0) * FLORA3_THIN_SPAN;
+    const double size = SDL_max((double)cell, 1.0) * (double)FLORA3_THIN_SPAN;
     int base = (int)SDL_ceil(radius * (SDL_PI_D * 0.5) / size) * FLORA3_THIN_SPAN;   /* the wood layers': a face's side is a quarter turn */
     base = SDL_clamp(base, FLORA3_THIN_SPAN, 0x01000000);
     if (layer == FLORA3_LAYER_THIN) return base / FLORA3_THIN_SPAN;
@@ -338,8 +338,8 @@ static void place_wood(Placer *p, int face, int i, int j, int n)
     for (int sj = 0; sj < FLORA3_SPOTS; sj++) {
         for (int si = 0; si < FLORA3_SPOTS; si++) {
             const Uint64 h = flora3i_hash(seed, (Uint64)face, (Uint64)i * FLORA3_SPOTS + (Uint64)si, (Uint64)j * FLORA3_SPOTS + (Uint64)sj);
-            const double fu = ((double)si + 0.5 + (flora3i_unit(h, 1) - 0.5) * JITTER) / FLORA3_SPOTS;
-            const double fv = ((double)sj + 0.5 + (flora3i_unit(h, 2) - 0.5) * JITTER) / FLORA3_SPOTS;
+            const double fu = ((double)si + 0.5 + (flora3i_unit(h, 1) - 0.5) * JITTER) / (double)FLORA3_SPOTS;
+            const double fv = ((double)sj + 0.5 + (flora3i_unit(h, 2) - 0.5) * JITTER) / (double)FLORA3_SPOTS;
             const double u = u0 + du * fu, v = v0 + du * fv;
             const double area = flora3i_spread(u, v);   /* a spot's ground here over a spot's at the face's middle */
             Flora3Here here;
@@ -373,8 +373,8 @@ static void place_cover(Placer *p, int face, int i, int j, int n)
     for (int sj = 0; sj < FLORA3_COVER_SPOTS; sj++) {
         for (int si = 0; si < FLORA3_COVER_SPOTS; si++) {
             const Uint64 h = flora3i_hash(seed, (Uint64)face, (Uint64)i * FLORA3_COVER_SPOTS + (Uint64)si, (Uint64)j * FLORA3_COVER_SPOTS + (Uint64)sj);
-            const double fu = ((double)si + 0.5 + (flora3i_unit(h, 1) - 0.5) * JITTER) / FLORA3_COVER_SPOTS;
-            const double fv = ((double)sj + 0.5 + (flora3i_unit(h, 2) - 0.5) * JITTER) / FLORA3_COVER_SPOTS;
+            const double fu = ((double)si + 0.5 + (flora3i_unit(h, 1) - 0.5) * JITTER) / (double)FLORA3_COVER_SPOTS;
+            const double fv = ((double)sj + 0.5 + (flora3i_unit(h, 2) - 0.5) * JITTER) / (double)FLORA3_COVER_SPOTS;
             const double u = u0 + du * fu, v = v0 + du * fv;
             const double area = flora3i_spread(u, v);
             Flora3Here here;

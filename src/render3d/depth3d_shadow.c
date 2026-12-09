@@ -256,7 +256,7 @@ bool depth3_shadow_pass(Depth3 *d, SDL_GPUCommandBuffer *cmd, const Depth3Scene 
         return false;
     }
     const Uint32 casters = (d->cull.skip & RENDERER_SKIP_STREAM) != 0 ? 0u : SDL_min(d->cast_end, d->count);
-    if (on && !skip && (casters > 0 || d->instance_count > 0 || d->terrain_count > 0 || d->model_count > 0 || d->skin_count > 0)) {
+    if (on && !skip && (casters > 0 || d->instance_count > 0 || d->gpu_run_count > 0 || d->terrain_count > 0 || d->model_count > 0 || d->skin_count > 0)) {
         /* Each cascade into its half of the texture: the viewport maps the
          * map's -1..1 there, the scissor keeps every pixel inside it. */
         for (int c = 0; c < DEPTH3_SHADOW_CASCADES; c++) {
