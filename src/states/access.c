@@ -192,6 +192,7 @@ static void access_draw(App *app, float alpha)
         .time    = app->ui_time,
         .draw_backdrop = screen_draw_lights,
         .draw_game     = screen_draw_game_part,
+        .draw_row      = screen_row_hook(),
         .user    = &draw,   /* the address of a local: valid until this function returns, which is after the draw */
     };
     screen_layout_draw(&app->renderer, &app->screens.access.layout, &content);

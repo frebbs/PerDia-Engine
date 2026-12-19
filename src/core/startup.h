@@ -14,6 +14,13 @@
  *                         (exit code STARTUP_CHECK_EXIT_NO_FRAMES).
  *                         Unattended like a snapshot run: no input read,
  *                         no player files written.
+ *        --playtest, --replay   a headless tool run (no window): main()
+ *                         hands the whole command line to playtest_main
+ *                         (core/playtest.h)
+ *        a game's own word  (GAME_HEADLESS_WORD, GAME_HEADLESS_HELP and
+ *                         GAME_HEADLESS_MAIN in its game/game_info.h, all
+ *                         optional): a headless tool of the game's, run by
+ *                         main() with the command line; the labs' --labs
  *        --help           the list above
  *  - remembers the FIRST thing that failed while the game started
  *    (startup_fail; later failures are consequences of the first and are
@@ -78,6 +85,9 @@ typedef enum StartupCommand {
     STARTUP_RUN,          /* start the game (maybe as a --check) */
     STARTUP_EXIT_OK,      /* --version or --help was printed: exit 0 */
     STARTUP_EXIT_USAGE,   /* an unknown argument: the help was printed, exit 2 */
+    STARTUP_PLAYTEST,     /* --playtest or --replay: a headless tool run, no window (core/playtest.h, playtest_main) */
+    STARTUP_WORLD_OPEN,   /* --dump, --why, --diff or --ticks: the World laid open, headless (core/world_open.h, world_open_main) */
+    STARTUP_GAME_TOOL,    /* the game's own headless word (GAME_HEADLESS_WORD in game/game_info.h): main() calls GAME_HEADLESS_MAIN(argc, argv) */
 } StartupCommand;
 
 /* Reads argv (borrowed; nothing is kept). Prints --version and --help. */

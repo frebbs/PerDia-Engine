@@ -19,6 +19,11 @@ static const float OVERCLIP = 1.001f;       /* clip a hair more than needed, so 
 static const float GROUND_PROBE = 0.01f;    /* the ground is looked for at least this far below the feet, metres */
 static const float LEAVING_GROUND = 0.3f;   /* moving away from the ground faster than this (m/s): just jumped */
 static const float TINY_SPEED = 0.003f;     /* slower than this, m/s: at rest */
+/* Climbing out of a liquid (tuned by trying, not derived): */
+static const float CLIMB_REACH = 0.3f;      /* a wall this near ahead (metres) is an edge to climb out over ... */
+static const float CLIMB_MARGIN = 0.15f;    /* ... the jump clears its top by this much ... */
+static const float CLIMB_FORWARD = 3.0f;    /* ... and is held towards it at this, m/s, until it lands */
+static const float CLIMB_WALL_Y = 0.3f;     /* a face whose normal rises more than this is no wall */
 
 PmoveTuning pmove3_default_tuning(void)
 {
@@ -28,6 +33,8 @@ PmoveTuning pmove3_default_tuning(void)
         .move_speed = 10.0f, .crouch_speed = 3.5f, .ground_accelerate = 10.0f, .friction = 4.0f, .stop_speed = 3.1f,
         .air_accelerate = 10.0f, .air_speed_cap = 0.94f, .gravity = 25.0f, .jump_speed = 8.4f, .jump_hold_repeats = true,
         .step_height = 0.55f, .max_slope_degrees = 45.0f, .fly_speed = 9.0f, .fly_response = 8.0f,
+        .wade_speed_scale = 0.6f, .swim_depth = 1.2f, .float_depth = 1.4f, .swim_speed = 4.5f, .swim_response = 6.0f,
+        .swim_drag = 1.5f, .swim_float_speed = 1.5f, .swim_sink_speed = 0.4f, .swim_climb_height = 1.1f,
     };
 }
 
@@ -80,6 +87,13 @@ void pmove3_spawn(PmoveBody *p, const PmoveTuning *t, Vec3 feet, float yaw)
 float pmove3_ground_speed(const PmoveBody *p)
 {
     return SDL_sqrtf(p->vel.x * p->vel.x + p->vel.z * p->vel.z);
+}
+
+void pmove3_shift(PmoveBody *b, Vec3 by)
+{
+    if (b == NULL) return;
+    b->pos = vec3_sub(b->pos, by);
+    b->prev_pos = vec3_sub(b->prev_pos, by);
 }
 
 /* The part of 'v' along the plane of normal 'n' (pushed a hair out of it). */
@@ -309,14 +323,33 @@ static void ease_eye(PmoveBody *p, const PmoveTuning *t, float stepped, float dt
     p->eye = SDL_min(p->eye, pmove3_half(t, p->crouched).y * 2.0f - t->eye_near);
 }
 
-void pmove3_tick(PmoveBody *p, const PmoveTuning *t, const PmoveWorld *w, const PmoveCmd *cmd, float dt)
+/* The liquid's share of the walking speed, 'depth' metres over the feet
+ * (more than 0): from 1 when dry down to wade_speed_scale at swim_depth. */
+static float wade_scale(const PmoveTuning *t, float depth)
+{
+    const float share = t->swim_depth > 0.0f ? SDL_min(depth / t->swim_depth, 1.0f) : 1.0f;
+    return 1.0f - (1.0f - t->wade_speed_scale) * share;
+}
+
+/* While jumping out of a liquid: held towards the edge (the keys do not
+ * steer), so it comes down on top of it once it has risen past it. */
+static void hold_climb(PmoveBody *p)
+{
+    p->vel.x = SDL_sinf(p->yaw) * CLIMB_FORWARD;
+    p->vel.z = SDL_cosf(p->yaw) * CLIMB_FORWARD;
+}
+
+/* Walking, jumping and falling: the land's movement (in a shallow liquid,
+ * 'depth' over 0, slower and braked; during a jump out of one, held). */
+static void walk_tick(PmoveBody *p, const PmoveTuning *t, const PmoveWorld *w, const PmoveCmd *cmd, float dt, float depth)
 {
     crouch(p, t, w, cmd->crouch);
     ground_check(p, t, w, true);
     const bool was_on_ground = p->on_ground;
     const bool jumped = jump(p, t, cmd);
     Vec3 dir;
-    const float wish_speed = wish(p, t, cmd, &dir);
+    float wish_speed = wish(p, t, cmd, &dir);
+    if (depth > 0.0f) wish_speed *= wade_scale(t, depth);
     Vec3 c = pmove3_centre(t, p->pos, p->crouched);
     float stepped = 0.0f;
     if (p->on_ground) {
@@ -328,8 +361,16 @@ void pmove3_tick(PmoveBody *p, const PmoveTuning *t, const PmoveWorld *w, const 
         p->vel = vec3_scale(vec3_normalise(clip_velocity(p->vel, p->ground_normal), vec3(0, 0, 0)), speed);
         stepped = step_slide_move(p, t, w, &c, dt);
     } else {
-        accelerate(p, dir, wish_speed, SDL_min(wish_speed, t->air_speed_cap), t->air_accelerate, dt);
+        if (p->water_jump > 0.0f) hold_climb(p);
+        else accelerate(p, dir, wish_speed, SDL_min(wish_speed, t->air_speed_cap), t->air_accelerate, dt);
         p->vel.y -= t->gravity * dt;
+        if (depth > 0.0f && p->water_jump <= 0.0f && p->vel.y < 0.0f) {
+            /* Falling into a liquid: braked by the share of the box in it.
+             * On purpose not rising: a jump out of a shallow one stays a jump. */
+            const float under = SDL_min(depth / (2.0f * pmove3_half(t, p->crouched).y), 1.0f);
+            const float k = (t->swim_response + t->swim_drag * vec3_length(p->vel)) * under * dt;
+            p->vel = vec3_scale(p->vel, 1.0f / (1.0f + SDL_max(k, 0.0f)));
+        }
         slide_move(p, t, w, &c, dt);
     }
     /* Walking on (not jumping, rising no faster than over a ramp's crest):
@@ -344,6 +385,91 @@ void pmove3_tick(PmoveBody *p, const PmoveTuning *t, const PmoveWorld *w, const 
     }
     if (p->on_ground) p->vel = clip_velocity(p->vel, p->ground_normal);   /* landed: no more falling */
     ease_eye(p, t, stepped, dt);
+    if (p->water_jump > 0.0f) p->water_jump = p->on_ground ? 0.0f : SDL_max(p->water_jump - dt, 0.0f);
+}
+
+/* At the surface, JUMP and forward against a wall: if its top is within
+ * reach (swim_climb_height over the surface) and there is room over it,
+ * jumps just high enough to clear it (v = sqrt(2 g rise)), held towards
+ * it. True if it jumped. 'depth': the liquid over the feet. */
+static bool climb_out(PmoveBody *p, const PmoveTuning *t, const PmoveWorld *w, float depth)
+{
+    if (!(t->gravity > 0.0f) || !(t->swim_climb_height > 0.0f)) return false;
+    const Vec3 half = pmove3_half(t, p->crouched), c = pmove3_centre(t, p->pos, p->crouched);
+    const Vec3 ahead = vec3(SDL_sinf(p->yaw) * CLIMB_REACH, 0.0f, SDL_cosf(p->yaw) * CLIMB_REACH);
+    Trace3 tr;
+    trace(w, c, vec3_add(c, ahead), half, &tr);   /* a wall just ahead ... */
+    if (tr.start_solid || tr.fraction >= 1.0f || SDL_fabsf(tr.normal.y) > CLIMB_WALL_Y) return false;
+    trace(w, c, vec3_add(c, vec3(0.0f, depth + t->swim_climb_height, 0.0f)), half, &tr);   /* ... room over the body ... */
+    if (tr.start_solid) return false;
+    const Vec3 up = tr.end;
+    trace(w, up, vec3_add(up, ahead), half, &tr);   /* ... the wall's top below that ... */
+    if (tr.fraction < 1.0f) return false;
+    const Vec3 over = tr.end;
+    trace(w, over, vec3(over.x, c.y, over.z), half, &tr);   /* ... and ground on it, above the body's middle */
+    if (tr.start_solid || tr.fraction >= 1.0f || !walkable(t, tr.normal)) return false;
+    const float rise = tr.end.y - c.y + CLIMB_MARGIN;
+    p->vel = vec3(0.0f, SDL_sqrtf(2.0f * t->gravity * rise), 0.0f);
+    hold_climb(p);
+    p->water_jump = 2.0f * p->vel.y / t->gravity;   /* up and back down to where it began, at the most */
+    p->on_ground = false;
+    return true;
+}
+
+/* The velocity the keys ask for in a liquid 'depth' over the feet (see
+ * "Liquids" in pmove3d.h). */
+static Vec3 swim_wish(const PmoveBody *p, const PmoveTuning *t, const PmoveCmd *cmd, float depth)
+{
+    const float sy = SDL_sinf(p->yaw), cy = SDL_cosf(p->yaw), sp = SDL_sinf(p->pitch), cp = SDL_cosf(p->pitch);
+    const Vec3 forward = vec3(sy * cp, -sp, cy * cp), right = vec3(cy, 0.0f, -sy);
+    const Vec3 keys = vec3_add(vec3_scale(forward, cmd->forward), vec3_scale(right, cmd->side));
+    const float len = SDL_min(vec3_length(keys), 1.0f);   /* diagonals are not faster */
+    const float speed = (p->speed_scale > 0.0f ? p->speed_scale : 1.0f) * t->swim_speed;
+    Vec3 want = vec3_scale(vec3_normalise(keys, vec3(0, 0, 0)), len * speed);
+    if (depth < p->eye) want.y = SDL_min(want.y, 0.0f);   /* the eye out: looking up does not lift it out */
+    if (cmd->jump) want.y += speed;
+    else if (cmd->crouch) want.y -= speed;
+    else want.y += len > 0.0f ? -t->swim_sink_speed : t->swim_float_speed;
+    /* Never up past floating: the rise eases to a stop with the surface
+     * float_depth over the feet. The ease, response / 4 per second, damps
+     * the rise critically (y'' + r y' + (r^2 / 4) y = 0): it settles
+     * there without bobbing. */
+    return vec3(want.x, SDL_min(want.y, (depth - t->float_depth) * SDL_max(t->swim_response, 0.0f) * 0.25f), want.z);
+}
+
+/* Swimming: no gravity, no friction; the velocity eases to the one wanted. */
+static void swim_tick(PmoveBody *p, const PmoveTuning *t, const PmoveWorld *w, const PmoveCmd *cmd, float dt, float depth)
+{
+    crouch(p, t, w, false);   /* CROUCH dives: the box stands up when it has room */
+    ground_check(p, t, w, true);
+    if (cmd->jump && cmd->forward > 0.0f && depth < p->eye && climb_out(p, t, w, depth)) {
+        walk_tick(p, t, w, cmd, dt, depth);   /* the jump out flies as a jump does */
+        return;
+    }
+    p->jump_held = cmd->jump;
+    const Vec3 want = swim_wish(p, t, cmd, depth);
+    /* Implicit, so steady at any step: v' = want + (v - want) / (1 + k dt). */
+    const Vec3 off = vec3_sub(p->vel, want);
+    const float k = (t->swim_response + t->swim_drag * vec3_length(off)) * dt;
+    p->vel = vec3_add(want, vec3_scale(off, 1.0f / (1.0f + SDL_max(k, 0.0f))));
+    Vec3 c = pmove3_centre(t, p->pos, p->crouched);
+    slide_move(p, t, w, &c, dt);
+    p->pos = feet_of(t, c, p->crouched);
+    ground_check(p, t, w, true);
+    if (p->on_ground) p->vel = clip_velocity(p->vel, p->ground_normal);
+    ease_eye(p, t, 0.0f, dt);
+    p->swimming = true;
+}
+
+void pmove3_tick(PmoveBody *p, const PmoveTuning *t, const PmoveWorld *w, const PmoveCmd *cmd, float dt)
+{
+    const float depth = cmd->liquid > 0.0f ? cmd->liquid : 0.0f;   /* NaN: dry */
+    const bool deep = depth > 0.0f && depth >= t->swim_depth;   /* dry is dry, whatever the tuning */
+    if (p->water_jump > 0.0f && deep && p->vel.y < 0.0f) p->water_jump = 0.0f;   /* fell back in */
+    p->liquid = depth;
+    p->swimming = false;
+    if (deep && p->water_jump <= 0.0f) swim_tick(p, t, w, cmd, dt, depth);
+    else walk_tick(p, t, w, cmd, dt, depth);
 }
 
 void pmove3_fly(PmoveBody *p, const PmoveTuning *t, const PmoveCmd *cmd, float dt)

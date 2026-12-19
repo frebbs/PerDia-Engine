@@ -32,7 +32,7 @@ mygame/
 `engine:` in each example's `world.h` are the ones the engine reads.
 
 ## How a tick works
-`world_update(world, input, dt)` is called 60 times a second with a fixed `dt`. It:
+`world_update(world, inputs, players, dt)` is called 60 times a second with a fixed `dt`; `inputs` holds one `Input` for each of the `players` (a one-player game reads `inputs[0]`, written `input` below). It:
 1. clears the event queue;
 2. moves the player from `input` (`in->move_x`, `in->move_y`, `input_down(in, ACTION_FIRE)`, `input_pressed(in, ACTION_JUMP)`...).
    The actions and their default keys are the engine's (`input/input.h`): arrows or WASD move, **Left Ctrl fires, Space jumps**,

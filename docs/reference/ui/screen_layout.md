@@ -5,9 +5,9 @@
 **Contents**
 
 - [About](#about) · [Example](#example)
-- Types: [`ScreenId`](#screenid), [`ScreenPartKind`](#screenpartkind), [`ScreenBackdrop`](#screenbackdrop), [`ScreenFace`](#screenface), [`ScreenRole`](#screenrole), [`ScreenWords`](#screenwords), [`ScreenPart`](#screenpart), [`ScreenLayout`](#screenlayout), [`ScreenBox`](#screenbox), [`ScreenContent`](#screencontent), [`ScreenFit`](#screenfit)
-- Constants: [`SCREEN_PARTS_MAX`](#screen_parts_max-screen_text_len-screen_words_max), [`SCREEN_TEXT_LEN`](#screen_parts_max-screen_text_len-screen_words_max), [`SCREEN_WORDS_MAX`](#screen_parts_max-screen_text_len-screen_words_max)
-- Functions: [`screen_face_of`](#screen_face_of), [`screen_layout_clear`](#screen_layout_clear), [`screen_part`](#screen_part), [`screen_part_set_text`](#screen_part_set_text), [`screen_layout_add`](#screen_layout_add), [`screen_layout_find`](#screen_layout_find), [`screen_layout_part`](#screen_layout_part), [`screen_layout_remove`](#screen_layout_remove), [`screen_layout_move`](#screen_layout_move), [`screen_part_place`](#screen_part_place), [`screen_part_box`](#screen_part_box), [`screen_words_color`](#screen_words_color), [`screen_words_width`](#screen_words_width), [`screen_words_draw`](#screen_words_draw), [`screen_text`](#screen_text), [`screen_text_width`](#screen_text_width), [`screen_words_theme`](#screen_words_theme), [`screen_layout_place_menu`](#screen_layout_place_menu), [`screen_layout_box`](#screen_layout_box), [`screen_part_draw`](#screen_part_draw), [`screen_layout_draw`](#screen_layout_draw), [`screen_fit_begin`](#screen_fit_begin-screen_fit_end), [`screen_fit_end`](#screen_fit_begin-screen_fit_end)
+- Types: [`ScreenSound`](#screensound), [`ScreenSounds`](#screensounds), [`ScreenId`](#screenid), [`ScreenPartKind`](#screenpartkind), [`ScreenBackdrop`](#screenbackdrop), [`ScreenFace`](#screenface), [`ScreenRole`](#screenrole), [`ScreenWords`](#screenwords), [`ScreenPart`](#screenpart), [`ScreenLayout`](#screenlayout), [`ScreenBox`](#screenbox), [`ScreenContent`](#screencontent), [`ScreenFit`](#screenfit)
+- Constants: [`SCREEN_PARTS_MAX`](#screen_parts_max-screen_text_len-screen_words_max), [`SCREEN_TEXT_LEN`](#screen_parts_max-screen_text_len-screen_words_max), [`SCREEN_WORDS_MAX`](#screen_parts_max-screen_text_len-screen_words_max), [`SCREEN_ROWS_MAX`](#screen_rows_max), [`SCREEN_SOUNDS_MAX`](#screen_sounds_max)
+- Functions: [`screen_sounds_add`](#screen_sounds_add), [`screen_face_of`](#screen_face_of), [`screen_layout_clear`](#screen_layout_clear), [`screen_part`](#screen_part), [`screen_part_set_text`](#screen_part_set_text), [`screen_layout_add`](#screen_layout_add), [`screen_layout_find`](#screen_layout_find), [`screen_layout_part`](#screen_layout_part), [`screen_layout_remove`](#screen_layout_remove), [`screen_layout_move`](#screen_layout_move), [`screen_part_place`](#screen_part_place), [`screen_part_box`](#screen_part_box), [`screen_words_color`](#screen_words_color), [`screen_words_width`](#screen_words_width), [`screen_words_draw`](#screen_words_draw), [`screen_text`](#screen_text), [`screen_text_width`](#screen_text_width), [`screen_words_theme`](#screen_words_theme), [`screen_layout_place_menu`](#screen_layout_place_menu), [`screen_layout_box`](#screen_layout_box), [`screen_part_draw`](#screen_part_draw), [`screen_layout_draw`](#screen_layout_draw), [`screen_layout_rows`](#screen_layout_rows), [`screen_menu_rows`](#screen_menu_rows), [`screen_fit_begin`](#screen_fit_begin-screen_fit_end), [`screen_fit_end`](#screen_fit_begin-screen_fit_end)
 
 ## About
 
@@ -21,7 +21,7 @@ THE CONTENT is apart from the table: a ScreenContent is what the screen shows TH
 
 A SCREEN'S OWN KINDS: a part whose kind is SCREEN_PART_OWN or above (a table of scores, a page of help) is placed and ordered like any other and drawn by the content's draw_own callback, so a screen adds kinds without a change here. states/screen_tables.h names every screen's own kinds and its lines of words. Such a part is usually written for ONE box (its default place and size); screen_fit_begin / screen_fit_end show that drawing in whatever box the layout gives the part now, moved and scaled.
 
-THE HOOKS (game/game_info.h, both optional; ARCHITECTURE.md lists them):
+THE HOOKS (game/game_info.h, each optional; ARCHITECTURE.md lists them):
 
 ```text
 GAME_SCREEN_LAYOUT(screen, layout)   handed the screen's default table
@@ -34,10 +34,41 @@ GAME_SCREEN_LAYOUT(screen, layout)   handed the screen's default table
 GAME_SCREEN_DRAW(renderer, art, screen, part_id, box, time)   draws a
     GAME part: 'part_id' is the id the game gave it, 'box' where the
     layout puts it (a const ScreenBox *, only read during the call),
-    'time' the menus' clock in seconds.
+    'time' the menus' clock in seconds. While it draws, the screen's
+    menu rows are screen_menu_rows' answer (where each row is, its
+    words, which is chosen): a smear behind the chosen row, a mark
+    beside each.
+GAME_SCREEN_ROW_DRAW(renderer, art, screen, row, time)   draws one
+    row's words itself (a const MenuRow *: ui/menu.h): returns true
+    when it drew them, false to leave the row to the engine. Asked for
+    every row a MENU part draws, on every screen, so it looks at
+    'screen' first. (The controls screen's key rows and the
+    achievements' list are drawn by those screens themselves, in the
+    theme's look: neither this hook nor a MENU part's look reaches
+    them.) The engine still places the rows, chooses them with the
+    keys and the pointer, plays their sounds and draws the marks round
+    them (the frame, the numbers, the chosen row's marker: a MENU
+    part's 'look' sets this screen's own marker and colours, or none).
+GAME_SCREEN_TICK(screen, time, dt, sounds)   once a tick (the fixed
+    ticks, not the drawn frames) while 'screen' is the top one: the
+    title and every screen round it, the pause menu too, never a game
+    or the demo. 'time' is the same menus' clock GAME_SCREEN_DRAW is
+    handed, at this tick, and 'dt' the tick's length (GAME_TICK_DT): the
+    tick ran the clock over (time - dt, time], so a sound timed to a
+    picture starts on the tick whose window holds its moment. 'sounds'
+    (a ScreenSounds *, emptied first) is what to start now: the game
+    adds to it with screen_sounds_add, and the engine plays each through
+    the mixer as it plays the menus' own sounds (the settings' volume).
+    A screen left (another opened over it, a game started) is asked
+    nothing more; a sound already started plays to its end.
+    On purpose: 'time' is the menus' clock, not the time since the
+    screen opened, so a sound keeps in step with what GAME_SCREEN_DRAW
+    draws; it starts again from 0 every UI_TIME_WRAP_SECONDS (core/app.h),
+    so once an hour 'time - dt' is just below 0, as the picture's
+    clock restarts with it.
 ```
 
-game/game_info.h is included everywhere, so it only NAMES the types (struct ScreenLayout; struct ScreenBox;) and the game's .c file includes this header. A game naming neither has every screen exactly as it was.
+game/game_info.h is included everywhere, so it only NAMES the types (struct ScreenLayout; struct ScreenBox; struct MenuRow; struct ScreenSounds;) and the game's .c file includes this header. A game naming none of them has every screen exactly as it was.
 
 Ownership: plain data. A ScreenLayout holds its parts, and a part its own words, in arrays inside it (no pointers): copying it copies everything and nothing is allocated. A ScreenContent BORROWS everything it points at for the length of one draw call.
 
@@ -74,6 +105,62 @@ Capacities (not tuning): at most SCREEN_PARTS_MAX parts on a screen; a part's ow
 
 ```c
 enum { SCREEN_PARTS_MAX = 16, SCREEN_TEXT_LEN = 64, SCREEN_WORDS_MAX = 8 };
+```
+
+### `SCREEN_ROWS_MAX`
+
+The most rows any engine screen's menu has (the settings' 22, with room): an array of MenuRow this long holds every row screen_menu_rows can give.
+
+```c
+enum { SCREEN_ROWS_MAX = 32 };
+```
+
+### `SCREEN_SOUNDS_MAX`
+
+The most sounds GAME_SCREEN_TICK may start in one tick (a capacity, not tuning: a beat and a stinger landing on the same tick need two).
+
+```c
+enum { SCREEN_SOUNDS_MAX = 4 };
+```
+
+### `ScreenSound`
+
+One sound for the engine to start: which, how loud (0..1, before the settings' volume) and where (-1 left .. +1 right).
+
+```c
+typedef struct ScreenSound {
+    SfxId id;
+    float volume;
+    float pan;
+} ScreenSound;
+```
+
+### `ScreenSounds`
+
+What a screen's GAME_SCREEN_TICK asks to start this tick: plain data in a fixed array (nothing allocated), emptied by the engine before the hook fills it with screen_sounds_add, read by the engine after.
+
+```c
+typedef struct ScreenSounds {
+    ScreenSound sound[SCREEN_SOUNDS_MAX];
+    int         count;
+} ScreenSounds;
+```
+
+### `screen_sounds_add`
+
+Adds sound 'id' to '\*s', 'volume' clamped to 0..1 and 'pan' to -1..1. False (and nothing added) when '\*s' is full or 'id' is not a sound.
+
+Example (a game's GAME_SCREEN_TICK; a beat each second of the clock):
+
+```text
+void my_screen_tick(int screen, float time, float dt, ScreenSounds *sounds)
+{
+    if (screen == SCREEN_TITLE && SDL_floorf(time) != SDL_floorf(time - dt)) screen_sounds_add(sounds, SFX_BEAT, 0.8f, 0.0f);
+}
+```
+
+```c
+bool screen_sounds_add(ScreenSounds *s, SfxId id, float volume, float pan);
 ```
 
 ### `ScreenId`
@@ -205,6 +292,8 @@ PANEL     the box's middle       -                the box's width    its height 
 BACKDROP  -                      -                -                  -           -
 ```
 
+A MENU part's 'look' is this screen's own colours for its rows and its own marker for the chosen one (ui/menu.h's MenuLook; all zero: the theme's). The other kinds do not read it.
+
 A VEIL's colour is its words' (SCREEN_ROLE_OWN and a colour with some opacity, as a rule); a PANEL's frame is.
 
 Words that are drawn smaller to fit keep their middle at the same height.
@@ -220,6 +309,7 @@ typedef struct ScreenPart {
     ScreenBackdrop backdrop;   /* BACKDROP only */
     UiBackdrop     code;       /* BACKDROP with SCREEN_BACKDROP_CODE: the picture (ui_backdrop_stars(7u), ui_backdrop_grid()...). In the part, not the layout: a table may then hold two (a sky, and a DIM veil later in the order), and a part is still a few hundred bytes in a table of 16 */
     ScreenWords    words;
+    MenuLook       look;       /* MENU only: its rows' colours and the chosen row's marker (zero: the theme's) */
     char           text[SCREEN_TEXT_LEN];   /* TEXT: its own words ("" for the content's line 'id') */
 } ScreenPart;
 ```
@@ -266,7 +356,9 @@ typedef struct ScreenContent {
     void (*draw_game)(Renderer *r, int part_id, ScreenBox box, float time, void *user);
     /* A part of a screen's own kind. */
     void (*draw_own)(Renderer *r, const ScreenPart *part, ScreenBox box, void *user);
-    void *user;                            /* handed to the three callbacks: whatever they need (BORROWED) */
+    /* MENU: one row's words drawn by the screen's owner (true: drawn; false: the engine draws them). NULL: the engine draws every row. */
+    MenuRowDraw draw_row;
+    void *user;                            /* handed to the four callbacks: whatever they need (BORROWED) */
 } ScreenContent;
 ```
 
@@ -446,6 +538,30 @@ Draws every part in order: the screen.
 
 ```c
 void screen_layout_draw(Renderer *r, const ScreenLayout *l, const ScreenContent *c);
+```
+
+**The menu's rows (ui/screen_layout_draw.c)**
+
+### `screen_layout_rows`
+
+Fills 'out' (room for 'max') with the rows of the layout's MENU part as they are drawn with this content (ui/menu.h's menu_rows: each row's band, where its words go, its words, whether it is chosen) and returns how many. 0 for no MENU part, no content or no menu. The rows' 'item' pointers are the content's, BORROWED.
+
+```c
+int screen_layout_rows(const ScreenLayout *l, const ScreenContent *c, MenuRow *out, int max);
+```
+
+### `screen_menu_rows`
+
+The same for the screen being drawn NOW: while screen_layout_draw or screen_part_draw runs (inside a GAME part's drawing: the game's GAME_SCREEN_DRAW hook, or a row's), the rows of that screen's menu; 0 at any other time. On purpose: the GAME_SCREEN_DRAW hook is handed a box, not the screen's layout and content, and this asks for them without a new argument every game would have to take; the screen being drawn is a file-static pointer pair, set and put back round each part's drawing (one screen drawn inside another's part gives its own). One thread: the screens are drawn on the main thread.
+
+```text
+MenuRow rows[SCREEN_ROWS_MAX];
+const int n = screen_menu_rows(rows, SCREEN_ROWS_MAX);
+for (int i = 0; i < n; i++) if (rows[i].chosen) smear(r, rows[i].left, rows[i].top, rows[i].width, rows[i].height);
+```
+
+```c
+int screen_menu_rows(MenuRow *out, int max);
 ```
 
 **A drawing made for one box, shown in another (ui/screen_layout_draw.c)**

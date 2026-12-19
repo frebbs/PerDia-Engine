@@ -162,13 +162,13 @@ static void draw_row(Renderer *r, const App *app, int i, float y, bool selected)
     bool done = a->unlocked[i];
 
     const UiTheme *look = ui_theme();
-    if (selected && look->selector != UI_SELECT_CHEVRONS) {
+    if (selected && (look->selector == UI_SELECT_HOLO || look->selector == UI_SELECT_BAR)) {
         /* The holographic look: a faint bar in a thin faceted frame, steady. */
         const float hw = tune.achievements_row_width * 0.5f + tune.achievements_select_pad, hh = tune.achievements_row_height * 0.5f - tune.achievements_select_inset;
         const Vec2 mid = vec2(cx, y + tune.achievements_row_height * 0.5f - tune.achievements_select_dy);
         renderer_rect(r, mid, 2.0f * hw, 2.0f * hh, color_with_alpha(look->line, look->line.a * tune.holo_bar_alpha));
         ui_faceted_frame(r, vec2(mid.x - hw, mid.y - hh), vec2(2.0f * hw, 2.0f * hh), look->frame_chamfer, look->line_width, look->line);
-    } else if (selected) {
+    } else if (selected && look->selector == UI_SELECT_CHEVRONS) {
         const float hw = tune.achievements_row_width * 0.5f + tune.achievements_select_pad, hh = tune.achievements_row_height * 0.5f - tune.achievements_select_inset;
         const Vec2 box[4] = { { -hw, -hh }, { hw, -hh }, { hw, hh }, { -hw, hh } };
         float pulse = tune.achievements_select_pulse_base + tune.achievements_select_pulse_amp * SDL_sinf(app->ui_time * tune.achievements_select_pulse_speed);
@@ -267,6 +267,7 @@ static void achievements_draw(App *app, float alpha)
         .time    = app->ui_time,
         .draw_backdrop = screen_draw_title_loop,
         .draw_game     = screen_draw_game_part,
+        .draw_row      = screen_row_hook(),
         .draw_own      = achievements_own,
         .user    = &draw,   /* the address of a local: valid until this function returns, which is after the draw */
     };

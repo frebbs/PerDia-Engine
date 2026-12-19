@@ -232,6 +232,53 @@ static void draw_ammo(Depth3 *d, const Frame3 *f, bool skinned, float time, Prop
     *solid = (Props3Solid){ vec3(0, a.half.y, 0), a.half };
 }
 
+static void draw_armour(Depth3 *d, const Frame3 *f, bool skinned, float time, Props3Solid *solid, Frame3 *at)
+{
+    Props3Armour a = props3_armour_default();
+    a.skin = skin_if(skinned, PLATING, METAL, 0.3f);
+    *at = frame3_move(*f, vec3(0, 0.5f + 0.08f * SDL_sinf(time * 2.0f + 1.0f), 0));
+    props3_armour(d, at, &a);
+    *solid = (Props3Solid){ vec3(0, a.half.y + 0.03f, 0), vec3(a.half.x + 0.1f, a.half.y + 0.03f, a.half.z) };
+}
+
+/* The rig's humanoid with PROPORTIONS: one figure drawn three times, as it
+ * stands, lanky and squat. The rig has no skin, so both rows draw alike. */
+static void draw_figure(Depth3 *d, const Frame3 *f, float time, const Props3Proportions *build, Props3Solid *solid, Frame3 *at)
+{
+    Props3Humanoid h = props3_humanoid_default();
+    h.build = *build;
+    const Props3Pose pose = props3_pose_walk(time * 2.0f, 0.5f);
+    Props3Limbs limbs;
+    props3_humanoid_limbs(d, f, &h, &pose, &limbs);
+    *at = *f;
+    *solid = (Props3Solid){ vec3(0, 0.9f, 0), vec3(0.3f, 0.9f, 0.2f) };   /* about a person's box */
+}
+
+static void draw_figure_standard(Depth3 *d, const Frame3 *f, bool skinned, float time, Props3Solid *solid, Frame3 *at)
+{
+    (void)skinned;
+    const Props3Proportions standard = { 0 };
+    draw_figure(d, f, time, &standard, solid, at);
+}
+
+static void draw_figure_lanky(Depth3 *d, const Frame3 *f, bool skinned, float time, Props3Solid *solid, Frame3 *at)
+{
+    (void)skinned;
+    const Props3Proportions lanky = { .upper_arm = 1.25f, .forearm = 1.3f, .thigh = 1.25f, .shin = 1.3f, .torso = 1.2f,
+                                      .head = 0.85f, .arm_width = 0.7f, .leg_width = 0.7f, .torso_width = 0.8f,
+                                      .shoulders = 0.85f, .hips = 0.8f };
+    draw_figure(d, f, time, &lanky, solid, at);
+}
+
+static void draw_figure_squat(Depth3 *d, const Frame3 *f, bool skinned, float time, Props3Solid *solid, Frame3 *at)
+{
+    (void)skinned;
+    const Props3Proportions squat = { .upper_arm = 0.8f, .forearm = 0.75f, .thigh = 0.65f, .shin = 0.6f, .torso = 0.85f,
+                                      .head = 1.25f, .arm_width = 1.4f, .leg_width = 1.4f, .torso_width = 1.35f,
+                                      .shoulders = 1.25f, .hips = 1.3f };
+    draw_figure(d, f, time, &squat, solid, at);
+}
+
 static void draw_lamp(Depth3 *d, const Frame3 *f, bool skinned, float time, Props3Solid *solid, Frame3 *at)
 {
     Props3Lamp l = props3_lamp_default();
@@ -399,11 +446,11 @@ typedef struct Slot {
 } Slot;
 
 static const Slot PAGE_0[] = {
-    { draw_crate, SLOT_FLOOR, -5.7f, 0.5f, true },          { draw_barrel_rolling, SLOT_FLOOR, -4.1f, 0.0f, false },
-    { draw_barrel_hazard, SLOT_FLOOR, -2.7f, 0.0f, true },  { draw_pillar, SLOT_FLOOR, -1.4f, 0.0f, true },
-    { draw_panel, SLOT_FLOOR, 0.1f, 0.0f, true },           { draw_rock, SLOT_FLOOR, 1.7f, 0.0f, false },
-    { draw_health, SLOT_FLOOR, 3.1f, 0.0f, true },          { draw_ammo, SLOT_FLOOR, 4.3f, 0.0f, true },
-    { draw_lamp, SLOT_FLOOR, 5.6f, 0.0f, true },
+    { draw_crate, SLOT_FLOOR, -5.9f, 0.5f, true },          { draw_barrel_rolling, SLOT_FLOOR, -4.5f, 0.0f, false },
+    { draw_barrel_hazard, SLOT_FLOOR, -3.2f, 0.0f, true },  { draw_pillar, SLOT_FLOOR, -2.1f, 0.0f, true },
+    { draw_panel, SLOT_FLOOR, -0.9f, 0.0f, true },          { draw_rock, SLOT_FLOOR, 0.6f, 0.0f, false },
+    { draw_health, SLOT_FLOOR, 2.0f, 0.0f, true },          { draw_ammo, SLOT_FLOOR, 3.2f, 0.0f, true },
+    { draw_armour, SLOT_FLOOR, 4.4f, 0.0f, true },          { draw_lamp, SLOT_FLOOR, 5.8f, 0.0f, true },
 };
 static const Slot PAGE_1[] = {
     { draw_arch_door, SLOT_FLOOR, -4.6f, 0.0f, false }, { draw_console, SLOT_FLOOR, -1.8f, 3.1416f, true },
@@ -417,6 +464,8 @@ static const Slot PAGE_2[] = {
 };
 static const Slot PAGE_3[] = {
     { draw_rubble, SLOT_FLOOR, -4.0f, 0.0f, true }, { draw_hull, SLOT_FLOOR, 2.6f, 2.5f, false },
+    { draw_figure_standard, SLOT_FLOOR, -1.7f, 0.0f, true }, { draw_figure_lanky, SLOT_FLOOR, -0.7f, 0.0f, true },
+    { draw_figure_squat, SLOT_FLOOR, 0.2f, 0.0f, true },
 };
 #define SLOTS(table) (int)(sizeof(table) / sizeof (table)[0])   /* bytes of the table / bytes of one slot */
 
@@ -504,17 +553,17 @@ static void draw_stage(const LabPropsSkin *s, Depth3 *d, Renderer *r, float time
 static void draw_hud(const LabPropsSkin *s, Renderer *r, bool drawn)
 {
     static const char *const PAGE_NAMES[LAB_PROPS_SKIN_PAGES] = {
-        "CRATE - ROLLING BARREL - HAZARD BARREL - PILLAR - WALL PANEL - ROCK - HEALTH - AMMO - LAMP POST",
+        "CRATE - ROLLING BARREL - HAZARD BARREL - PILLAR - WALL PANEL - ROCK - HEALTH - AMMO - ARMOUR - LAMP POST",
         "ARCH AND SLIDING DOOR - CONSOLE - VENT - LOCKER - TANK",
         "PIPE RUN (ON THE WALL) - CEILING LIGHT - RAILING - GIRDER - TRUSS",
-        "RUBBLE - HULL FRAGMENT",
+        "RUBBLE - HULL FRAGMENT - HUMANOID: STANDARD, LANKY, SQUAT",
     };
     renderer_rect(r, vec2((float)GAME_WIDTH * 0.5f, HUD_Y + HUD_STEP * 0.9f), (float)GAME_WIDTH, HUD_STEP * 2.8f, (Color){ 0, 0, 0, 0.55f });
     const char *first = !drawn ? "NO LIT PASS HERE (NO GPU): NOTHING 3D IS DRAWN"
                       : s->plain ? "SKINS OFF: BOTH ROWS IN THEIR FLAT COLOURS"
                                  : PAGE_NAMES[page_shown(s)];
-    font_draw_text(r, first, vec2(HUD_X, HUD_Y), HUD_SIZE, FONT_ALIGN_LEFT, HUD_TEXT);
-    font_draw_text(r, "BACK ROW: PLAIN   FRONT ROW: SKINNED, THE PICTURES RIDE WITH EACH PROP   FIRE: PAGE   ALT: SKINS   W: SOLIDS",
+    lab_text(r, first, vec2(HUD_X, HUD_Y), HUD_SIZE, FONT_ALIGN_LEFT, HUD_TEXT);
+    lab_text(r, "BACK ROW: PLAIN   FRONT ROW: SKINNED, THE PICTURES RIDE WITH EACH PROP   FIRE: PAGE   ALT: SKINS   W: SOLIDS",
                    vec2(HUD_X, HUD_Y + HUD_STEP), HUD_SIZE, FONT_ALIGN_LEFT, HUD_DIM);
 }
 

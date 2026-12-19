@@ -30,7 +30,7 @@
 static GameEvent ev(EventType type)
 {
     return (GameEvent){ .type = type, .wave = 1, .lives = 3, .score = 0,
-                        .difficulty = DIFFICULTY_NORMAL, .x = 960.0f };
+                        .difficulty = DIFFICULTY_NORMAL, .place = EVENT_PLACE_SCREEN, .screen_x = 960.0f };
 }
 
 /* ---------------------------------------------------------------------------
@@ -80,18 +80,27 @@ static void test_bus(void)
     CHECK(q.count == 0 && q.dropped == 1);
 }
 
-/* The events that make a sound play the right one, panned by x. */
+/* The events that make a sound play the right one, panned by their place:
+ * across the screen by screen_x; centred when nowhere or in the world (the
+ * mixer pans those from its listener: tests/test_sound3d.c). */
 static void test_sound_mapping(void)
 {
     SfxId id;
     float vol, pan;
     GameEvent e = ev(EVT_SHOT_FIRED);
-    e.x = 0.0f;
+    e.screen_x = 0.0f;
     CHECK(sound_for_event(&e, &id, &vol, &pan) && pan == -1.0f);
 #ifndef GAME_SOUND_FOR_EVENT
     CHECK(id == SFX_SHOT);   /* (a game with that hook may give its shot a sound of its own) */
 #endif
     e = ev(EVT_SHOT_FIRED);
+    CHECK(sound_for_event(&e, &id, &vol, &pan) && pan == 0.0f);
+    e.screen_x = (float)GAME_WIDTH;
+    CHECK(sound_for_event(&e, &id, &vol, &pan) && pan == 1.0f);
+    e.place = EVENT_PLACE_NONE;   /* the same x, but no place: centred, not guessed from the number */
+    CHECK(sound_for_event(&e, &id, &vol, &pan) && pan == 0.0f);
+    e.place = EVENT_PLACE_WORLD;
+    e.at = vec3(-50.0f, 0.0f, 0.0f);
     CHECK(sound_for_event(&e, &id, &vol, &pan) && pan == 0.0f);
     e = ev(EVT_PLAYER_HIT);
     CHECK(sound_for_event(&e, &id, &vol, &pan) && id == SFX_PLAYER_EXPLODE);

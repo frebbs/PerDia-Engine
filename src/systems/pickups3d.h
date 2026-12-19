@@ -51,8 +51,8 @@
 
 /* The pool's fixed sizes (they size the arrays in a Pickups3). */
 enum {
-    PICKUPS3_MAX = 64,       /* pickups a Pickups3 holds */
-    PICKUPS3_EVENTS = 32,    /* events kept a tick (more are counted in 'dropped') */
+    PICKUPS3_MAX = 512,      /* pickups a Pickups3 holds (a large level's; was 64 before 0.141) */
+    PICKUPS3_EVENTS = 128,   /* events kept a tick (more are counted in 'dropped') */
 };
 
 /* One pickup of the pool (Pickups3.items): the game reads it to draw it. */

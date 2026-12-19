@@ -302,6 +302,12 @@ Props3Ammo props3_ammo_default(void)
                          .lid = { { 0.24f, 0.28f, 0.14f, 1 }, 0 } };
 }
 
+Props3Armour props3_armour_default(void)
+{
+    return (Props3Armour){ .half = vec3(0.22f, 0.26f, 0.09f), .plate = { { 0.45f, 0.55f, 0.68f, 1 }, 0.1f },
+                           .trim = { { 0.22f, 0.26f, 0.32f, 1 }, 0 }, .badge = { { 0.2f, 0.9f, 1.0f, 1 }, 1.2f } };
+}
+
 void props3_health(Depth3 *d, const Frame3 *f, const Props3Health *hb)
 {
     const Vec3 h = hb->half;
@@ -340,6 +346,25 @@ void props3_ammo(Depth3 *d, const Frame3 *f, const Props3Ammo *a)
         shape_prism_in(d, &u, vec3(x, z, 2 * h.y + 0.05f), 0.03f, 0.05f, 6, a->rounds_paint);
         shape_spike_in(d, &u, vec3(x, z, 2 * h.y + 0.1f), 0.02f, 0.04f, a->rounds_paint);
     }
+    props3i_skin_end(&k);
+}
+
+void props3_armour(Depth3 *d, const Frame3 *f, const Props3Armour *a)
+{
+    const Vec3 h = a->half;
+    const Props3Skinned k = props3i_skin_begin(d, f, &a->skin);
+    /* The breastplate: wider at the shoulders than the waist, on a thin base plate to stand on. */
+    shape_box_in(d, f, vec3(0, 0.015f, 0), vec3(h.x * 0.9f, 0.015f, h.z * 2.0f), props3i_skin_paint(&k, a->skin.trim, a->trim));
+    shape_taper_in(d, f, vec3(0, 0.03f + h.y, 0), h.y, h.x, h.z, h.x * 0.72f, h.z * 0.9f, props3i_skin_paint(&k, a->skin.body, a->plate));
+    /* The shoulder plates, tipped out a little, and a rim along the neck edge. */
+    for (int s = -1; s <= 1; s += 2) {
+        const Frame3 pad = frame3_turn(frame3_move(*f, vec3((float)s * (h.x + 0.01f), 0.03f + 2.0f * h.y - 0.02f, 0)), 0, 0, (float)s * -0.35f);
+        shape_box_in(d, &pad, vec3((float)s * 0.05f, 0, 0), vec3(0.09f, 0.02f, h.z * 1.3f), props3i_skin_paint(&k, a->skin.trim, a->trim));
+    }
+    shape_box_in(d, f, vec3(0, 0.03f + 2.0f * h.y, 0), vec3(h.x * 0.3f, 0.012f, h.z), props3i_skin_paint(&k, a->skin.trim, a->trim));
+    /* The badge: proud of the plate's face (+z) by a hair, so it never fights it for depth. */
+    (void)props3i_skin_paint(&k, 0, a->badge);   /* never skinned */
+    shape_box_in(d, f, vec3(0, 0.03f + h.y * 1.1f, h.z + 0.006f), vec3(h.x * 0.22f, h.y * 0.28f, 0.004f), a->badge);
     props3i_skin_end(&k);
 }
 

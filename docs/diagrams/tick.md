@@ -1,7 +1,6 @@
 # One tick
 
-The rules run 60 times a second with a fixed `dt` (`states/play.c`, `play_update`; the demo screen does the same with
-the bot's input). `world_update` reads the input and the World, changes the World and queues events; it never draws,
+The rules run 60 times a second with a fixed `dt` (`states/play.c`, `play_update`; the demo screen does the same, its input coming from the bot). `world_update` reads the input and the World, changes the World and queues events; it never draws,
 plays a sound, reads a file or allocates. The App then hands the events to the listeners subscribed in `core/app.c`.
 
 ```mermaid
@@ -12,8 +11,8 @@ sequenceDiagram
     participant Bus as core/events.c (event bus)
     participant L as listeners
     In->>Play: Input (actions, axes, mouse) for this tick
-    Play->>Play: world_set_speed, world_apply_autofire on a copy
-    Play->>W: world_update(world, input, dt)
+    Play->>Play: world_set_speed, players_tick (each player's agent fills its Input; the person's adds autofire)
+    Play->>W: world_update(world, inputs, players, dt)
     W->>W: events_clear, move, collide, score (systems/run.h)
     W->>W: events_push(GameEvent) for what happened
     Play->>Bus: app_dispatch_events

@@ -77,8 +77,9 @@ static bool pick_target(const World *w, Vec3 eye, Vec3 *at)
     return found;
 }
 
-void demo_bot_input(const World *w, Input *in, Uint64 tick)
+void demo_bot_input(const World *w, int player, Input *in, Uint64 tick)
 {
+    (void)player;   /* one player */
     for (int a = 0; a < ACTION_COUNT; a++) {
         in->was_down[a] = in->down[a];
         in->down[a] = false;

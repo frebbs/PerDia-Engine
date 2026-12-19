@@ -163,12 +163,12 @@ static void draw_hud(const LabWormhole *s, Renderer *r, bool drawn)
 {
     renderer_rect(r, vec2((float)GAME_WIDTH * 0.5f, HUD_Y + HUD_STEP * 1.3f), (float)GAME_WIDTH, HUD_STEP * 4.6f,
                   (Color){ 0, 0, 0, 0.55f });
-    font_draw_text(r, drawn ? "ANOTHER GALAXY THROUGH THE SPHERE - BOTH SKIES WOUND ROUND ITS EDGE"
+    lab_text(r, drawn ? "ANOTHER GALAXY THROUGH THE SPHERE - BOTH SKIES WOUND ROUND ITS EDGE"
                             : "NO LIT PASS HERE (NO GPU): NOTHING 3D IS DRAWN",
                    vec2(HUD_X, HUD_Y), HUD_SIZE, FONT_ALIGN_LEFT, HUD_TEXT);
-    font_draw_text(r, LENS_WORDS[s->lens], vec2(HUD_X, HUD_Y + HUD_STEP), HUD_SIZE, FONT_ALIGN_LEFT, HUD_DIM);
-    font_draw_text(r, SIZE_WORDS[s->size], vec2(HUD_X, HUD_Y + HUD_STEP * 2.0f), HUD_SIZE, FONT_ALIGN_LEFT, HUD_DIM);
-    font_draw_text(r, "ALT: THE NEXT LENS   FIRE: THE NEXT SIZE   MOVE: LOOK ROUND", vec2(HUD_X, HUD_Y + HUD_STEP * 3.0f),
+    lab_text(r, LENS_WORDS[s->lens], vec2(HUD_X, HUD_Y + HUD_STEP), HUD_SIZE, FONT_ALIGN_LEFT, HUD_DIM);
+    lab_text(r, SIZE_WORDS[s->size], vec2(HUD_X, HUD_Y + HUD_STEP * 2.0f), HUD_SIZE, FONT_ALIGN_LEFT, HUD_DIM);
+    lab_text(r, "ALT: THE NEXT LENS   FIRE: THE NEXT SIZE   MOVE: LOOK ROUND", vec2(HUD_X, HUD_Y + HUD_STEP * 3.0f),
                    HUD_SIZE, FONT_ALIGN_LEFT, HUD_DIM);
 }
 

@@ -81,8 +81,13 @@ static void test_bob_and_pool(void)
         CHECK(y >= ps.cfg.lift - 1e-5f && y <= ps.cfg.lift + ps.cfg.bob + 1e-5f);
     }
     CHECK(pickups3_spin(&ps, 0, 1.0f) != pickups3_spin(&ps, 0, 2.0f));
-    for (int i = 1; i < PICKUPS3_MAX; i++) (void)pickups3_add(&ps, PK_AMMO, 1, vec3(0, 0, 0), 0.0f);
+    for (int i = 1; i < PICKUPS3_MAX; i++) (void)pickups3_add(&ps, PK_AMMO, 1, vec3((float)i * 2.0f, 0, 0), 0.0f);
     CHECK(pickups3_add(&ps, PK_AMMO, 1, vec3(0, 0, 0), 0.0f) == -1 && ps.dropped == 1);
+    /* The full pool (0.141: PICKUPS3_MAX is 512) ticks, and a body at the last one takes it alone. */
+    pickups3_tick(&ps, 1.0f / 60.0f);
+    const float last = (float)(PICKUPS3_MAX - 1) * 2.0f;
+    CHECK(ps.event_count == 0 && pickups3_collect(&ps, 1, vec3(last, 0.9f, 0), vec3(0.4f, 0.9f, 0.4f), NULL, NULL) == 1);
+    CHECK(ps.event_count == 1 && ps.events[0].pickup == PICKUPS3_MAX - 1 && !pickups3_present(&ps, PICKUPS3_MAX - 1));
 }
 
 /* A want callback that tells pickups apart by INDEX: it refuses the one the

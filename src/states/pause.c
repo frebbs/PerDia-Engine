@@ -69,7 +69,7 @@ static void pause_update(App *app, float dt)
             state_push(app, STATE_SETTINGS);
         } else {
             app_record_progress(app);   /* a quit game's score still counts */
-            app_between_ticks(app);     /* and the game's files get their last turn before the World is left */
+            app_play_left(app, GAME_PLAY_LEFT_TITLE);   /* and the game's files get their last turn before the World is left */
             state_reset(app, STATE_TITLE);
         }
         return;
@@ -96,6 +96,7 @@ static void pause_draw(App *app, float alpha)
         .time    = app->ui_time,
         .draw_backdrop = screen_draw_lights,   /* (only if a game adds a BACKDROP part: the default has none) */
         .draw_game     = screen_draw_game_part,
+        .draw_row      = screen_row_hook(),
         .user    = &draw,   /* the address of a local: valid until this function returns, which is after the draw */
     };
     screen_layout_draw(&app->renderer, &app->screens.pause.layout, &content);

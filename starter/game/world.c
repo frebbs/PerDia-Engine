@@ -14,13 +14,15 @@
 #include <SDL3/SDL.h>
 #include "core/tuning.h"   /* tune.*: the numbers in data/tuning.cfg */
 #include "systems/run.h"   /* run_speed_percent, run_cheat_switch */
+#include "audio/audio3d.h"        /* AudioScene: where the World is heard from */
+#include "render3d/orient3d.h"    /* basis3_from_yaw_pitch_roll: the ears face the view */
 
 /* Adds an event to this tick's queue, with the snapshot every event carries
  * (wave, lives, score...), so a listener never has to look back into the World. */
 static void emit(World *w, EventType type, int value, Vec3 at)
 {
     GameEvent e = {
-        .type = type, .value = value, .x = at.x,
+        .type = type, .value = value, .place = EVENT_PLACE_WORLD, .at = at,
         .wave = w->wave, .difficulty = (int)w->difficulty, .mode = (int)w->mode,
         .flawless = true, .perfect = true,
         .cheated = w->cheated || w->demo,
@@ -87,12 +89,34 @@ static void look_and_move(World *w, const Input *in, float dt)
     pmove3_tick(b, &w->move, &pw, &cmd, dt);
 }
 
-void world_update(World *w, const Input *in, float dt)
+void world_update(World *w, const Input *in, int players, float dt)
 {
+    (void)players;   /* one player: 'in' is in[0]. A game of more reads in[1], in[2]... */
     events_clear(&w->events);
     w->time       += dt;
     w->phase_time += dt;
     if (w->phase == PHASE_PLAYING) look_and_move(w, in, dt);
+}
+
+/* ---- Where the World is heard from (GAME_AUDIO_SCENE) ---------------------------- */
+
+/* The occluder: a wall between the ears and a sound (its point lifted half a
+ * metre off the floor) muffles it. 'user' is the World, only read. */
+static float occlusion_cb(void *user, Vec3 ear, Vec3 at)
+{
+    const Vec3 to = vec3_add(at, vec3(0.0f, 0.5f, 0.0f));
+    Trace3 t;
+    world_trace(user, ear, to, vec3(0.0f, 0.0f, 0.0f), &t);
+    return (t.start_solid || t.fraction < 0.999f) ? 1.0f : 0.0f;
+}
+
+bool starter_audio_scene(const World *w, AudioScene *out)
+{
+    const Basis3 b = basis3_from_yaw_pitch_roll(world_yaw(w, 1.0f), world_pitch(w, 1.0f), 0.0f);
+    out->listener = (AudioListener){ .pos = world_eye(w, 1.0f), .forward = b.forward, .up = b.up };
+    out->occluder = occlusion_cb;
+    out->user = (void *)w;   /* the occluder only reads it; the cast drops 'const' for the callback's pointer */
+    return true;             /* no reverb zones: a game adds its rooms' (audio/sound3d.h, AudioRoomZone) */
 }
 
 /* ---- The view between ticks ----------------------------------------------------- */

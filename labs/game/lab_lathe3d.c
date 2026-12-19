@@ -405,12 +405,12 @@ static void draw_hud(const LabLathe3d *s, Renderer *r, bool drawn)
     } else {
         snprintf(line, sizeof line, "%d SEGMENTS   NO LIT PASS HERE (NO GPU): NOTHING 3D IS DRAWN", lab_lathe3d_segments(s));
     }
-    font_draw_text(r, line, vec2(HUD_X, y), HUD_SIZE, FONT_ALIGN_LEFT, HUD_TEXT);
+    lab_text(r, line, vec2(HUD_X, y), HUD_SIZE, FONT_ALIGN_LEFT, HUD_TEXT);
     y += HUD_STEP;
-    font_draw_text(r, "A PROFILE TURNED ROUND AN AXIS - A BEAM SWEPT ALONG A PATH - A ROW OF WINDOWS",
+    lab_text(r, "A PROFILE TURNED ROUND AN AXIS - A BEAM SWEPT ALONG A PATH - A ROW OF WINDOWS",
                    vec2(HUD_X, y), HUD_SIZE, FONT_ALIGN_LEFT, HUD_DIM);
     y += HUD_STEP;
-    font_draw_text(r, s->frozen ? "FIRE: SEGMENTS   ALT: TURN AGAIN" : "FIRE: SEGMENTS   ALT: STOP TURNING",
+    lab_text(r, s->frozen ? "FIRE: SEGMENTS   ALT: TURN AGAIN" : "FIRE: SEGMENTS   ALT: STOP TURNING",
                    vec2(HUD_X, y), HUD_SIZE, FONT_ALIGN_LEFT, HUD_DIM);
 }
 

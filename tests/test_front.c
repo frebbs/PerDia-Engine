@@ -54,6 +54,23 @@ static void test_table(void)
     CHECK(m.count == FRONT_MENU_MAX);
 }
 
+static void test_insert(void)
+{
+    FrontMenu m;
+    front_menu_clear(&m);
+    CHECK(front_menu_insert(&m, 5, "B", NULL, 2));    /* past the end: clamped, the only row */
+    CHECK(front_menu_insert(&m, 0, "A", "v", 1));     /* at the top */
+    CHECK(front_menu_insert(&m, -3, "Z", NULL, 0));   /* below 0: clamped to the top */
+    CHECK(front_menu_insert(&m, 2, "C", NULL, 3));    /* between rows */
+    CHECK(m.count == 4);
+    CHECK(strcmp(m.items[0].words, "Z") == 0 && strcmp(m.items[1].words, "A") == 0);
+    CHECK(strcmp(m.items[2].words, "C") == 0 && strcmp(m.items[3].words, "B") == 0);
+    CHECK(strcmp(m.items[1].value, "v") == 0 && front_menu_action(&m, 3) == 2);
+    while (m.count < FRONT_MENU_MAX) CHECK(front_menu_insert(&m, 0, "MORE", NULL, 9));
+    CHECK(!front_menu_insert(&m, 0, "ONE TOO MANY", NULL, 9) && m.count == FRONT_MENU_MAX);
+    CHECK(strcmp(m.items[0].words, "MORE") == 0);
+}
+
 static void test_default_rows(void)
 {
     FrontMenu m;
@@ -122,6 +139,20 @@ static void test_game_routes(void)
     /* An answer that is no route. */
     CHECK(front_route(FR_NEW, &none, FRONT_ROUTE_COUNT) == FRONT_ROUTE_NONE);
     CHECK(front_route(FR_NEW, NULL, FRONT_ROUTE_QUIT) == FRONT_ROUTE_QUIT);
+    /* The title route is kept like the others (a game's play hook answers it to go back to the title). */
+    CHECK(front_route(FR_NEW, &none, FRONT_ROUTE_TITLE) == FRONT_ROUTE_TITLE);
+    CHECK(front_route(FR_NEW, &story, FRONT_ROUTE_TITLE) == FRONT_ROUTE_TITLE);
+    CHECK(strcmp(front_route_name(FRONT_ROUTE_TITLE), "TITLE SCREEN") == 0);
+    /* The question route is kept like the others, and is held to no flag. */
+    CHECK(front_route(FR_NEW, &none, FRONT_ROUTE_ASK) == FRONT_ROUTE_ASK);
+    CHECK(front_route(FR_NEW, &story, FRONT_ROUTE_ASK) == FRONT_ROUTE_ASK);
+    CHECK(front_route(FRONT_ACTION_HOWTO, &story, FRONT_ROUTE_ASK) == FRONT_ROUTE_HOWTO);   /* an engine action keeps its own route */
+    CHECK(strcmp(front_route_name(FRONT_ROUTE_ASK), "ASK") == 0);
+    FrontQuestion q;
+    front_question_set(&q, "NEW GAME", "START A NEW GAME?", NULL, FR_NEW + 1);
+    CHECK(strcmp(q.heading, "NEW GAME") == 0 && strcmp(q.line, "START A NEW GAME?") == 0 && q.note[0] == '\0' && q.yes_action == FR_NEW + 1);
+    front_question_set(&q, "A VERY LONG HEADING THAT CANNOT POSSIBLY FIT IN ITS FIELD", NULL, NULL, 0);
+    CHECK(strlen(q.heading) == FRONT_WORDS_LEN - 1 && q.line[0] == '\0');
 
     CHECK(strcmp(front_route_name(FRONT_ROUTE_PLAY), "PLAY") == 0);
     CHECK(strcmp(front_route_name(FRONT_ROUTE_LAUNCH), "LAUNCH SCREEN") == 0);
@@ -196,6 +227,7 @@ int main(void)
 {
     printf("test_front\n");
     test_table();
+    test_insert();
     test_default_rows();
     test_engine_routes();
     test_game_routes();

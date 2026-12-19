@@ -317,7 +317,7 @@ static void lab_pointer_stick_check(void)
     in.mouse_seen = in.mouse_moved = true;
     in.mouse_x = (float)GAME_WIDTH * 0.5f + 1000.0f;   /* far right of the middle: a full right turn */
     in.mouse_y = (float)GAME_HEIGHT * 0.5f;
-    world_update(&w, &in, GAME_TICK_DT);
+    world_update(&w, &in, 1, GAME_TICK_DT);
     const LabPointerStick *s = LAB_AS(LabPointerStick, &w.lab_state);
     CHECK(SDL_fabsf(s->steer.x - 1.0f) < 0.001f && s->steer.y == 0.0f);
     lab_world_press(&w, &in, ACTION_ALT);

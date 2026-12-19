@@ -72,14 +72,14 @@ static void strider_leg(const Frame3 *r, const Frame3 *hull, const Mech3Strider 
     const Vec3 pad = vec3(sx * (s->width * 0.5f + s->reach), step.lift * s->step_height * st, sz * (s->length * 0.5f + 0.3f) + step.along * travel);
     const Vec3 ankle_want = frame3_point(r, vec3(pad.x, pad.y + ANKLE_UP * FOOT_SCALE, pad.z));
     const Vec3 bend = vec3_add(vec3_scale(r->x, sx), vec3_scale(r->y, 0.3f));   /* out: the knee then rises over the hull */
-    const Mech3Leg leg = mech3_ik2(hip, ankle_want, s->upper * r->s, s->lower * r->s, bend);
+    const Ik2 leg = ik2_solve(hip, ankle_want, s->upper * r->s, s->lower * r->s, bend);
     const Vec3 hint = vec3_scale(r->z, -sx);
     const int at = MECH3_STRIDER_LEG + 3 * i;
-    out->f[at] = mech3i_bone(hip, leg.knee, hint, r->s);
-    out->f[at + 1] = mech3i_bone(leg.knee, leg.foot, hint, r->s);
+    out->f[at] = mech3i_bone(hip, leg.middle, hint, r->s);
+    out->f[at + 1] = mech3i_bone(leg.middle, leg.end, hint, r->s);
     /* The foot under the ankle the leg really reached, its toes turned out, hanging a little while it swings. */
     Frame3 foot = frame3_scaled(*r, FOOT_SCALE);
-    foot.o = vec3_sub(leg.foot, vec3_scale(r->y, ANKLE_UP * foot.s));
+    foot.o = vec3_sub(leg.end, vec3_scale(r->y, ANKLE_UP * foot.s));
     out->f[at + 2] = frame3_turn(foot, 0.3f * step.lift * st, sx * (sz > 0.0f ? 0.5f : 2.6f), 0.0f);
 }
 

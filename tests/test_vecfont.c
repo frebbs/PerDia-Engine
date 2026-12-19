@@ -644,6 +644,16 @@ static void test_styles_change_what_they_say(void)
     CHECK(renderer_vertex_bounds(&g_r, 0, RENDERER_MAX_VERTICES, &lo, &hi));
     CHECK(hi2.x > hi.x + 10.0f && fabsf(lo2.y - lo.y) < 3.0f);   /* a leaning stroke's square end tips a little */
 
+    st = plain;             /* rotation: a quarter turn clockwise about 'pos' lays the upright "I" on its side, to the left of it */
+    st.rotation = SDL_PI_F * 0.5f;
+    CHECK(draw_styled("I", &st) > 0);
+    CHECK(renderer_vertex_bounds(&g_r, 0, RENDERER_MAX_VERTICES, &lo2, &hi2));
+    (void)draw_styled("I", &plain);
+    CHECK(renderer_vertex_bounds(&g_r, 0, RENDERER_MAX_VERTICES, &lo, &hi));
+    CHECK(fabsf((hi2.x - lo2.x) - (hi.y - lo.y)) < 4.0f);        /* its height is now its width ... */
+    CHECK(fabsf((hi2.y - lo2.y) - (hi.x - lo.x)) < 4.0f);        /* ... and its width its height */
+    CHECK(hi2.x < 200.0f + 10.0f && lo2.x < 200.0f - 40.0f);     /* the glyph hangs below 'pos', so it swings to its left */
+
     st = plain;             /* spacing: wider by one gap between two glyphs, in grid units */
     st.spacing = 3.0f;
     CHECK(near(font_styled_width("HI", 60.0f, &st), font_styled_width("HI", 60.0f, &plain) + 3.0f * vecfont_unit(60.0f)));

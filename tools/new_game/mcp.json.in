@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "perdia": {
+      "type": "stdio",
+      "command": "python3",
+      "args": ["@ENGINE_DIR@/tools/perdia_mcp.py", "--root", "."]
+    }
+  }
+}

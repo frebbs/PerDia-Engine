@@ -6,8 +6,9 @@
 
 #include "core/tuning.h"
 
-void demo_bot_input(const World *w, Input *in, Uint64 tick)
+void demo_bot_input(const World *w, int player, Input *in, Uint64 tick)
 {
+    (void)player;   /* one player */
     /* The bot's Input is its own, with nothing bound: on its first tick it
      * is given the default bindings, so a lab's key prompts (ui/ui_keys.h)
      * name real keys in the demo too. (Only the tables of keys, buttons

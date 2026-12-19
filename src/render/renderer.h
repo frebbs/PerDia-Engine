@@ -153,6 +153,7 @@ enum {
     RENDERER_SKIP_CULL    = 1u << 4,   /* "cull":    culling off (everything drawn in every pass) */
     RENDERER_SKIP_DEPTH   = 1u << 5,   /* "depth":   no depth pass at all (its picture is not drawn) */
     RENDERER_SKIP_BLOOM   = 1u << 6,   /* "bloom":   no bloom (core/bench.c turns GLOW off) */
+    RENDERER_SKIP_LAMP_CACHE = 1u << 7,   /* "lampcache": every lamp's shadow tiles drawn every frame (none kept) */
 };
 
 /* What a 3D pass's culling kept this frame (renderer_report_cull), for the
@@ -178,6 +179,7 @@ typedef struct Renderer {
     SDL_GPUGraphicsPipeline *flow_pipeline;   /* M12: the same, with flow.frag (the nebula in flux); NULL = fall back to 'pipeline' */
     SDL_GPUGraphicsPipeline *kind_pipeline;   /* the same, with ui.frag: runs of another RenderKind in the scene; NULL = drawn plain */
     SDL_GPUGraphicsPipeline *ui_pipeline;     /* ui.frag into the window itself: the interface's layers (render/layer.h); NULL = they are not drawn */
+    SDL_GPUGraphicsPipeline *own_glow_pipeline;   /* shape.frag, replacing, alpha 0: RENDER_KIND_OWN_GLOW runs in the scene; NULL = drawn plain */
     SDL_GPUBuffer           *vertex_buffer;   /* GPU memory the draw reads   */
     SDL_GPUTransferBuffer   *transfer_buffer; /* CPU-writable staging memory */
     SDL_GPUSampler          *sampler;         /* how textures are filtered    */

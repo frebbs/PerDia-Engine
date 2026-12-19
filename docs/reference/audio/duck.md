@@ -27,12 +27,12 @@ Pure: an AudioDuck is a plain value (no pointers) the caller owns, and every fun
 
 ## Example
 
-*(from audio/host_audio.c, the audio thread's mix)*
+*(from audio/mixer.c, the audio thread's mix)*
 
 ```c
-const bool speaking = narration_speaking(&a->voice);
-audio_duck_apply(&a->duck, speaking, out, frames);   // everything mixed so far is the "rest"
-narration_mix(&a->voice, out, frames, a->voice_volume);   // the voice goes on top, unducked
+const bool audible = m->voice_volume > 0.0f && m->master > 0.0f;
+audio_duck_apply(&m->duck, audible && narration_speaking(&m->voice), out, frames);   // all so far is "the rest"
+narration_mix(&m->voice, m->bus, frames, m->voice_volume);   // the voice, added on top unducked
 ```
 
 ## Declarations

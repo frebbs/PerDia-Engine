@@ -11,7 +11,7 @@
 layout(location = 0) out vec3 v_world;
 layout(location = 1) out vec3 v_normal;
 layout(location = 2) out vec3 v_albedo;
-layout(location = 3) out vec3 v_material;
+layout(location = 3) out vec4 v_material;
 layout(location = 4) out vec3 v_shadow;
 layout(location = 5) out vec3 v_shadow_far;
 layout(location = 6) out vec3 v_glow;   // no glow colour of its own (engine_depth3d.frag)
@@ -53,7 +53,7 @@ void main()
     v_world = world;
     v_normal = n;
     v_albedo = tint.rgb * albedo;
-    v_material = vec3(0.0, MATERIAL_GROUND, 0.0);
+    v_material = vec4(0.0, MATERIAL_GROUND, 0.0, 0.0);   // w: the water's level, the sea's own
     v_glow = vec3(0.0);
     v_pattern = vec4(world, 0.0);
     v_pattern_normal = n;

@@ -158,6 +158,7 @@ void save_defaults(SaveData *data);
  * their defaults, whatever '*s' held (a file from an older build, a line
  * written by hand): with GAME_SETTINGS_NO_GRAPHICS 'sprites' is true, with
  * GAME_SETTINGS_NO_BACKGROUND 'background' is true, with
+ * GAME_SETTINGS_NO_BLOOM 'bloom' is true, with
  * GAME_SETTINGS_NO_CRT 'crt' is false (game/game_info.h;
  * states/screen_tables.h's settings_rows). A player can then never be left
  * with an option on and no row to turn it off. Returns how many it holds

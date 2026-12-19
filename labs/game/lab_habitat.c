@@ -273,16 +273,16 @@ static void draw_hud(const LabHabitat *s, Renderer *r, bool drawn)
     SDL_snprintf(line, sizeof line, "RADIUS %.0f M - ONE TURN IN %.1f S - GRAVITY %.2f M/S2 AT THE FLOOR, %.2f AT THE WALL'S TOP",
                  (double)RADIUS, (double)SPIN_PERIOD, (double)habitat3_gravity(&HAB, 0.0f),
                  (double)habitat3_gravity(&HAB, WALL_HEIGHT));
-    font_draw_text(r, drawn ? line : "NO LIT PASS HERE (NO GPU): NOTHING 3D IS DRAWN", vec2(HUD_X, HUD_Y), HUD_SIZE,
+    lab_text(r, drawn ? line : "NO LIT PASS HERE (NO GPU): NOTHING 3D IS DRAWN", vec2(HUD_X, HUD_Y), HUD_SIZE,
                    FONT_ALIGN_LEFT, HUD_TEXT);
     SDL_snprintf(line, sizeof line, "DECK X %.1f M OF %.1f - %d TILES OF %.2f M - TURNED %.0f DEG", (double)s->x,
                  (double)habitat3_circumference(&HAB), tiles, (double)len,
                  (double)(habitat3_turn(&HAB, s->time) * 180.0f / SDL_PI_F));
-    font_draw_text(r, line, vec2(HUD_X, HUD_Y + HUD_STEP), HUD_SIZE, FONT_ALIGN_LEFT, HUD_DIM);
-    font_draw_text(r, s->outside ? "OUTSIDE THE RING: THE WALKER IS THE GREEN POST, TURNING WITH IT"
+    lab_text(r, line, vec2(HUD_X, HUD_Y + HUD_STEP), HUD_SIZE, FONT_ALIGN_LEFT, HUD_DIM);
+    lab_text(r, s->outside ? "OUTSIDE THE RING: THE WALKER IS THE GREEN POST, TURNING WITH IT"
                                  : "ON THE DECK: WALKING IS FLAT - ONLY THE PICTURE BENDS",
                    vec2(HUD_X, HUD_Y + HUD_STEP * 2.0f), HUD_SIZE, FONT_ALIGN_LEFT, HUD_DIM);
-    font_draw_text(r, "MOVE: WALK   LOOK: TURN   ALT: OUTSIDE / ON THE DECK",
+    lab_text(r, "MOVE: WALK   LOOK: TURN   ALT: OUTSIDE / ON THE DECK",
                    vec2(HUD_X, HUD_Y + HUD_STEP * 3.0f), HUD_SIZE, FONT_ALIGN_LEFT, HUD_DIM);
 }
 

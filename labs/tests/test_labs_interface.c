@@ -71,7 +71,7 @@ static void test_frame_hook_in_play_and_demo(void)
 
 /* The engine's GAME_BETWEEN_TICKS hook (labs_between_ticks): called once by every tick of the
  * play screen, drawn or not (no renderer is touched here); app_between_ticks is the one door to
- * it, which the pause menu's QUIT TO TITLE and the game-over screen's way out use as well. */
+ * it. Leaving play has its own hook (test_play_left_hook). */
 static void test_between_ticks_hook(void)
 {
     static App app;
@@ -82,8 +82,41 @@ static void test_between_ticks_hook(void)
     CHECK(labs_between_tick_calls() == before + 1);
     STATE_DEF_PLAY.update(&app, 1.0f / 60.0f);
     CHECK(labs_between_tick_calls() == before + 2);
-    app_between_ticks(&app);   /* the engine's own door to the hook, as the pause menu's QUIT TO TITLE uses */
+    app_between_ticks(&app);   /* the engine's own door to the hook */
     CHECK(labs_between_tick_calls() == before + 3);
+    CHECK(labs_play_left_calls() == 0);   /* ordinary ticks never say play was left */
+}
+
+/* The engine's GAME_PLAY_LEFT hook (labs_play_left): called once per play with TITLE when play is
+ * left for the title (app_play_left, from the pause menu's QUIT TO TITLE and the game-over way out),
+ * once with QUIT when the program closes in play (app_close_play, from app_shutdown), never twice. */
+static void test_play_left_hook(void)
+{
+    static App app;
+    const int before = labs_play_left_calls();
+    app.play_left_told = false;   /* a play starts (app_start_setup) */
+    app_play_left(&app, GAME_PLAY_LEFT_TITLE);
+    CHECK(labs_play_left_calls() == before + 1);
+    CHECK(labs_play_left_last() == GAME_PLAY_LEFT_TITLE);
+    app_play_left(&app, GAME_PLAY_LEFT_QUIT);   /* the same play: nothing more */
+    app_close_play(&app);
+    CHECK(labs_play_left_calls() == before + 1);
+
+    /* Closing on the title (no play on the stack) says nothing. */
+    app.play_left_told = false;
+    app.states.count = 0;
+    app_close_play(&app);
+    CHECK(labs_play_left_calls() == before + 1);
+
+    /* Closing with the pause menu over play says QUIT, once. */
+    app.states.items[0] = STATE_PLAY;
+    app.states.items[1] = STATE_PAUSE;
+    app.states.count = 2;
+    app_close_play(&app);
+    CHECK(labs_play_left_calls() == before + 2);
+    CHECK(labs_play_left_last() == GAME_PLAY_LEFT_QUIT);
+    app_close_play(&app);
+    CHECK(labs_play_left_calls() == before + 2);
 }
 
 /* ---- The labs' GPU releases (game/labs_gpu.h) ---------------------------------
@@ -135,6 +168,7 @@ int main(void)
     printf("test_labs_interface\n");
     test_frame_hook_in_play_and_demo();
     test_between_ticks_hook();
+    test_play_left_hook();
     test_sound_redesign();
     test_gpu_releases();
     return test_finish();

@@ -166,24 +166,38 @@ static const SDL_GPUVertexAttribute VERTEX_ATTRIBUTES[3] = {
     { .location = 2, .buffer_slot = 0, .format = SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, .offset = offsetof(Vertex, r) },
 };
 
-/* shape.vert with ui.frag, drawing into 'format' with 'samples' a pixel,
- * blended as renderer.c's pipeline is (premultiplied alpha). NULL (SDL's
- * reason logged by the caller) if it could not be made. */
+/* PREMULTIPLIED alpha blending, as renderer.c's pipeline: result = src + dst x (1 - src.a), alpha alike. */
+static const SDL_GPUColorTargetBlendState BLEND_OVER = {
+    .enable_blend          = true,
+    .src_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE,
+    .dst_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA,
+    .color_blend_op        = SDL_GPU_BLENDOP_ADD,
+    .src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE,
+    .dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA,
+    .alpha_blend_op        = SDL_GPU_BLENDOP_ADD,
+};
+/* RENDER_KIND_OWN_GLOW's: the colour REPLACES what is under it (src x 1 +
+ * dst x 0) and the alpha becomes 0 (src x 0 + dst x 0), the mark the
+ * renderer's glow reads (bloom_down.frag takes each pixel's light times its
+ * alpha). 2D blended over it afterwards puts its own coverage back. */
+static const SDL_GPUColorTargetBlendState BLEND_OWN_GLOW = {
+    .enable_blend          = true,
+    .src_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE,
+    .dst_color_blendfactor = SDL_GPU_BLENDFACTOR_ZERO,
+    .color_blend_op        = SDL_GPU_BLENDOP_ADD,
+    .src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ZERO,
+    .dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ZERO,
+    .alpha_blend_op        = SDL_GPU_BLENDOP_ADD,
+};
+
+/* shape.vert with 'fs', drawing into 'format' with 'samples' a pixel,
+ * blended by 'blend'. NULL (SDL's reason logged by the caller) if it could
+ * not be made. */
 static SDL_GPUGraphicsPipeline *make_pipeline(SDL_GPUDevice *gpu, SDL_GPUShader *vs, SDL_GPUShader *fs,
-                                              SDL_GPUTextureFormat format, SDL_GPUSampleCount samples)
+                                              SDL_GPUTextureFormat format, SDL_GPUSampleCount samples,
+                                              const SDL_GPUColorTargetBlendState *blend)
 {
-    const SDL_GPUColorTargetDescription color_target = {
-        .format = format,
-        .blend_state = {
-            .enable_blend          = true,
-            .src_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE,
-            .dst_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA,
-            .color_blend_op        = SDL_GPU_BLENDOP_ADD,
-            .src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE,
-            .dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA,
-            .alpha_blend_op        = SDL_GPU_BLENDOP_ADD,
-        },
-    };
+    const SDL_GPUColorTargetDescription color_target = { .format = format, .blend_state = *blend };
     const SDL_GPUGraphicsPipelineCreateInfo info = {
         .vertex_shader   = vs,
         .fragment_shader = fs,
@@ -204,17 +218,25 @@ bool renderer_layer_init(Renderer *r)
 {
     SDL_GPUShader *vs = shader_load(r->gpu, "shape.vert.spv", SDL_GPU_SHADERSTAGE_VERTEX, 0, 1);   /* block Uniforms */
     SDL_GPUShader *fs = shader_load(r->gpu, "ui.frag.spv", SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 1);    /* sampler tex, block UiUniforms */
+    SDL_GPUShader *plain = shader_load(r->gpu, "shape.frag.spv", SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 0);   /* sampler tex */
     if (vs != NULL && fs != NULL) {
         /* Into the scene: the HDR format, the scene's samples. Into the
          * window: its own format, one sample a pixel (the shader makes its
          * own soft edges for glyphs and corners). */
-        r->kind_pipeline = make_pipeline(r->gpu, vs, fs, POSTFX_HDR_FORMAT, r->postfx.sample_count);
-        r->ui_pipeline   = make_pipeline(r->gpu, vs, fs, r->output_format, SDL_GPU_SAMPLECOUNT_1);
+        r->kind_pipeline = make_pipeline(r->gpu, vs, fs, POSTFX_HDR_FORMAT, r->postfx.sample_count, &BLEND_OVER);
+        r->ui_pipeline   = make_pipeline(r->gpu, vs, fs, r->output_format, SDL_GPU_SAMPLECOUNT_1, &BLEND_OVER);
+    }
+    if (vs != NULL && plain != NULL) {
+        r->own_glow_pipeline = make_pipeline(r->gpu, vs, plain, POSTFX_HDR_FORMAT, r->postfx.sample_count, &BLEND_OWN_GLOW);
     }
     if (vs != NULL) gpu_release_shader(r->gpu, vs);   /* the pipelines keep what they need */
     if (fs != NULL) gpu_release_shader(r->gpu, fs);
+    if (plain != NULL) gpu_release_shader(r->gpu, plain);
     if (r->kind_pipeline == NULL || r->ui_pipeline == NULL) {
         SDL_Log("Renderer: the interface's pipelines could not be made (%s): its layers are not drawn", SDL_GetError());
+    }
+    if (r->own_glow_pipeline == NULL) {
+        SDL_Log("Renderer: the own-glow pipeline could not be made (%s): such runs are drawn plain", SDL_GetError());
     }
     return true;
 }
@@ -223,8 +245,10 @@ void renderer_layer_shutdown(Renderer *r)
 {
     if (r->kind_pipeline != NULL) gpu_release_pipeline(r->gpu, r->kind_pipeline);
     if (r->ui_pipeline != NULL)   gpu_release_pipeline(r->gpu, r->ui_pipeline);
-    r->kind_pipeline = NULL;
-    r->ui_pipeline   = NULL;
+    if (r->own_glow_pipeline != NULL) gpu_release_pipeline(r->gpu, r->own_glow_pipeline);
+    r->kind_pipeline     = NULL;
+    r->ui_pipeline       = NULL;
+    r->own_glow_pipeline = NULL;
 }
 
 /* ---- Drawing the runs --------------------------------------------------------- */
@@ -245,13 +269,15 @@ static void make_projection(float out[16])
 }
 
 /* The pipeline run 'run' is drawn with. In the overlay there is one. In
- * the scene: the flow one for a flow run, ui.frag's for a kind other than
- * PLAIN or a run that is cut (its fade is ui.frag's; when it could be
- * made), else the plain one. */
+ * the scene: the flow one for a flow run, the own-glow one for an OWN_GLOW
+ * run (shape.frag, no fades: plain if it could not be made), ui.frag's for
+ * another kind than PLAIN or a run that is cut (its fade is ui.frag's; when
+ * it could be made), else the plain one. */
 static SDL_GPUGraphicsPipeline *run_pipeline(const Renderer *r, const DrawRun *run, bool overlay, bool cut)
 {
     if (overlay) return r->ui_pipeline;
     if (run->flow) return r->flow_pipeline;
+    if (run->kind == RENDER_KIND_OWN_GLOW) return r->own_glow_pipeline != NULL ? r->own_glow_pipeline : r->pipeline;
     if ((run->kind != RENDER_KIND_PLAIN || cut) && r->kind_pipeline != NULL) return r->kind_pipeline;
     return r->pipeline;
 }
@@ -314,7 +340,7 @@ void renderer_draw_runs(Renderer *r, SDL_GPURenderPass *pass, Uint32 layer_bits,
         }
         if (want == r->flow_pipeline && run->flow) {
             SDL_PushGPUFragmentUniformData(r->cmd, 0, run->params, sizeof run->params);
-        } else if (want != r->pipeline) {   /* ui.frag: which kind of run this is, and its clip's fades */
+        } else if (want != r->pipeline && want != r->own_glow_pipeline) {   /* ui.frag: the run's kind, its clip's fades */
             const float sy = viewport->h / (float)GAME_HEIGHT;
             const UiUniforms u = {
                 .mode = { (float)run->kind, cut != NULL ? cut->fade_top * sy : 0.0f, cut != NULL ? cut->fade_bottom * sy : 0.0f, 0.0f },

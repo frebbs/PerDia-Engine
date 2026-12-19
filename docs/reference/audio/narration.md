@@ -12,9 +12,9 @@
 
 ## About
 
-A program that explains itself aloud plays NARRATION: one Ogg Vorbis file after another, never two at once. This is that channel, for whichever mixer owns it (a host's: audio/host_audio.h). Starting a clip while one speaks REPLACES it: the old one fades out in a hundredth of a second (a sound cut off dead is heard as a click) while the new one starts. A fade once begun always runs to its end: a stop and a play in the same frame, two stops, or three clips started within the fade each leave the clips before them fading (up to NARRATION_FADING at once). It can be stopped, paused and resumed (with the same short fade), and asked whether it is playing, how far in it is and how long the clip is.
+A program that explains itself aloud plays NARRATION: one Ogg Vorbis file after another, never two at once. This is that channel, of the mixer core (audio/mixer.h: a game's and a host's sound both have it). Starting a clip while one speaks REPLACES it: the old one fades out in a hundredth of a second (a sound cut off dead is heard as a click) while the new one starts. A fade once begun always runs to its end: a stop and a play in the same frame, two stops, or three clips started within the fade each leave the clips before them fading (up to NARRATION_FADING at once). It can be stopped, paused and resumed (with the same short fade), and asked whether it is playing, how far in it is and how long the clip is.
 
-DECODING NEVER STALLS A FRAME. Reading a file and decoding 40 seconds of Vorbis takes a tenth of a second or more, so narration_play does neither: it only checks the file is there (one question to the file system) and hands the path to a WORKER THREAD, as audio/music_stream.h does for music. The worker opens the file, learns its length, allocates the whole clip's buffer (16-bit stereo at the mixer's rate: 40 s is 7.7 MB) and fills it a chunk at a time; the mixer plays the part that is decoded already, so the voice starts within a few milliseconds and the decoder, many times faster than playback, stays ahead. A file of any sample rate, mono or stereo, is converted to the mixer's format on the worker (an SDL_AudioStream used as a converter: it needs no sound device).
+DECODING NEVER STALLS A FRAME. Reading a file and decoding 40 seconds of Vorbis takes a tenth of a second or more, so narration_play does neither: it only checks the file is there (one question to the file system) and hands the path to a WORKER THREAD, as audio/music_file.h does for music. The worker opens the file, learns its length, allocates the whole clip's buffer (16-bit stereo at the mixer's rate: 40 s is 7.7 MB) and fills it a chunk at a time; the mixer plays the part that is decoded already, so the voice starts within a few milliseconds and the decoder, many times faster than playback, stays ahead. A file of any sample rate, mono or stereo, is converted to the mixer's format on the worker (an SDL_AudioStream used as a converter: it needs no sound device).
 
 THREE THREADS touch a clip, and the rules that keep them apart:
 
@@ -41,14 +41,14 @@ Ownership: the Narration is embedded by its mixer, which calls narration_start a
 
 ## Example
 
-From [`audio/host_audio.c`](../../../src/audio/host_audio.c):
+*(from audio/mixer.c and audio/host_audio.c)*
 
 ```c
-narration_start(&a->voice, a->stream);            // after the stream is open (NULL: no audio thread)
-ok = narration_play(&a->voice, "voice/intro.ogg"); // false: no such file, stay silent
-narration_update(&a->voice);                       // once a frame: frees finished clips
-narration_mix(&a->voice, out, frames, volume);     // the audio thread, inside the stream's lock
-narration_shutdown(&a->voice);                     // after the stream is destroyed
+(void)narration_start(&m->voice, m->stream);   // after the stream is open (NULL: no audio thread)
+return narration_play(&a->mix.voice, path);    // false: no such file, stay silent
+narration_update(&m->voice);                   // once a frame: frees finished clips
+narration_mix(&m->voice, m->bus, frames, m->voice_volume);   // the audio thread, inside the stream's lock
+narration_shutdown(&m->voice);                 // after the stream is destroyed
 ```
 
 ## Declarations

@@ -139,7 +139,7 @@ static Depth3Vertex ground_vertex(float x, float z, const Depth3TerrainLook *loo
     const float sz = (ground_height(x, z + e) - ground_height(x, z - e)) / (2.0f * e);
     const Vec3 n = vec3_normalise(vec3(-sx, 1.0f, -sz), vec3(0, 1, 0));
     return (Depth3Vertex){ x, ground_height(x, z), z, n.x, n.y, n.z, look->tint.r, look->tint.g, look->tint.b, 0.0f,
-                           look->flat_material, 0.0f };
+                           look->flat_material, 0.0f, 0.0f };
 }
 
 /* The streamed ground: a grid round the eye (snapped to two cells), every vertex worked out now. */

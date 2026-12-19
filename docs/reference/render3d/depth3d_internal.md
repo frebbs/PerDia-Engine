@@ -7,7 +7,7 @@
 - [About](#about) · [Example](#example)
 - Types: [`Depth3VertexUniforms`](#depth3vertexuniforms), [`Depth3FragmentUniforms`](#depth3fragmentuniforms)
 - Constants: [`DEPTH3_CLOUD_ROWS`](#depth3_cloud_rows), [`DEPTH3_LIT_FRAGMENT_SAMPLERS`](#depth3_lit_fragment_samplers-depth3_lit_fragment_storage-depth3_lit_fragment_blocks), [`DEPTH3_LIT_FRAGMENT_STORAGE`](#depth3_lit_fragment_samplers-depth3_lit_fragment_storage-depth3_lit_fragment_blocks), [`DEPTH3_LIT_FRAGMENT_BLOCKS`](#depth3_lit_fragment_samplers-depth3_lit_fragment_storage-depth3_lit_fragment_blocks), [`DEPTH3_SHADOW_MIN_TEXELS`](#depth3_shadow_min_texels-depth3_shadow_max_texels), [`DEPTH3_SHADOW_MAX_TEXELS`](#depth3_shadow_min_texels-depth3_shadow_max_texels)
-- Functions: [`depth3_load_lit_fragment`](#depth3_load_lit_fragment), [`depth3_make_lit_pipeline`](#depth3_make_lit_pipeline), [`depth3_make_shadow_pipeline`](#depth3_make_shadow_pipeline), [`depth3_shadow_texels`](#depth3_shadow_texels), [`depth3_make_sky_cube_pipeline`](#depth3_make_sky_cube_pipeline), [`depth3_reflect_init`](#depth3_reflect_init), [`depth3_reflect_release`](#depth3_reflect_release), [`depth3_reflect_bound`](#depth3_reflect_bound), [`depth3_reflect_bake`](#depth3_reflect_bake), [`depth3_surface_init`](#depth3_surface_init), [`depth3_surface_release`](#depth3_surface_release), [`depth3_surface_bind`](#depth3_surface_bind), [`depth3_surface_poll`](#depth3_surface_poll), [`depth3_bind_lit`](#depth3_bind_lit), [`depth3_upload_buffer`](#depth3_upload_buffer), [`depth3_space_begin_frame`](#depth3_space_begin_frame), [`depth3_space_end_frame`](#depth3_space_end_frame), [`depth3_space_shutdown`](#depth3_space_shutdown), [`depth3_space_push_world`](#depth3_space_push_world), [`depth3_space_draw`](#depth3_space_draw), [`depth3_ground_prepare`](#depth3_ground_prepare), [`depth3_ground_push`](#depth3_ground_push), [`depth3_cull_prepare`](#depth3_cull_prepare), [`depth3_cull_sphere`](#depth3_cull_sphere-depth3_cull_box), [`depth3_cull_box`](#depth3_cull_sphere-depth3_cull_box), [`depth3_cull_reach`](#depth3_cull_reach), [`depth3_mesh_upload`](#depth3_mesh_upload), [`depth3_mesh_draw_shadow`](#depth3_mesh_draw_shadow), [`depth3_mesh_draw_lit`](#depth3_mesh_draw_lit), [`depth3_mesh_order`](#depth3_mesh_order), [`depth3_mesh_shadow_init`](#depth3_mesh_shadow_init), [`depth3_mesh_shutdown`](#depth3_mesh_shutdown), [`depth3_mesh_gpu_cull`](#depth3_mesh_gpu_cull-depth3_mesh_gpu_draw), [`depth3_mesh_gpu_draw`](#depth3_mesh_gpu_cull-depth3_mesh_gpu_draw), [`depth3_terrain_draw_shadow`](#depth3_terrain_draw_shadow), [`depth3_terrain_draw_lit`](#depth3_terrain_draw_lit), [`depth3_terrain_shadow_init`](#depth3_terrain_shadow_init), [`depth3_terrain_shutdown`](#depth3_terrain_shutdown), [`depth3_model_prepare`](#depth3_model_prepare), [`depth3_model_draw_shadow`](#depth3_model_draw_shadow), [`depth3_model_draw_lit`](#depth3_model_draw_lit), [`depth3_model_shadow_init`](#depth3_model_shadow_init), [`depth3_model_shadow_release`](#depth3_model_shadow_release), [`depth3_model_shutdown`](#depth3_model_shutdown), [`depth3_lights_init`](#depth3_lights_init), [`depth3_lights_shutdown`](#depth3_lights_shutdown), [`depth3_lights_begin`](#depth3_lights_begin), [`depth3_lights_prepare`](#depth3_lights_prepare), [`depth3_lights_pending`](#depth3_lights_pending), [`depth3_lights_upload`](#depth3_lights_upload), [`depth3_lights_uniforms`](#depth3_lights_uniforms), [`depth3_lights_bind`](#depth3_lights_bind), [`depth3_water_draw_lit`](#depth3_water_draw_lit), [`depth3_water_shutdown`](#depth3_water_shutdown), [`depth3_air_fit`](#depth3_air_fit), [`depth3_air_uniforms`](#depth3_air_uniforms), [`depth3_air_vertex_uniforms`](#depth3_air_vertex_uniforms), [`depth3_clouds_uniforms`](#depth3_clouds_uniforms)
+- Functions: [`depth3_load_lit_fragment`](#depth3_load_lit_fragment), [`depth3_make_lit_pipeline`](#depth3_make_lit_pipeline), [`depth3_make_shadow_pipeline`](#depth3_make_shadow_pipeline), [`depth3_shadow_texels`](#depth3_shadow_texels), [`depth3_make_sky_cube_pipeline`](#depth3_make_sky_cube_pipeline), [`depth3_reflect_init`](#depth3_reflect_init), [`depth3_reflect_release`](#depth3_reflect_release), [`depth3_reflect_bound`](#depth3_reflect_bound), [`depth3_reflect_bake`](#depth3_reflect_bake), [`depth3_surface_init`](#depth3_surface_init), [`depth3_surface_release`](#depth3_surface_release), [`depth3_surface_bind`](#depth3_surface_bind), [`depth3_surface_poll`](#depth3_surface_poll), [`depth3_bind_lit`](#depth3_bind_lit), [`depth3_upload_buffer`](#depth3_upload_buffer), [`depth3_lens_hand_over`](#depth3_lens_hand_over), [`depth3_lens_shutdown`](#depth3_lens_shutdown), [`depth3_space_begin_frame`](#depth3_space_begin_frame), [`depth3_space_end_frame`](#depth3_space_end_frame), [`depth3_space_shutdown`](#depth3_space_shutdown), [`depth3_space_push_world`](#depth3_space_push_world), [`depth3_space_draw`](#depth3_space_draw), [`depth3_ground_prepare`](#depth3_ground_prepare), [`depth3_ground_push`](#depth3_ground_push), [`depth3_cull_prepare`](#depth3_cull_prepare), [`depth3_cull_sphere`](#depth3_cull_sphere-depth3_cull_box), [`depth3_cull_box`](#depth3_cull_sphere-depth3_cull_box), [`depth3_cull_reach`](#depth3_cull_reach), [`depth3_mesh_upload`](#depth3_mesh_upload), [`depth3_mesh_draw_shadow`](#depth3_mesh_draw_shadow), [`depth3_mesh_draw_lit`](#depth3_mesh_draw_lit), [`depth3_mesh_order`](#depth3_mesh_order), [`depth3_mesh_shadow_init`](#depth3_mesh_shadow_init), [`depth3_mesh_shutdown`](#depth3_mesh_shutdown), [`depth3_mesh_gpu_cull`](#depth3_mesh_gpu_cull-depth3_mesh_gpu_draw), [`depth3_mesh_gpu_draw`](#depth3_mesh_gpu_cull-depth3_mesh_gpu_draw), [`depth3_terrain_draw_shadow`](#depth3_terrain_draw_shadow), [`depth3_terrain_draw_lit`](#depth3_terrain_draw_lit), [`depth3_terrain_shadow_init`](#depth3_terrain_shadow_init), [`depth3_terrain_shutdown`](#depth3_terrain_shutdown), [`depth3_model_prepare`](#depth3_model_prepare), [`depth3_model_draw_shadow`](#depth3_model_draw_shadow), [`depth3_model_draw_lit`](#depth3_model_draw_lit), [`depth3_model_shadow_init`](#depth3_model_shadow_init), [`depth3_model_shadow_release`](#depth3_model_shadow_release), [`depth3_model_shutdown`](#depth3_model_shutdown), [`depth3_lights_init`](#depth3_lights_init), [`depth3_lights_shutdown`](#depth3_lights_shutdown), [`depth3_lights_begin`](#depth3_lights_begin), [`depth3_lights_prepare`](#depth3_lights_prepare), [`depth3_lights_pending`](#depth3_lights_pending), [`depth3_lights_upload`](#depth3_lights_upload), [`depth3_lights_uniforms`](#depth3_lights_uniforms), [`depth3_lights_bind`](#depth3_lights_bind), [`depth3_water_draw_lit`](#depth3_water_draw_lit), [`depth3_water_shutdown`](#depth3_water_shutdown), [`depth3_air_fit`](#depth3_air_fit), [`depth3_air_uniforms`](#depth3_air_uniforms), [`depth3_air_vertex_uniforms`](#depth3_air_vertex_uniforms), [`depth3_clouds_uniforms`](#depth3_clouds_uniforms)
 
 ## About
 
@@ -94,7 +94,7 @@ typedef struct Depth3FragmentUniforms {
     float look_cloud2[4];  /* x: the cloud shadow's strength */
     /* MANY LIGHTS (depth3d_lights.c): the clusters' shape; the lights are in storage buffers. */
     float light_grid[4];    /* x, y: pixels a tile across and down; z: slices per natural log of distance; w: lights shaded */
-    float light_depth[4];   /* x: the near plane (a pixel's depth to its distance), y: the first slice's far end */
+    float light_depth[4];   /* x: the near plane (a pixel's depth to its distance), y: the first slice's far end, z: 1 when lamps cast this frame (depth3d_lamp_shadow.h), w: one texel of their atlas (uv) */
     /* THE GROUND (depth3d_terrain.h), for its draws only: x the flat material code, y the steep one, z the normal's height (y) below which the ground is steep, w the width of the dithered band between them. */
     float terrain[4];
     /* THE BLACK HOLE (Depth3BlackHole; engine_blackhole3d.glsl): */
@@ -124,17 +124,19 @@ typedef struct Depth3FragmentUniforms {
     float clouds_axis_x[4];  /* xyz: the planet's own x axis in the world */
     float clouds_axis_y[4];  /* ... its y */
     float clouds_axis_z[4];  /* ... its z */
+    /* IRRADIANCE PROBES (depth3d_probes.h; engine_probe3d_read.glsl), all zero with none bound: */
+    float probes[4];         /* x: the block's grids (0: none bound), y: its bias_share, z: the light's first row, w: the strength */
 } Depth3FragmentUniforms;
 ```
 
 ### `DEPTH3_LIT_FRAGMENT_SAMPLERS`, `DEPTH3_LIT_FRAGMENT_STORAGE`, `DEPTH3_LIT_FRAGMENT_BLOCKS`
 
-What engine_depth3d.frag declares, the lit pass's pixel shader that every kind of lit geometry shares: its samplers (shadow_map, detail_map, sky_cube, surface_colour, surface_map), its storage buffers (Lamps, Clusters) and its uniform blocks (Scene, Surfaces, Sea, Ground). A pipeline made with FEWER than the shader reads has no place for the rest: on Vulkan the shader then reads a descriptor that was never written, which can fault the GPU (VK_ERROR_DEVICE_LOST). So every pipeline gets the shader from depth3_load_lit_fragment, never from its own numbers; tests/test_depth3d_sea.c reads the compiled shader and checks these.
+What engine_depth3d.frag declares, the lit pass's pixel shader that every kind of lit geometry shares: its samplers (shadow_map, detail_map, sky_cube, surface_colour, surface_map, lamp_atlas), its storage buffers (Lamps, Clusters, LampFaces, Probes) and its uniform blocks (Scene, Surfaces, Sea, Ground). A pipeline made with FEWER than the shader reads has no place for the rest: on Vulkan the shader then reads a descriptor that was never written, which can fault the GPU (VK_ERROR_DEVICE_LOST). So every pipeline gets the shader from depth3_load_lit_fragment, never from its own numbers; tests/test_depth3d_sea.c reads the compiled shader and checks these.
 
 ```c
 enum {
-    DEPTH3_LIT_FRAGMENT_SAMPLERS = 5,
-    DEPTH3_LIT_FRAGMENT_STORAGE  = 2,
+    DEPTH3_LIT_FRAGMENT_SAMPLERS = 6,   /* the sun's map, details, the sky's cube, two surface arrays, the lamps' atlas */
+    DEPTH3_LIT_FRAGMENT_STORAGE  = 4,   /* the lamps, their clusters, the lamps' shadow records, the probes (depth3d_probes.h) */
     DEPTH3_LIT_FRAGMENT_BLOCKS   = 4,
 };
 ```
@@ -269,6 +271,22 @@ Copies 'bytes' from 'data' into 'buffer' at 'offset' (its own command buffer, su
 bool depth3_upload_buffer(Depth3 *d, SDL_GPUBuffer *buffer, Uint32 offset, const void *data, Uint32 bytes, bool cycle);
 ```
 
+### `depth3_lens_hand_over`
+
+THE LENS (depth3d_lens.c), after the lit picture is drawn on 'cmd' (NULL: nothing recorded): an AUTO lens meters the picture on the GPU and multiplies it by the adapted exposure there; a lens with its own glow lays it on the picture (depth3d_glow.c); then the picture goes into the 2D batch of 'r' as one sprite over the game area, tinted by a set exposure, of RENDER_KIND_OWN_GLOW when the renderer's glow must leave it out (Depth3Lens.glow NONE or LENS). The kind in force is put back after, so 2D drawn next is drawn as it would have been.
+
+```c
+void depth3_lens_hand_over(Depth3 *d, Renderer *r, SDL_GPUCommandBuffer *cmd, const Depth3Lens *lens);
+```
+
+### `depth3_lens_shutdown`
+
+Releases the lens's GPU objects and its pass (d->lens). Safe with none.
+
+```c
+void depth3_lens_shutdown(Depth3 *d);
+```
+
 **Pattern spaces (depth3d_space.c)**
 
 ### `depth3_space_begin_frame`
@@ -341,7 +359,7 @@ void depth3_cull_prepare(Depth3 *d, const Renderer *r, const Depth3Scene *scene,
 
 ### `depth3_cull_sphere`, `depth3_cull_box`
 
-The passes (bit 0 main, bit 1 + c shadow map c) a sphere or a box may be drawn in; 'casts' false: the main pass at most. All of them (as far as 'casts' allows) when culling is off.
+The passes (bit 0 main, bit 1 + c shadow map c) a sphere or a box may be drawn in; 'casts' false: the main pass at most. All of them (as far as 'casts' allows) when culling is off. A casting sphere also gets DEPTH3_CULL_LAMP_BIT when it meets a casting lamp's (depth3d_cull.h).
 
 ```c
 Uint32 depth3_cull_sphere(const Depth3Cull *c, Vec3 centre, float radius, bool casts);

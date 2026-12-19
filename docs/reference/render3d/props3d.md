@@ -5,8 +5,8 @@
 **Contents**
 
 - [About](#about) · [Example](#example)
-- Types: [`Props3View`](#props3view), [`Props3Skin`](#props3skin), [`Props3Solid`](#props3solid), [`Props3TreeKind`](#props3treekind), [`Props3Tree`](#props3tree), [`Props3Bush`](#props3bush), [`Props3Grass`](#props3grass), [`Props3Mushroom`](#props3mushroom), [`Props3Rock`](#props3rock), [`Props3Crate`](#props3crate), [`Props3Barrel`](#props3barrel), [`Props3Panel`](#props3panel), [`Props3Pillar`](#props3pillar), [`Props3Arch`](#props3arch), [`Props3Door`](#props3door), [`Props3Keycard`](#props3keycard), [`Props3Health`](#props3health), [`Props3Ammo`](#props3ammo), [`Props3Lamp`](#props3lamp), [`Props3Joint`](#props3joint), [`Props3Pose`](#props3pose), [`Props3Humanoid`](#props3humanoid), [`Props3Limb`](#props3limb), [`Props3Limbs`](#props3limbs), [`Props3QuadPose`](#props3quadpose), [`Props3Quadruped`](#props3quadruped), [`Props3QuadLimb`](#props3quadlimb), [`Props3QuadLimbs`](#props3quadlimbs)
-- Functions: [`props3_hash01`](#props3_hash01), [`props3_view_default`](#props3_view_default), [`props3_paint`](#props3_paint), [`props3_hurt_paint`](#props3_hurt_paint), [`props3_skin`](#props3_skin), [`props3_solid_box`](#props3_solid_box), [`props3_solid_box_at`](#props3_solid_box_at), [`props3_tree_default`](#props3_tree_default), [`props3_tree`](#props3_tree), [`props3_tree_trunk_radius`](#props3_tree_trunk_radius), [`props3_bush_default`](#props3_bush_default), [`props3_bush`](#props3_bush), [`props3_grass_default`](#props3_grass_default), [`props3_grass`](#props3_grass), [`props3_mushroom_default`](#props3_mushroom_default), [`props3_mushroom`](#props3_mushroom), [`props3_rock_default`](#props3_rock_default), [`props3_rock`](#props3_rock), [`props3_rock_solid`](#props3_rock_solid), [`props3_crate_default`](#props3_crate_default), [`props3_crate`](#props3_crate), [`props3_crate_solid`](#props3_crate_solid), [`props3_barrel_default`](#props3_barrel_default), [`props3_barrel`](#props3_barrel), [`props3_barrel_solid`](#props3_barrel_solid), [`props3_panel_default`](#props3_panel_default), [`props3_wall_panel`](#props3_wall_panel), [`props3_panel_solid`](#props3_panel_solid), [`props3_pillar_default`](#props3_pillar_default), [`props3_pillar`](#props3_pillar), [`props3_pillar_solid`](#props3_pillar_solid), [`props3_arch_default`](#props3_arch_default), [`props3_arch`](#props3_arch), [`props3_arch_post_solid`](#props3_arch_post_solid), [`props3_door_default`](#props3_door_default), [`props3_door`](#props3_door), [`props3_door_solid`](#props3_door_solid), [`props3_door_frame`](#props3_door_frame), [`props3_door_strip_glow`](#props3_door_strip_glow), [`props3_keycard_default`](#props3_keycard_default), [`props3_keycard`](#props3_keycard), [`props3_health_default`](#props3_health_default-props3_ammo_default), [`props3_ammo_default`](#props3_health_default-props3_ammo_default), [`props3_health`](#props3_health-props3_ammo), [`props3_ammo`](#props3_health-props3_ammo), [`props3_pickup_frame`](#props3_pickup_frame), [`props3_lamp_default`](#props3_lamp_default), [`props3_lamp_post`](#props3_lamp_post), [`props3_lamp_solid`](#props3_lamp_solid), [`props3_pose_walk`](#props3_pose_walk), [`props3_pose_attack`](#props3_pose_attack), [`props3_pose_hurt`](#props3_pose_hurt), [`props3_pose_dead`](#props3_pose_dead), [`props3_pose_mix`](#props3_pose_mix), [`props3_humanoid_default`](#props3_humanoid_default), [`props3_humanoid`](#props3_humanoid), [`props3_humanoid_limbs`](#props3_humanoid_limbs), [`props3_quad_pose_walk`](#props3_quad_pose_walk), [`props3_quad_pose_attack`](#props3_quad_pose_attack), [`props3_quad_pose_hurt`](#props3_quad_pose_hurt), [`props3_quad_pose_dead`](#props3_quad_pose_dead), [`props3_quad_pose_mix`](#props3_quad_pose_mix), [`props3_quadruped_default`](#props3_quadruped_default), [`props3_quadruped`](#props3_quadruped), [`props3_quadruped_limbs`](#props3_quadruped_limbs)
+- Types: [`Props3View`](#props3view), [`Props3Skin`](#props3skin), [`Props3Solid`](#props3solid), [`Props3TreeKind`](#props3treekind), [`Props3Tree`](#props3tree), [`Props3Bush`](#props3bush), [`Props3Grass`](#props3grass), [`Props3Mushroom`](#props3mushroom), [`Props3Rock`](#props3rock), [`Props3Crate`](#props3crate), [`Props3Barrel`](#props3barrel), [`Props3Panel`](#props3panel), [`Props3Pillar`](#props3pillar), [`Props3Arch`](#props3arch), [`Props3Door`](#props3door), [`Props3Keycard`](#props3keycard), [`Props3Health`](#props3health), [`Props3Ammo`](#props3ammo), [`Props3Armour`](#props3armour), [`Props3Lamp`](#props3lamp), [`Props3Joint`](#props3joint), [`Props3Pose`](#props3pose), [`Props3Proportions`](#props3proportions), [`Props3Humanoid`](#props3humanoid), [`Props3Limb`](#props3limb), [`Props3Limbs`](#props3limbs), [`Props3QuadPose`](#props3quadpose), [`Props3Quadruped`](#props3quadruped), [`Props3QuadLimb`](#props3quadlimb), [`Props3QuadLimbs`](#props3quadlimbs)
+- Functions: [`props3_hash01`](#props3_hash01), [`props3_view_default`](#props3_view_default), [`props3_paint`](#props3_paint), [`props3_hurt_paint`](#props3_hurt_paint), [`props3_skin`](#props3_skin), [`props3_solid_box`](#props3_solid_box), [`props3_solid_box_at`](#props3_solid_box_at), [`props3_tree_default`](#props3_tree_default), [`props3_tree`](#props3_tree), [`props3_tree_trunk_radius`](#props3_tree_trunk_radius), [`props3_bush_default`](#props3_bush_default), [`props3_bush`](#props3_bush), [`props3_grass_default`](#props3_grass_default), [`props3_grass`](#props3_grass), [`props3_mushroom_default`](#props3_mushroom_default), [`props3_mushroom`](#props3_mushroom), [`props3_rock_default`](#props3_rock_default), [`props3_rock`](#props3_rock), [`props3_rock_solid`](#props3_rock_solid), [`props3_crate_default`](#props3_crate_default), [`props3_crate`](#props3_crate), [`props3_crate_solid`](#props3_crate_solid), [`props3_barrel_default`](#props3_barrel_default), [`props3_barrel`](#props3_barrel), [`props3_barrel_solid`](#props3_barrel_solid), [`props3_panel_default`](#props3_panel_default), [`props3_wall_panel`](#props3_wall_panel), [`props3_panel_solid`](#props3_panel_solid), [`props3_pillar_default`](#props3_pillar_default), [`props3_pillar`](#props3_pillar), [`props3_pillar_solid`](#props3_pillar_solid), [`props3_arch_default`](#props3_arch_default), [`props3_arch`](#props3_arch), [`props3_arch_post_solid`](#props3_arch_post_solid), [`props3_door_default`](#props3_door_default), [`props3_door`](#props3_door), [`props3_door_solid`](#props3_door_solid), [`props3_door_frame`](#props3_door_frame), [`props3_door_strip_glow`](#props3_door_strip_glow), [`props3_keycard_default`](#props3_keycard_default), [`props3_keycard`](#props3_keycard), [`props3_health_default`](#props3_health_default-props3_ammo_default-props3_armour_default), [`props3_ammo_default`](#props3_health_default-props3_ammo_default-props3_armour_default), [`props3_armour_default`](#props3_health_default-props3_ammo_default-props3_armour_default), [`props3_health`](#props3_health-props3_ammo-props3_armour), [`props3_ammo`](#props3_health-props3_ammo-props3_armour), [`props3_armour`](#props3_health-props3_ammo-props3_armour), [`props3_pickup_frame`](#props3_pickup_frame), [`props3_lamp_default`](#props3_lamp_default), [`props3_lamp_post`](#props3_lamp_post), [`props3_lamp_solid`](#props3_lamp_solid), [`props3_pose_walk`](#props3_pose_walk), [`props3_pose_attack`](#props3_pose_attack), [`props3_pose_hurt`](#props3_pose_hurt), [`props3_pose_dead`](#props3_pose_dead), [`props3_pose_mix`](#props3_pose_mix), [`props3_humanoid_default`](#props3_humanoid_default), [`props3_humanoid`](#props3_humanoid), [`props3_humanoid_limbs`](#props3_humanoid_limbs), [`props3_quad_pose_walk`](#props3_quad_pose_walk), [`props3_quad_pose_attack`](#props3_quad_pose_attack), [`props3_quad_pose_hurt`](#props3_quad_pose_hurt), [`props3_quad_pose_dead`](#props3_quad_pose_dead), [`props3_quad_pose_mix`](#props3_quad_pose_mix), [`props3_quadruped_default`](#props3_quadruped_default), [`props3_quadruped`](#props3_quadruped), [`props3_quadruped_limbs`](#props3_quadruped_limbs)
 
 ## About
 
@@ -644,22 +644,36 @@ typedef struct Props3Ammo {
 } Props3Ammo;
 ```
 
-### `props3_health_default`, `props3_ammo_default`
+### `Props3Armour`
 
-The engine's boxes: a white health case with a glowing red cross; an olive ammo case with a yellow band and 6 rounds.
+An ARMOUR pickup: a breastplate standing on its base, two shoulder plates and a glowing badge, all boxes and tapers (no pictures).
+
+```c
+typedef struct Props3Armour {
+    Vec3  half;              /* half its size along the frame's x, y, z: the plate's width, height and depth */
+    Paint plate, trim, badge;
+    Props3Skin skin;         /* plate: the breastplate; trim: the shoulder plates and the rim */
+} Props3Armour;
+```
+
+### `props3_health_default`, `props3_ammo_default`, `props3_armour_default`
+
+The engine's boxes: a white health case with a glowing red cross; an olive ammo case with a yellow band and 6 rounds; a steel-blue breastplate with a glowing cyan badge.
 
 ```c
 Props3Health props3_health_default(void);
 Props3Ammo props3_ammo_default(void);
+Props3Armour props3_armour_default(void);
 ```
 
-### `props3_health`, `props3_ammo`
+### `props3_health`, `props3_ammo`, `props3_armour`
 
 Draw a box standing on frame 'f' (props3_pickup_frame) into 'd'. 'f' and the params are read only. Whether it is still there is the rules' (systems/pickups3d.h).
 
 ```c
 void props3_health(Depth3 *d, const Frame3 *f, const Props3Health *h);
 void props3_ammo(Depth3 *d, const Frame3 *f, const Props3Ammo *a);
+void props3_armour(Depth3 *d, const Frame3 *f, const Props3Armour *a);
 ```
 
 ### `props3_pickup_frame`
@@ -779,6 +793,23 @@ Props3Pose props3_pose_dead(float phase, float t);
 Props3Pose props3_pose_mix(const Props3Pose *a, const Props3Pose *b, float k);
 ```
 
+### `Props3Proportions`
+
+A humanoid's PROPORTIONS: each a factor on that part of the standard figure, so a game draws a lanky or a squat one from the same rig. 0 (a zeroed field) and 1 both mean "as the standard figure": a struct left zeroed draws exactly what the rig drew before it had proportions. Lengths move the joints below them too (a longer thigh carries the knee, shin and foot lower, and the pelvis rises so the feet still stand on the ground), so the limb frames of props3_humanoid_limbs follow. Widths scale a part's thickness (its x and z) about its own axis.
+
+```c
+typedef struct Props3Proportions {
+    float upper_arm, forearm;    /* lengths: shoulder to elbow, elbow to wrist */
+    float thigh, shin;           /* lengths: hip to knee, knee to ankle */
+    float torso;                 /* length of the waist and chest together */
+    float head;                  /* the head, jaw and neck, all dimensions (neck's foot stays) */
+    float arm_width, leg_width;  /* thickness of both arm / both leg limbs */
+    float torso_width;           /* thickness of the waist and chest */
+    float shoulders;             /* the chest's width and the distance between the shoulders */
+    float hips;                  /* the pelvis's width and the distance between the hips */
+} Props3Proportions;
+```
+
 ### `Props3Humanoid`
 
 A HUMANOID's look (props3_humanoid_default): about 40 boxes on a tree of frames, the size of a pmove3 body; its pose is a separate argument.
@@ -791,6 +822,7 @@ typedef struct Props3Humanoid {
     float glow;              /* a faint glow of its own on every part, so it reads in the dark */
     float hurt;              /* 0..1: a hit's flash */
     Paint skin, shirt, trousers, shoes, eyes;   /* shoes: the hair too */
+    Props3Proportions build;   /* zeroed (as the default): the standard figure */
 } Props3Humanoid;
 ```
 
@@ -804,7 +836,7 @@ Props3Humanoid props3_humanoid_default(void);
 
 ### `props3_humanoid`
 
-Draws the humanoid standing on 'root' (at its feet, facing its z) in 'pose' into 'd', every part flashed by 'hurt'. 'root', 'h' and 'pose' are read only. A scale of 0 or less counts as 1.
+Draws the humanoid standing on 'root' (at its feet, facing its z) in 'pose' into 'd', every part flashed by 'hurt'. 'root', 'h' and 'pose' are read only. A scale of 0 or less counts as 1; so does any proportion of 0 or less (Props3Proportions).
 
 ```c
 void props3_humanoid(Depth3 *d, const Frame3 *root, const Props3Humanoid *h, const Props3Pose *pose);

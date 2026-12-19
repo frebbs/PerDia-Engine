@@ -10,7 +10,11 @@
  * do not "tidy" an expression here without running that test.
  *
  * Nothing is kept between calls: the layout and the content are only read,
- * and the renderer's layer is put back as it was after every part.
+ * and the renderer's layer is put back as it was after every part. The one
+ * exception, on purpose: while a part is drawn, the screen it belongs to is
+ * named in two file-static pointers (drawing_l, drawing_c), so a GAME
+ * part's drawing can ask for the menu's rows (screen_menu_rows); they are
+ * put back as they were when the part is done.
  * ============================================================================= */
 
 #include "ui/screen_layout.h"
@@ -231,6 +235,7 @@ bool screen_layout_place_menu(const ScreenLayout *l, Menu *m)
     m->face = menu_face(p->words.face);
     m->row_height = p->height;
     m->text_size = p->size;
+    m->look = p->look;
     menu_set_area(m, menu_top(p, m), p->width);   /* after the row height: the block's height depends on it */
     return true;
 }
@@ -394,13 +399,46 @@ static void draw_menu(Renderer *r, const ScreenPart *p, const ScreenContent *c)
 {
     if (c->menu == NULL || c->items == NULL) return;
     const RenderLayer before = layer_begin(r, p->words.layer);
-    menu_draw(c->menu, r, c->items, menu_top(p, c->menu), p->width, c->time);
+    menu_draw_with(c->menu, r, c->items, menu_top(p, c->menu), p->width, c->time, c->draw_row, c->user);
     layer_end(r, before);
 }
+
+/* The screen whose part is being drawn now (screen_menu_rows), or NULL:
+ * BORROWED from screen_part_draw's caller for the length of that call. */
+static const ScreenLayout *drawing_l;
+static const ScreenContent *drawing_c;
+
+int screen_layout_rows(const ScreenLayout *l, const ScreenContent *c, MenuRow *out, int max)
+{
+    if (l == NULL || c == NULL || c->menu == NULL || c->items == NULL || out == NULL) return 0;
+    const int i = screen_layout_find(l, SCREEN_PART_MENU, -1);
+    if (i < 0) return 0;
+    const ScreenPart *p = &l->parts[i];
+    return menu_rows(c->menu, c->items, menu_top(p, c->menu), p->width, out, max);
+}
+
+int screen_menu_rows(MenuRow *out, int max)
+{
+    return screen_layout_rows(drawing_l, drawing_c, out, max);
+}
+
+static void draw_part(Renderer *r, const ScreenLayout *l, int index, const ScreenContent *c);
 
 void screen_part_draw(Renderer *r, const ScreenLayout *l, int index, const ScreenContent *c)
 {
     if (index < 0 || index >= l->count || c == NULL) return;
+    const ScreenLayout *outer_l = drawing_l;   /* a screen drawn inside another's part: the outer one comes back after */
+    const ScreenContent *outer_c = drawing_c;
+    drawing_l = l;
+    drawing_c = c;
+    draw_part(r, l, index, c);
+    drawing_l = outer_l;
+    drawing_c = outer_c;
+}
+
+/* screen_part_draw's work, by kind. */
+static void draw_part(Renderer *r, const ScreenLayout *l, int index, const ScreenContent *c)
+{
     const ScreenPart *p = &l->parts[index];
     switch (p->kind) {
     case SCREEN_PART_BACKDROP: draw_backdrop(r, p, c); break;

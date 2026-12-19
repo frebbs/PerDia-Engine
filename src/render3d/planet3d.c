@@ -453,7 +453,7 @@ void planet3_draw(const Planet3 *p, Depth3 *d, DVec3 centre, const Planet3Turn *
     if (!p->made) return;
     /* The glow's colour (0: the albedo's): one for every patch. */
     const Depth3InstanceLook look = { .glow_color = p->desc.glow, .see_through = 0.0f };
-    depth3_ground_place(d, centre, t->x, t->y, t->z);   /* the ground's detail anchored to the planet (depth3d_ground.h) */
+    depth3_ground_place(d, centre, p->desc.radius, t->x, t->y, t->z);   /* the ground's detail anchored to the planet (depth3d_ground.h) */
     for (int i = 0; i < p->draw_count; i++) {
         const Planet3Patch *q = &p->patch[p->draw[i]];
         /* In doubles until the sum is short: the patch's place from the eye. */

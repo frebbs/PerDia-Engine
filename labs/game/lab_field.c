@@ -251,8 +251,8 @@ static void draw_hud(const LabField *s, Renderer *r, const Depth3 *d)
         SDL_snprintf(first, sizeof first, "%d X %d HEIGHTS FROM ONE GPU BUFFER, ONE DRAW CALL. GLASS FLOOR, SCREEN BELOW. LOOK: %s  LIGHT: %s", GRID, GRID,
                      s->map ? "MAP" : "WATER", s->lamp_off ? "THE SUN" : "THE LAMP ABOVE");
     }
-    font_draw_text(r, first, vec2(HUD_X, HUD_Y), HUD_SIZE, FONT_ALIGN_LEFT, HUD_TEXT);
-    font_draw_text(r, "FIRE: WATER / MAP   ALT: LAMP / SUN   LEFT/RIGHT: CIRCLE   UP/DOWN: NEARER / FARTHER",
+    lab_text(r, first, vec2(HUD_X, HUD_Y), HUD_SIZE, FONT_ALIGN_LEFT, HUD_TEXT);
+    lab_text(r, "FIRE: WATER / MAP   ALT: LAMP / SUN   LEFT/RIGHT: CIRCLE   UP/DOWN: NEARER / FARTHER",
                    vec2(HUD_X, HUD_Y + HUD_STEP), HUD_SIZE, FONT_ALIGN_LEFT, HUD_DIM);
 }
 

@@ -18,7 +18,13 @@
  *     here and kept as the reference. Six moments (the glow-up's start and
  *     middle, the lit logo, the sweep, late) with four menu selections.
  *   - the hooks: a game naming GAME_SCREEN_LAYOUT gets its own table (still
- *     with a menu, still inside the picture), and its GAME part draws.
+ *     with a menu, still inside the picture), and its GAME part draws;
+ *   - the tick hook (GAME_SCREEN_TICK, put in place for the test with
+ *     app_screen_tick_hook_set): asked once a tick while the title is on
+ *     top, the menus' clock rising a tick at a time; the sounds it asks for
+ *     reach the mixer's voices (a stream with no device behind it), heard
+ *     at the settings' volume; a screen opened over the title takes the
+ *     calls; without a hook nothing plays; screen_sounds_add's limits.
  *
  * THE RECORDED BASELINE (TI_RECORDED): the vertex count, the run count and
  * st_sums of the vertices that the title drew, for the sample game and the
@@ -37,6 +43,7 @@
 #include "screen_test.h"
 
 #include <SDL3/SDL.h>
+#include "audio/audio.h"   /* the mixer the tick hook's sounds reach */
 #include "core/app.h"
 #include "core/tuning.h"
 #include "game/game_info.h"
@@ -531,6 +538,7 @@ static void test_this_game(void)
         CHECK(other.count > 0 && other.count <= SCREEN_PARTS_MAX);
     }
 
+    app_today_set_fixed(20261204);   /* the day the tables were recorded (the Daily draws its date) */
     st_app.unattended = true;                                         /* no player file is written */
     st_app.art.textures[ART_DOT] = renderer_test_texture(1, 64, 64);  /* the sweep's picture: a stand-in */
     STATE_DEF_TITLE.enter(&st_app);   /* at tick 0: the logo's glow-up counts from here */
@@ -550,6 +558,128 @@ static void test_this_game(void)
 #endif
 }
 
+/* ---- The tick hook (GAME_SCREEN_TICK) --------------------------------------- */
+
+enum { TI_TICKS = 50 };                  /* the ticks the title is run for: more than one beat */
+#define TI_BEAT 0.25f                    /* the test hook's sound: at each quarter second of the menus' clock */
+static int      ti_calls;                /* how many times the hook was asked */
+static ScreenId ti_screen[TI_TICKS + 4]; /* what it was handed each time */
+static float    ti_time[TI_TICKS + 4];
+static float    ti_dt[TI_TICKS + 4];
+static int      ti_asked;                /* how many sounds it asked for */
+
+/* True when the tick that ran the clock over (time - dt, time] passed a beat. */
+static bool ti_tick_due(float time, float dt)
+{
+    return SDL_floorf(time / TI_BEAT) != SDL_floorf((time - dt) / TI_BEAT);
+}
+
+/* A game's GAME_SCREEN_TICK as the engine calls it: records what it is
+ * handed, and asks for a sound on the title's beats. */
+static void ti_tick_hook(ScreenId screen, float time, float dt, ScreenSounds *sounds)
+{
+    if (ti_calls < TI_TICKS + 4) {
+        ti_screen[ti_calls] = screen;
+        ti_time[ti_calls] = time;
+        ti_dt[ti_calls] = dt;
+    }
+    ti_calls++;
+    CHECK(sounds->count == 0);   /* handed empty */
+    if (screen == SCREEN_TITLE && ti_tick_due(time, dt)) {
+        CHECK(screen_sounds_add(sounds, SFX_MENU_SELECT, 0.5f, -0.75f));
+        ti_asked++;
+    }
+}
+
+/* One tick of the App as app_update runs it: the clock, then the screens. */
+static void ti_app_tick(void)
+{
+    st_app.ui_ticks++;
+    st_app.ui_time = app_ui_time(st_app.ui_ticks);
+    state_update(&st_app, GAME_TICK_DT);
+}
+
+/* The voices playing the sound the test hook asks for. */
+static int ti_voices(const AudioSound *sound)
+{
+    int n = 0;
+    for (int v = 0; v < MIXER_MAX_VOICES; v++) {
+        if (st_app.audio.mix.voices[v].active && st_app.audio.mix.voices[v].samples == sound->samples) n++;
+    }
+    return n;
+}
+
+static void test_screen_sounds_add(void)
+{
+    ScreenSounds s;
+    SDL_memset(&s, 0, sizeof s);
+    CHECK(screen_sounds_add(&s, SFX_MENU_MOVE, 2.0f, -3.0f));   /* clamped, not refused */
+    CHECK(s.count == 1 && s.sound[0].id == SFX_MENU_MOVE && s.sound[0].volume == 1.0f && s.sound[0].pan == -1.0f);
+    CHECK(!screen_sounds_add(&s, SFX_COUNT, 1.0f, 0.0f) && !screen_sounds_add(&s, (SfxId)-1, 1.0f, 0.0f));
+    CHECK(s.count == 1);
+    for (int i = 1; i < SCREEN_SOUNDS_MAX; i++) CHECK(screen_sounds_add(&s, SFX_MENU_BACK, 0.5f, 0.0f));
+    CHECK(!screen_sounds_add(&s, SFX_MENU_BACK, 0.5f, 0.0f) && s.count == SCREEN_SOUNDS_MAX);   /* full */
+}
+
+static void test_tick_hook(void)
+{
+    /* A mixer with no device (offline): audio_play starts voices in it as
+     * it would with one, and mixer_mix (called here) plays them. */
+    mixer_open_offline(&st_app.audio.mix);   /* closed below */
+    static float samples[4800];   /* a tenth of a second of a steady tone: static, so not on the stack */
+    for (int i = 0; i < 4800; i++) samples[i] = 0.5f;
+    AudioSound *sound = &st_app.audio.sound_sets[AUDIO_SFX_SET_RETRO][SFX_MENU_SELECT];
+    sound->samples = samples;   /* BORROWED for the test: set back to NULL below, so nothing frees it */
+    sound->count = 4800;
+    st_app.audio.music_current = -1;   /* no track (audio_init's start; a zeroed Audio would name track 0) */
+
+    /* Without a hook (halls and the starter name none): nothing is asked, nothing plays. */
+    const ScreenTickHook before = app_screen_tick_hook_set(NULL);
+    state_reset(&st_app, STATE_TITLE);
+    for (int t = 0; t < TI_TICKS; t++) ti_app_tick();
+    CHECK(ti_voices(sound) == 0);
+
+    /* With one: asked once a tick on the title, the clock rising a tick at a time. */
+    app_screen_tick_hook_set(ti_tick_hook);
+    st_app.screens.title.idle = 0.0f;   /* no demo begins */
+    for (int t = 0; t < TI_TICKS; t++) ti_app_tick();
+    CHECK(ti_calls == TI_TICKS);
+    for (int t = 0; t < TI_TICKS && t < ti_calls; t++) {
+        CHECK(ti_screen[t] == SCREEN_TITLE && ti_dt[t] == GAME_TICK_DT);
+        if (t > 0) CHECK(SDL_fabsf(ti_time[t] - ti_time[t - 1] - GAME_TICK_DT) < 1e-4f);
+    }
+    CHECK(ti_time[TI_TICKS - 1] == st_app.ui_time);   /* the clock GAME_SCREEN_DRAW is handed */
+    /* Its sounds reached the mixer: one voice each (no more than the
+     * copies of one sound the mixer starts together), left of centre. */
+    CHECK(ti_asked >= 2);
+    CHECK(ti_voices(sound) == SDL_min(ti_asked, MIXER_SAME_START));
+    for (int v = 0; v < MIXER_MAX_VOICES; v++) {
+        const MixerVoice *voice = &st_app.audio.mix.voices[v];
+        if (voice->active && voice->samples == sound->samples) CHECK(voice->gain_l > voice->gain_r && voice->gain_r > 0.0f);
+    }
+    /* ...and are heard at the settings' volume: some at full, none at zero. */
+    enum { FRAMES = 64 };
+    static float out[FRAMES * AUDIO_CHANNELS];
+    audio_take_tuning(&st_app.audio);
+    mixer_mix(&st_app.audio.mix, out, FRAMES);
+    CHECK(out[0] > out[1] && out[1] > 0.0f);   /* left louder than right */
+    audio_set_volumes(&st_app.audio, 0.0f, 0.0f);
+    mixer_mix(&st_app.audio.mix, out, FRAMES);
+    CHECK(out[0] == 0.0f && out[1] == 0.0f);
+
+    /* A screen opened over the title takes the calls: the title is asked nothing more. */
+    state_push(&st_app, STATE_SETTINGS);
+    const int calls = ti_calls;
+    ti_app_tick();
+    CHECK(ti_calls == calls + 1 && ti_screen[calls] == SCREEN_SETTINGS);
+
+    app_screen_tick_hook_set(before);
+    mixer_close(&st_app.audio.mix);   /* zeroed again, as the other tests found it */
+    sound->samples = NULL;
+    sound->count = 0;
+    st_app.audio.music_current = 0;   /* the zeroed App as the other tests found it */
+}
+
 int main(void)
 {
     printf("test_title\n");
@@ -566,5 +696,7 @@ int main(void)
     test_words();
     test_menu_place();
     test_this_game();
+    test_screen_sounds_add();
+    test_tick_hook();
     return test_finish();
 }

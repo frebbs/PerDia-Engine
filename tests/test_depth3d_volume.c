@@ -12,7 +12,15 @@
  *   - HALF FLOATS: exact values, rounding, the limits, NaN;
  *   - the UPLOAD'S arithmetic: bytes in 64 bits, slices a slab;
  *   - the LIST: added in a frame, refused outside one and when full, a
- *     box with no size left out, a new frame empty, the order far to near.
+ *     box with no size left out, a new frame empty, the order far to near;
+ *   - the OPTICS (render3d/depth3d_volume_optics.c, the law the shaders
+ *     mirror) against closed forms: Henyey-Greenstein's phase function
+ *     integrates to 1 over the sphere with mean cosine g; Beer-Lambert's
+ *     transmittance through even stuff (exact in any number of steps) and
+ *     through stuff growing as x^2 (converging as the step squared); a
+ *     glow's light; a lit medium's single scattering of the sun along a
+ *     slanted ray, against its integral in closed form; a lamp's inverse
+ *     square; the colour ramp; the new rows of the block.
  * ============================================================================= */
 
 #include "test_common.h"
@@ -206,6 +214,221 @@ static void test_pack_surface(void)
     CHECK(u.surface_light[0] == 0.0f && u.surface_light[1] == 0.0f);   /* filled at the draw, from the scene */
 }
 
+/* ---- The optics ------------------------------------------------------------------- */
+
+/* Henyey-Greenstein: 2 PI times the integral over mu = cos theta from -1 to
+ * 1 is 1 (energy kept), and of mu p is g (its mean cosine), by Simpson's rule. */
+static void test_phase(void)
+{
+    const float gs[5] = { -0.7f, 0.0f, 0.3f, 0.6f, 0.85f };
+    for (int k = 0; k < 5; k++) {
+        const int n = 4000;   /* even */
+        double sum = 0.0, mean = 0.0;
+        for (int i = 0; i <= n; i++) {
+            const double mu = -1.0 + 2.0 * (double)i / n;
+            const double w = (i == 0 || i == n) ? 1.0 : (i % 2 == 1 ? 4.0 : 2.0);
+            const double p = depth3_volume_phase((float)mu, gs[k]);
+            sum += w * p;
+            mean += w * mu * p;
+        }
+        sum *= 2.0 * SDL_PI_D * (2.0 / n) / 3.0;
+        mean *= 2.0 * SDL_PI_D * (2.0 / n) / 3.0;
+        CHECK(SDL_fabs(sum - 1.0) < 2e-3);
+        CHECK(SDL_fabs(mean - gs[k]) < 2e-3);
+    }
+    CHECK(near(depth3_volume_phase(0.3f, 0.0f), 1.0f / (4.0f * SDL_PI_F)));   /* the same every way */
+    CHECK(depth3_volume_phase(1.0f, 0.6f) > depth3_volume_phase(-1.0f, 0.6f));   /* g > 0: forward */
+    CHECK(depth3_volume_phase(1.0f, 5.0f) == depth3_volume_phase(1.0f, 0.95f));  /* g kept within 0.95 */
+}
+
+/* Texels for the reference march: even stuff, or stuff growing as x^2 along the box's x. */
+typedef struct Stuff {
+    float sigma;     /* the extinction (a) at the middle, or the x^2 law's factor */
+    float rgb[3];    /* glow or albedo */
+    bool  square;    /* sigma x (cube x)^2 instead of even */
+} Stuff;
+
+static void stuff_texel(Vec3 cube, void *user, float out[4])
+{
+    const Stuff *s = user;   /* a void pointer back to the caller's type */
+    out[0] = s->rgb[0];
+    out[1] = s->rgb[1];
+    out[2] = s->rgb[2];
+    out[3] = s->square ? s->sigma * cube.x * cube.x : s->sigma;
+}
+
+/* Beer-Lambert: through even stuff T = exp(-sigma L) to float precision in
+ * any number of steps; through sigma = k x^2 (x the cube's, -1..1 over a
+ * box 10 long) T = exp(-k 10 / 3), the midpoint rule's error falling about
+ * fourfold when the steps double. */
+static void test_transmittance(void)
+{
+    Depth3Volume v = box(vec3(0, 0, 0), vec3(5, 1, 1));
+    v.density = 1.0f;
+    v.brightness = 1.0f;
+    const Depth3VolumeSky sky = { vec3(0, 1, 0), { 0, 0, 0, 1 }, { 0, 0, 0, 1 } };
+    Stuff even = { 0.3f, { 0, 0, 0 }, false };
+    for (int steps = 8; steps <= 64; steps *= 2) {
+        v.steps = steps;
+        const Depth3VolumeSeen seen = depth3_volume_reference(&v, stuff_texel, &even, &sky, vec3(-8, 0, 0), vec3(1, 0, 0), 0.5f);
+        CHECK(SDL_fabsf(seen.through - SDL_expf(-0.3f * 10.0f)) < 1e-5f);
+    }
+    Stuff square = { 0.6f, { 0, 0, 0 }, true };
+    const double exact = SDL_exp(-0.6 * 10.0 / 3.0);
+    double err[2] = { 0.0, 0.0 };
+    for (int k = 0; k < 2; k++) {
+        v.steps = 64 << k;
+        const Depth3VolumeSeen seen = depth3_volume_reference(&v, stuff_texel, &square, &sky, vec3(-8, 0, 0), vec3(1, 0, 0), 0.5f);
+        err[k] = SDL_fabs(seen.through - exact);
+    }
+    CHECK(err[0] / exact < 5e-3 && err[1] < err[0] * 0.4 + 1e-6);   /* small, and about a quarter with half the step */
+    /* The light texture's sums: from the middle to the +x side (5 world units) through even stuff. */
+    v.steps = 0;
+    CHECK(SDL_fabsf(depth3_volume_light_through(&v, stuff_texel, &even, vec3(0, 0, 0), vec3(0.2f, 0, 0), 1e30f, 7)
+                    - SDL_expf(-0.3f * 5.0f)) < 1e-5f);
+    CHECK(SDL_fabsf(depth3_volume_light_through(&v, stuff_texel, &even, vec3(0, 0, 0), vec3(0.2f, 0, 0), 2.0f, 7)
+                    - SDL_expf(-0.3f * 2.0f)) < 1e-5f);   /* a lamp 2 away: stops there */
+}
+
+/* A glow of even stuff, length L: light = J (1 - exp(-sigma L)) / sigma. */
+static void test_glow(void)
+{
+    Depth3Volume v = box(vec3(0, 0, 0), vec3(5, 1, 1));
+    v.density = 1.0f;
+    v.brightness = 2.0f;
+    v.steps = 16;
+    const Depth3VolumeSky sky = { vec3(0, 1, 0), { 0, 0, 0, 1 }, { 0, 0, 0, 1 } };
+    Stuff s = { 0.25f, { 0.5f, 1.0f, 0.0f }, false };
+    const Depth3VolumeSeen seen = depth3_volume_reference(&v, stuff_texel, &s, &sky, vec3(-8, 0, 0), vec3(1, 0, 0), 0.5f);
+    const float expect = 2.0f * (1.0f - SDL_expf(-2.5f)) / 0.25f;
+    CHECK(SDL_fabsf(seen.light.y - expect) < 1e-4f * expect);
+    CHECK(SDL_fabsf(seen.light.x - 0.5f * expect) < 1e-4f * expect && seen.light.z == 0.0f);
+}
+
+/* SINGLE SCATTERING of the sun in even stuff, in closed form. The box is
+ * 10 x 2 x 2; the sun straight up (irradiance PI x sun); the ray climbs
+ * slowly along x. At a distance t along it the sunlight has crossed
+ * a - b t of stuff (a the way up to the top from the entry, b = dir.y), so
+ *     L = sigma_s p(cos) PI E exp(-sigma a) (1 - exp(-sigma (1 - b) D)) / (sigma (1 - b))
+ * for the length D in the box. */
+static void test_single_scattering(void)
+{
+    Depth3Volume v = box(vec3(0, 0, 0), vec3(5, 1, 1));
+    v.kind = DEPTH3_VOLUME_MEDIUM;
+    v.density = 1.0f;
+    v.brightness = 1.0f;
+    v.sun = 1.0f;
+    v.phase_g = 0.5f;
+    const Depth3VolumeSky sky = { vec3(0, 3, 0), { 1.0f, 0.8f, 0.5f, 1 }, { 0, 0, 0, 1 } };
+    Stuff s = { 0.4f, { 0.9f, 0.9f, 0.9f }, false };
+    const Vec3 eye = vec3(-7, -0.7f, 0);
+    const Vec3 dir = vec3_normalise(vec3(1.0f, 0.1f, 0.0f), vec3(1, 0, 0));
+    float t0 = 0.0f, t1 = 0.0f;
+    CHECK(depth3_volume_hit(&v, eye, dir, &t0, &t1));
+    const double sigma = 0.4, albedo = 0.9, b = dir.y, len = t1 - t0;
+    const double a = 1.0 - (eye.y + dir.y * t0);   /* the way up to the top at the entry */
+    const double p = depth3_volume_phase(dir.y, 0.5f);   /* the sun's way . the ray's */
+    const double expect = albedo * sigma * p * SDL_PI_D * SDL_exp(-sigma * a) * (1.0 - SDL_exp(-sigma * (1.0 - b) * len)) /
+                          (sigma * (1.0 - b));
+    double err[2];
+    for (int k = 0; k < 2; k++) {
+        v.steps = 128 << k;
+        const Depth3VolumeSeen seen = depth3_volume_reference(&v, stuff_texel, &s, &sky, eye, dir, 0.5f);
+        err[k] = SDL_fabs(seen.light.x - expect) / expect;
+        CHECK(SDL_fabsf(seen.light.y - 0.8f * seen.light.x) < 1e-5f);   /* the sun's colour, kept */
+        CHECK(SDL_fabsf(seen.through - (float)SDL_exp(-sigma * len)) < 1e-5f);
+    }
+    CHECK(err[0] < 1e-3 && err[1] <= err[0] + 1e-6);
+    /* The ambient light alone (no sun): sigma_s x ambient whatever the phase:
+     * L = albedo x ambient x (1 - exp(-sigma D)). */
+    v.sun = 0.0f;
+    v.ambient = 1.0f;
+    const Depth3VolumeSky amb = { vec3(0, 1, 0), { 0, 0, 0, 1 }, { 0.3f, 0.3f, 0.3f, 1 } };
+    const Depth3VolumeSeen seen = depth3_volume_reference(&v, stuff_texel, &s, &amb, eye, dir, 0.5f);
+    CHECK(SDL_fabs(seen.light.x - albedo * 0.3 * (1.0 - SDL_exp(-sigma * len))) < 1e-4);
+}
+
+/* A lamp in thin stuff: what one step scatters falls as 1 / r^2. */
+static void test_lamp(void)
+{
+    Depth3Volume v = box(vec3(0, 0, 0), vec3(20, 20, 20));
+    v.kind = DEPTH3_VOLUME_MEDIUM;
+    v.density = 1.0f;
+    v.brightness = 1.0f;
+    v.steps = 4096;
+    v.lamps[0] = (Depth3VolumeLamp){ vec3(0, 0, 0), { 2.0f, 2.0f, 2.0f, 1 }, 0.01f };
+    const Depth3VolumeSky sky = { vec3(0, 1, 0), { 0, 0, 0, 1 }, { 0, 0, 0, 1 } };
+    Stuff s = { 1e-4f, { 1, 1, 1 }, false };
+    /* Two rays passing the lamp at 1 and at 2: the integral of 1 / (h^2 + t^2) is PI / h, so the near one is twice. */
+    const Depth3VolumeSeen n1 = depth3_volume_reference(&v, stuff_texel, &s, &sky, vec3(-30, 1, 0), vec3(1, 0, 0), 0.5f);
+    const Depth3VolumeSeen n2 = depth3_volume_reference(&v, stuff_texel, &s, &sky, vec3(-30, 2, 0), vec3(1, 0, 0), 0.5f);
+    CHECK(n1.light.x > 0.0f && n2.light.x > 0.0f);
+    const float ratio = n1.light.x / n2.light.x;
+    CHECK(ratio > 1.9f && ratio < 2.1f);   /* the box's ends cut a little off the far one's tails */
+    /* And its size: sigma PI x 2 x (1 / 4 PI) x PI / h for h = 1 (the ends ~3 % off). */
+    const float expect = 1e-4f * SDL_PI_F * 2.0f / (4.0f * SDL_PI_F) * SDL_PI_F;
+    CHECK(n1.light.x < expect && n1.light.x > 0.9f * expect);
+}
+
+/* The ramp: blended between stops, held beyond the ends; under 2 stops the number itself. */
+static void test_ramp(void)
+{
+    Depth3VolumeRamp ramp;
+    SDL_memset(&ramp, 0, sizeof ramp);
+    float out[4];
+    depth3_volume_ramp_at(&ramp, 0.25f, out);
+    CHECK(out[0] == 0.25f && out[3] == 0.25f);
+    ramp.count = 3;
+    ramp.at[0] = -1.0f; ramp.color[0] = (Color){ 1, 0, 0, 2 };
+    ramp.at[1] = 0.0f;  ramp.color[1] = (Color){ 0, 0, 0, 0 };
+    ramp.at[2] = 1.0f;  ramp.color[2] = (Color){ 0, 0, 1, 4 };
+    depth3_volume_ramp_at(&ramp, -5.0f, out);
+    CHECK(out[0] == 1.0f && out[3] == 2.0f);
+    depth3_volume_ramp_at(&ramp, 5.0f, out);
+    CHECK(out[2] == 1.0f && out[3] == 4.0f);
+    depth3_volume_ramp_at(&ramp, -0.5f, out);
+    CHECK(near(out[0], 0.5f) && near(out[3], 1.0f));
+    depth3_volume_ramp_at(&ramp, 0.75f, out);
+    CHECK(near(out[2], 0.75f) && near(out[3], 3.0f) && near(out[0], 0.0f));
+    depth3_volume_ramp_at(&ramp, 0.0f, out);
+    CHECK(near(out[3], 0.0f));
+}
+
+/* The new rows of the block: the kind, the ramp, the phase kept in range, the lamps (unlit ones left out), the scale. */
+static void test_pack_light(void)
+{
+    Depth3Volume v = box(vec3(0, 0, 0), vec3(1, 1, 1));
+    Depth3VolumeUniforms u;
+    depth3_volume_pack(&v, &u);
+    CHECK(u.kind[0] == 0.0f && u.kind[1] == 0.0f && u.kind[3] == 1.0f && u.lighting[0] == 0.0f);
+    v.kind = DEPTH3_VOLUME_MEDIUM;
+    v.phase_g = 3.0f;
+    v.sun = 1.5f;
+    v.no_shafts = true;
+    v.ramp.count = 2;
+    v.ramp.at[1] = 2.0f;
+    v.ramp.color[1] = (Color){ 1, 2, 3, 4 };
+    v.lamps[1] = (Depth3VolumeLamp){ vec3(1, 2, 3), { 0.5f, 0.0f, 0.0f, 1 }, 0.0f };
+    v.scale = 3;
+    depth3_volume_pack(&v, &u);
+    CHECK(u.kind[0] == 1.0f && u.kind[1] == 2.0f && near(u.kind[2], 0.95f) && u.kind[3] == 2.0f);
+    CHECK(u.lighting[0] == 1.5f && u.lighting[2] == 0.0f && u.lighting[3] == 1.0f);
+    CHECK(u.lamp_at[0][1] == 2.0f && near(u.lamp_at[0][3], 0.05f) && u.lamp_color[0][0] == 0.5f);
+    CHECK(u.ramp_at[0][1] == 2.0f && u.ramp_color[1][3] == 4.0f);
+    v.scale = 9;
+    CHECK(depth3_volume_scale(&v) == 4);
+    v.surface = 0.5f;
+    CHECK(depth3_volume_scale(&v) == 1);   /* a surface: always full size */
+    CHECK(depth3_volume_light_side(&v) == DEPTH3_VOLUME_LIGHT_SIDE_DEFAULT);
+    v.light_side = 1000;
+    CHECK(depth3_volume_light_side(&v) == DEPTH3_VOLUME_LIGHT_SIDE_MAX);
+    Uint32 gw = 0, gh = 0;
+    depth3_volume_grid(3840, 2161, 2, &gw, &gh);
+    CHECK(gw == 1920 && gh == 1081);
+    depth3_volume_grid(3840, 2160, 4, &gw, &gh);
+    CHECK(gw == 960 && gh == 540);
+}
+
 int main(void)
 {
     printf("test_depth3d_volume\n");
@@ -215,5 +438,12 @@ int main(void)
     test_half();
     test_upload_sizes();
     test_list();
+    test_phase();
+    test_transmittance();
+    test_glow();
+    test_single_scattering();
+    test_lamp();
+    test_ramp();
+    test_pack_light();
     return test_finish();
 }

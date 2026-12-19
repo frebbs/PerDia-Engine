@@ -3,6 +3,14 @@
 // Sampling 13 points in a 4x4-pixel neighbourhood (with linear filtering,
 // each sample already averages 4 pixels) and weighting them avoids the
 // shimmering "box" artefacts a plain 2x2 average gives on moving thin lines.
+//
+// Each tap's light counts times its ALPHA. The scene layer's alpha is 1
+// everywhere (cleared to 1, and premultiplied blending keeps it there), so
+// this changes nothing, except where a picture with a glow of its own was
+// handed over as a RENDER_KIND_OWN_GLOW run (render/layer.h): it writes 0
+// there, so the renderer's glow leaves it out, and 2D drawn over it puts its
+// own coverage back. The bloom levels' alpha is 1 too, so the later passes
+// are as they were.
 #version 450
 
 layout(location = 0) in vec2 v_uv;
@@ -17,7 +25,11 @@ layout(set = 3, binding = 0) uniform Params {         // SDL_GPU: fragment unifo
     float threshold;   // first pass: brightness below which nothing blooms
 };
 
-vec3 tap(float x, float y) { return texture(src, v_uv + vec2(x, y) * texel).rgb; }
+vec3 tap(float x, float y)
+{
+    vec4 t = texture(src, v_uv + vec2(x, y) * texel);
+    return t.rgb * t.a;
+}
 
 // Brightness as the eye sees it (green looks brightest).
 float luma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }

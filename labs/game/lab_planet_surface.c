@@ -75,7 +75,7 @@ static const double RADIUS      = 200000.0;   /* the planet's, to sea level */
 static const double RELIEF      = 3000.0;     /* the most the ground rises above the sea */
 static const Uint64 SEED        = 1977u;      /* the ground's and the sites' (a fixed world: the planet is drawing state) */
 static const double SITE_RADIUS = 1500.0;     /* each town place's flat circle (its blend ring is as wide) */
-enum { SLOTS = 1536, BUILDS = 10, WORKERS = 4 };   /* the pool (58 KB a patch on the GPU) */
+enum { SLOTS = 1536, BUILDS = 10, WORKERS = 4 };   /* the pool (63 KB a patch on the GPU) */
 static const double HIGH        = 600000.0;   /* the eye's greatest height above the site */
 static const double LOW         = 700.0;      /* and its least */
 static const double BACK        = 0.9;        /* the eye stands this many heights south of the site, looking at it */
@@ -253,12 +253,12 @@ static void draw_hud(const LabPlanetSurface *s, Renderer *r, bool drawn)
                  s->site + 1, ps->sites, site->score, site->height, site->radius * 2.0,
                  !drawn ? "NO LIT PASS HERE (NO GPU)" : g_made ? "" : "NO PLANET (SEE THE LOG)");
     }
-    font_draw_text(r, line, vec2(HUD_X, y), HUD_SIZE, FONT_ALIGN_LEFT, HUD_TEXT);
+    lab_text(r, line, vec2(HUD_X, y), HUD_SIZE, FONT_ALIGN_LEFT, HUD_TEXT);
     y += HUD_STEP;
-    font_draw_text(r, "FLAT GROUND FOR TOWNS - PALE: PERFECTLY FLAT, HALF TINT: EASING BACK TO THE HILLS",
+    lab_text(r, "FLAT GROUND FOR TOWNS - PALE: PERFECTLY FLAT, HALF TINT: EASING BACK TO THE HILLS",
                    vec2(HUD_X, y), HUD_SIZE, FONT_ALIGN_LEFT, HUD_DIM);
     y += HUD_STEP;
-    font_draw_text(r, "FIRE: THE NEXT SITE", vec2(HUD_X, y), HUD_SIZE, FONT_ALIGN_LEFT, HUD_DIM);
+    lab_text(r, "FIRE: THE NEXT SITE", vec2(HUD_X, y), HUD_SIZE, FONT_ALIGN_LEFT, HUD_DIM);
 }
 
 static void lab_planet_surface_draw(const LabPlanetSurface *s, Renderer *r, float alpha, float time)

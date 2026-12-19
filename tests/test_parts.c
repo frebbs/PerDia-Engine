@@ -21,7 +21,6 @@
 
 #include <SDL3/SDL.h>
 #include "core/math.h"
-#include "audio/music.h"
 #include "physics/aim2d.h"
 #include "physics/cellwall.h"
 #include "physics/mapgen.h"
@@ -555,11 +554,6 @@ static void test_header_fixes(void)
     MapRoom again[MAP_ROOMS_MAX];
     CHECK(map_generate_n(&capped_map, &rules, 32.0f, vec2(0.0f, 0.0f), again, MAP_ROOMS_MAX) == all);
     CHECK(same_bytes(again, full, sizeof(MapRoom) * (size_t)all) && same_bytes(&capped_map, &full_map, sizeof full_map));
-
-    /* music_reload frees the track a Music held (LeakSanitizer would report
-     * it otherwise), even when the new file is missing. */
-    Music m = { .frames = SDL_malloc(4 * sizeof(Sint16)), .frame_count = 2 };
-    CHECK(m.frames != NULL && !music_reload(&m, "assets/music/no_such_track.ogg") && m.frames == NULL && m.frame_count == 0);
 
     /* The title's logo is fitted to the screen: a long name shrinks to the
      * room, a short one keeps its size exactly (every game's title as before). */

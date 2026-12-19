@@ -41,6 +41,47 @@ By The Inter Project Authors, https://github.com/rsms/inter (release 4.1: `Inter
 the SIL Open Font License, Version 1.1; the full text is in `assets/fonts/Inter-LICENSE.txt`. The build turns the
 two files into distance-field atlases (`tools/bake_font.c`, `render/sdffont.h`) that are compiled into the engine.
 
+### cgltf (included in `src/third_party/cgltf.h`)
+By Johannes Kuhlmann and contributors, https://github.com/jkuhlmann/cgltf, release v1.15 (`cgltf.h` of the tag
+`v1.15`, unchanged; sha256 `e378a21c084bf1f288bb799de827bb26906efb024255f1ecf1705ea13f11c6ec`). A glTF 2.0 reader,
+compiled in `src/systems/cgltf_impl.c` and used by `src/systems/gltf_read.c`. Available under the MIT licence; the
+full text is at the end of the file. Copyright (c) 2018-2021 Johannes Kuhlmann.
+
+### LZ4 (included in `src/third_party/lz4.c` and `src/third_party/lz4.h`)
+By Yann Collet and contributors, https://github.com/lz4/lz4, release v1.11.1 (`lib/lz4.c` and `lib/lz4.h` of the tag
+`v1.11.1`, unchanged; fetched 2026-12-19 from `https://raw.githubusercontent.com/lz4/lz4/v1.11.1/lib/`; sha256
+`2e58f124f1032f15aecc99772b7de624c4289245729fa5403506f00b06a54937` for `lz4.c` and
+`c204caad0638a12c9ce80831094ec8fffb34aa57e74307067b08fc9452fc2611` for `lz4.h`). Fast compression of the binary
+saves, compiled in `src/core/lz4_impl.c` and used through `src/core/compress.h`. Available under the BSD 2-Clause
+licence (the library's `lib/LICENSE`; the same text heads each file):
+
+```
+LZ4 Library
+Copyright (c) 2011-2020, Yann Collet
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without modification,
+are permitted provided that the following conditions are met:
+
+* Redistributions of source code must retain the above copyright notice, this
+  list of conditions and the following disclaimer.
+
+* Redistributions in binary form must reproduce the above copyright notice, this
+  list of conditions and the following disclaimer in the documentation and/or
+  other materials provided with the distribution.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND
+ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR
+ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+(INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
+LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON
+ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+```
+
 ## Tools used to make the assets (not distributed)
 
 The engine ships no art or music (`assets/LICENSE`); the table is the record of what made the art and music of the

@@ -79,6 +79,7 @@ typedef struct World {
     bool       lab_pinned;      /* Debug PERDIA_LAB: the demo stays on this lab */
     int        lab_group;       /* the group NEXT LAB and PREVIOUS LAB (and the demo) stay inside, or LAB_NONE for all (PERDIA_LAB=group:<g>, PERDIA_LAB_GROUP) */
     bool       lab_mouse_look;  /* the open lab wants the pointer captured (LabTick.mouse_look); false when a lab opens */
+    LabEar     lab_ear;         /* where the open lab is heard from (LabTick.ear); zeroed when a lab opens */
 
     bool       list_open;       /* the lab list is shown over the lab (which waits) */
     int        list_cursor;     /* the row the cursor is on: a lab's row of the list (lab_list_row), never a heading */
@@ -95,8 +96,10 @@ typedef struct World {
 void world_start(World *w, const GameSetup *setup);
 
 /* One fixed tick (dt is GAME_TICK_DT): the list, the moves between labs,
- * or the open lab's own tick. The event queue is cleared first. */
-void world_update(World *w, const Input *in, float dt);
+ * or the open lab's own tick. The event queue is cleared first. 'in'
+ * points at 'players' Inputs, one a player (core/players.h); the labs have
+ * one player, so 'players' is 1 and 'in' is in[0]. */
+void world_update(World *w, const Input *in, int players, float dt);
 
 /* The open lab, the header strip naming it, and the list over both
  * (scene_draw.c). 'alpha' (0..1) is how far the frame is between ticks. */

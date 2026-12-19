@@ -5,8 +5,8 @@
  * player sees and hears it; the file is written when leaving the screen.
  * The game's own settings (game/settings.def) have their rows after RENDER,
  * in the game's words. A game turns off the picture rows that mean nothing
- * to it with GAME_SETTINGS_NO_GRAPHICS, GAME_SETTINGS_NO_BACKGROUND and
- * GAME_SETTINGS_NO_CRT in game/game_info.h (no function): the menu then
+ * to it with GAME_SETTINGS_NO_GRAPHICS, GAME_SETTINGS_NO_BACKGROUND,
+ * GAME_SETTINGS_NO_BLOOM and GAME_SETTINGS_NO_CRT in game/game_info.h (no function): the menu then
  * shows the others, in the same order (settings_rows), and the setting of
  * a row left out is held at its default (save_settings_hold).
  *
@@ -55,6 +55,9 @@ int settings_rows(int rows[])
 #endif
 #ifdef GAME_SETTINGS_NO_BACKGROUND
         if (item == ITEM_BACKGROUND) continue;   /* a game with no backdrop picture */
+#endif
+#ifdef GAME_SETTINGS_NO_BLOOM
+        if (item == ITEM_BLOOM) continue;        /* a game with no glow to switch */
 #endif
 #ifdef GAME_SETTINGS_NO_CRT
         if (item == ITEM_CRT) continue;          /* a game the arcade tube's look does not suit */
@@ -240,6 +243,7 @@ static void settings_draw(App *app, float alpha)
         .time    = app->ui_time,
         .draw_backdrop = screen_draw_lights,
         .draw_game     = screen_draw_game_part,
+        .draw_row      = screen_row_hook(),
         .user    = &draw,   /* the address of a local: valid until this function returns, which is after the draw */
     };
     screen_layout_draw(&app->renderer, &app->screens.settings.layout, &content);

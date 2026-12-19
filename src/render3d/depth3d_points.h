@@ -71,6 +71,30 @@
  *     wherever they are, in front of it too, and never the sets drawn after;
  *   - they cast no shadow, are not lit, and the fog does not dim them.
  *
+ * LINES: A SET AS STRIPS. With 'strip' set (2 or more), the same buffer
+ * is drawn as LINES instead of spots: the set's points are taken in runs of
+ * 'strip' (point 'first' on; 'count' a whole number of runs), and each
+ * point of a run is joined to the next by a straight piece; with 'closed'
+ * the last of a run is joined back to its first (an orbit, a ring). One
+ * draw call for every run of the set: a few dozen orbits of a thousand
+ * points each are one set. A piece is a flat band facing the eye, its two
+ * ends each as wide as that end's point says, the same way a spot's size
+ * is found: radius x scale x size, in pixels at that distance, kept
+ * between 'min_pixels' and 'max_pixels' (half widths, as a spot's radius).
+ * A radius of 0 is a line 'min_pixels' wide at any distance: a constant
+ * ANGLE on the screen, which reads the same from near and from very far.
+ * On purpose a line is NEVER DIMMED for being drawn wider than it is (a
+ * spot is): a line is a guide to the eye, not a light that must add up
+ * right. Its light (rgb x a) runs from one end's to the other's; a point
+ * with no light (a <= 0) breaks the line on both sides of it. Pieces meet
+ * end to end with no joint: at a bend the outer side shows a notch as wide
+ * as the bend's angle times the half width (with 256 pieces round a
+ * circle, under a hundredth of a pixel). A piece with one end behind the
+ * eye is cut where it passes the eye's plane, so a line through the eye
+ * (an orbit the camera rides on) is drawn up to it. Chunks work for strips
+ * as for spots: each end reads its own chunk's offset (one chunk a run puts
+ * each orbit round its own moving parent).
+ *
  * COST. Six vertices a point, made by the vertex shader (no vertex buffer),
  * one draw call a set. A million points is six million vertices: under a
  * millisecond of vertex work on a desktop GPU; the pixels cost what they
@@ -136,15 +160,32 @@ typedef struct Depth3Points {
      * + scale x p, and 'offset' is not used. */
     const Vec3 *chunks;
     Uint32 chunk_count, chunk_points;
+    /* LINES (above): 0 (or 1) draws every point as a spot; 2 or more joins
+     * each run of 'strip' points into a line ('count' must then be a whole
+     * number of runs: depth3_points refuses it otherwise). */
+    Uint32 strip;
+    bool   closed;           /* a run's last point joined back to its first */
 } Depth3Points;
 
 /* Adds a set to this frame (a copy, its chunk table too; its buffer is
  * borrowed until the frame is drawn). Between depth3_begin and depth3_end;
  * also on a collecting pass, which keeps the list for a test. False when it
- * was not added: outside a frame, the frame's list full, or its chunks too
- * many for what is left of the frame's table or too few for its points (all
- * counted in d->points_dropped), or a set with no points (not counted). */
+ * was not added: outside a frame, the frame's list full, its chunks too
+ * many for what is left of the frame's table or too few for its points, or
+ * a set of lines whose count is not a whole number of runs (all counted in
+ * d->points_dropped), or a set with no points (not counted). */
 bool depth3_points(Depth3 *d, const Depth3Points *set);
+
+/* The straight pieces a set of LINES draws: (strip - 1) a run, or 'strip'
+ * a run when closed; 0 for a set of spots (strip below 2) or a count that
+ * is not a whole number of runs. Pure. */
+Uint32 depth3_points_segments(const Depth3Points *set);
+
+/* Which two points of the buffer piece 's' (from 0) of a set of LINES joins:
+ * '*a' and '*b' (numbers in the buffer, 'first' included), what the vertex
+ * shader works out. False (both set to 0) for s at or past
+ * depth3_points_segments. Pure. */
+bool depth3_points_segment(const Depth3Points *set, Uint32 s, Uint32 *a, Uint32 *b);
 
 /* This frame's sets as added (d->points_count of them), or NULL if none. A
  * chunked set's 'chunks' then points at its copy in the frame's table. */

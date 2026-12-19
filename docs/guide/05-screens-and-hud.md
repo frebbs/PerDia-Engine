@@ -149,7 +149,7 @@ screens SAY is the game's as well, in `game/game_info.h`, with no function:
 |---|---|
 | another word for anything a screen prints (a heading, a row, a value, a key hint, LOCKED) | that word's `GAME_WORD_*` (`core/words.h` lists every one with its default: `GAME_WORD_HEAD_PAUSE`, `GAME_WORD_ROW_RESUME`, `GAME_WORD_SET_GLOW`, `GAME_WORD_HINT_SETTINGS` ...) |
 | one of the ENGINE's stats off the stats page (no score, no lives, no combos) | its label as nothing: `#define GAME_WORD_STAT_BEST_COMBO ""` (the rule a game's own stats have in `game/stats.def`; the stat is still counted and saved) |
-| no GRAPHICS, BACKGROUND or CRT EFFECT row on the settings screen (no art files to switch to, no arcade tube) | `GAME_SETTINGS_NO_GRAPHICS`, `GAME_SETTINGS_NO_BACKGROUND`, `GAME_SETTINGS_NO_CRT` (as `GAME_ACCESS_NO_*` on the accessibility screen; the setting behind a row left out stays at its default) |
+| no GRAPHICS, BACKGROUND, GLOW or CRT EFFECT row on the settings screen (no art files to switch to, no arcade tube) | `GAME_SETTINGS_NO_GRAPHICS`, `GAME_SETTINGS_NO_BACKGROUND`, `GAME_SETTINGS_NO_BLOOM`, `GAME_SETTINGS_NO_CRT` (as `GAME_ACCESS_NO_*` on the accessibility screen; the setting behind a row left out stays at its default) |
 | a front end for a game played through: PLAY and QUIT TO TITLE, the achievements, no score tables, name entry or demo | `#define GAME_KIND_CAMPAIGN 1` (the third kind beside a world, the default, and `GAME_KIND_GAME`) |
 | another word before the version in the title's corner | `GAME_WORD_VERSION` |
 
@@ -209,6 +209,8 @@ them in `game/game_info.h`, and switches off what it has no use for:
 /* game/game_info.h */
 #define GAME_FRONT_NO_LAUNCH   /* a choice starts play at once: no mode, difficulty or craft to pick */
 #define GAME_FRONT_NO_DEMO     /* an idle title stays on the title */
+#define GAME_DEV_NO_WAVES      /* Debug cheats: no F6 / F10 (clear, skip a wave), no world_cheat_skip_wave / _clear_wave to write */
+#define GAME_DEV_NO_IMMORTAL   /* Debug cheats: no F9, no world_cheat_set_immortal to write */
 /* (no GAME_SCORE_RUN: no HIGH SCORES row, no hi-score line, no name entry after a game) */
 #include "ui/front_menu.h"   /* FrontMenu, FrontFlags, FrontRoute: plain types, no engine state */
 struct GameSetup;
@@ -240,13 +242,21 @@ FrontRoute story_front_chosen(int action, GameSetup *setup)
     return FRONT_ROUTE_PLAY;
 }
 ```
+
+`front_menu_insert(menu, index, words, value, action)` puts a row at `index` (0: the top) and moves the rest down, with the limits of `front_menu_add`: a game that fills the menu in one place and decides on a CONTINUE row in another needs no copy.
+
 The title calls the menu hook each time it opens (so CONTINUE appears once there is a save) and the chosen hook for a
 row whose action is the game's own, handing it the `GameSetup` PLAY would start with (`app_game_setup`: the settings'
 mode, difficulty and craft, a fresh seed, the game's own fields zero). The answer goes through `front_route`, a pure
 function held to the flags (a game's LAUNCH with no launch screen is PLAY, its SCORES with no tables nothing). A screen
 of the game's own, a load list or a chapter list, is not an engine state: the route is PLAY, and the World opens on
 that screen from its setup, draws it and starts the story from it. A game naming none of these has the arcade front end
-unchanged. The STORY FRONT END lab (`PERDIA_LAB=story_frontend`) walks a story's table through the same routing.
+unchanged. **A question before going on** (a NEW GAME that would lose a save): the game's action answers
+`FRONT_ROUTE_ASK` and `GAME_FRONT_ASK(action, question)` fills a `FrontQuestion` with `front_question_set(question,
+"NEW GAME", "START A NEW GAME?", "THE SAVED LEVEL IS LOST", STORY_NEW_SURE)`: the heading, the question, the line
+under it and the game's own action YES takes (`STORY_NEW_SURE`, not a row: `GAME_FRONT_CHOSEN` answers it `FRONT_ROUTE_PLAY`
+or `FRONT_ROUTE_SLOTS`). The screen is the save slots' own panel and keys, NO chosen to start with; NO, BACK and Esc
+return to the title in one press. Without the hook, or with a question whose line is empty, the choice is denied. The STORY FRONT END lab (`PERDIA_LAB=story_frontend`) walks a story's table through the same routing.
 
 **A screen as a table of parts** (`ui/screen_layout.h`, `ui/title_layout.h`, `states/screen_tables.h`). Every screen
 round a game is drawn from a `ScreenLayout`: a list of `ScreenPart`s in DRAWING ORDER, each one thing on the screen
@@ -254,7 +264,9 @@ round a game is drawn from a `ScreenLayout`: a list of `ScreenPart`s in DRAWING 
 a place, a size, an alignment and the way its words are drawn. The engine makes each screen's default table (the
 screen as every game has had it) when the screen opens and hands it to the game's hook, which moves, restyles,
 removes and adds parts. A game naming no hook has every screen as it was, vertex for vertex. Two optional hooks,
-named in `game/game_info.h`; that header is included everywhere, so it only names the types:
+named in `game/game_info.h` (a third, `GAME_SCREEN_ROW_DRAW`, draws a menu's rows, and a fourth, `GAME_SCREEN_TICK`,
+plays a screen's own sounds: below); that header is included
+everywhere, so it only names the types:
 ```c
 struct Renderer;       /* only named here: a pointer needs no more than the type's name, */
 struct Art;            /* and this header is included everywhere and pulls in nothing */
@@ -324,6 +336,59 @@ void orbit_screen_draw(Renderer *r, const Art *art, int screen, int part_id, con
 A GAME part may be added to any screen; without the hook it draws nothing. A game that draws the whole picture
 behind a screen itself puts a GAME part FIRST in the table and sets the BACKDROP part's `backdrop` to
 `SCREEN_BACKDROP_NONE`.
+
+*A menu in the screen's own style.* The engine keeps a menu's rows: where they are, the keys and the pointer that
+choose them, their sounds. Three things let a game restyle how they look on one screen (the MENU ROWS lab,
+`PERDIA_LAB=menu_rows`, shows all three):
+- **Its own chosen colour and marker.** A MENU part's `look` (a `MenuLook`, `ui/menu.h`) overrides the theme for that
+  screen alone: `look.chosen` is the chosen row's colour and its marker's, `look.item` the other rows' (a colour whose
+  alpha is 0 means the theme's), and `look.marker` the chosen row's marker (`MENU_MARKER_THEME`, the zero, is the
+  theme's selector; `MENU_MARKER_HOLO`, `_CHEVRONS`, `_BAR`, or `MENU_MARKER_NONE` for none at all). The theme's frame
+  and row numbers stay the theme's (`GAME_UI_THEME`).
+- **Where the rows are, while a GAME part is drawn.** Inside `GAME_SCREEN_DRAW` (and only while a screen is being
+  drawn), `screen_menu_rows(rows, max)` fills an array of `MenuRow` with the screen's menu rows: each row's band (as
+  the pointer chooses it: `left`, `top`, `width`, `height`), where its label goes (`text_at`, `text_size`,
+  `text_align`, `text_width`), its words (`item`) and whether it is `chosen`. A GAME part put before the MENU part in
+  the table draws under the rows, so a smear or a glow behind the chosen row is:
+  ```c
+  MenuRow rows[SCREEN_ROWS_MAX];
+  const int n = screen_menu_rows(rows, SCREEN_ROWS_MAX);
+  for (int i = 0; i < n; i++) {
+      if (rows[i].chosen) smear(r, rows[i].text_at, rows[i].text_width, rows[i].text_size);
+  }
+  ```
+  Outside a draw it answers 0; `screen_layout_rows(layout, content, rows, max)` is the same for a layout and content
+  in hand (a lab, a test).
+- **The rows' words, drawn by the game.** A third optional hook draws a row's words itself; the engine still draws
+  the marks round the rows:
+  ```c
+  struct MenuRow;
+  bool my_screen_row(struct Renderer *r, const struct Art *art, int screen, const struct MenuRow *row, float time);
+  #define GAME_SCREEN_ROW_DRAW my_screen_row
+  ```
+  It is asked for every row a MENU part draws, on every screen, so it looks at `screen` first and returns false for the
+  rows it leaves to the engine (the controls screen's key rows and the achievements' list are drawn by those screens
+  themselves, in the theme's look: neither the hook nor a part's `look` reaches them); true means it drew the row's label and value (or bar), and the engine draws none.
+  `row->color` is the colour the engine would have used (the look's or the theme's); letters set one by one, a
+  colour for each row, a scratched line under the chosen one are the game's to draw at `row->text_at`. With
+  `look.marker = MENU_MARKER_NONE` the engine then draws nothing of the row but its frame and numbers, if the theme
+  has them.
+- **Sounds of the screen's own.** A fourth optional hook starts the game's own sounds while a screen is shown (a
+  heartbeat in time with a pulse the GAME part draws, a whisper now and then, panned):
+  ```c
+  struct ScreenSounds;
+  void my_screen_tick(int screen, float time, float dt, struct ScreenSounds *sounds);
+  #define GAME_SCREEN_TICK my_screen_tick
+  ```
+  It is called once a TICK (the fixed ticks, not the drawn frames, so a snapshot run hears what a played one does)
+  while `screen` is the top one: the title and every screen round it, the pause menu too, never a game or the demo.
+  `time` is the same menus' clock `GAME_SCREEN_DRAW` is handed, at this tick, and `dt` the tick's length: the tick ran
+  the clock over `(time - dt, time]`, so a sound timed to the picture is started on the tick whose window holds its
+  moment, and a schedule worked out from a seed needs no state of its own. The hook adds what to start now with
+  `screen_sounds_add(sounds, id, volume, pan)` (an `SfxId` of the game's `game/sfx.def`, 0..1, -1 left .. +1 right; at
+  most `SCREEN_SOUNDS_MAX` a tick, false when full); the engine plays each as it plays the menus' own sounds, at the
+  settings' volume. A screen left (another opened over it, a game started) is asked nothing more; a sound already
+  started plays to its end. `app_screen_tick_hook_set` puts another function in the hook's place, for a test.
 
 *Finding a part.* A shared part (BACKDROP, VEIL, PANEL, HEADING, RULE, SWEEP, MENU, HINT) is found by its kind:
 `screen_layout_part(layout, SCREEN_PART_MENU, -1)` gives a pointer INTO the table to change the part in place, or

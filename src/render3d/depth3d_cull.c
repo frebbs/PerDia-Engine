@@ -166,10 +166,22 @@ static Uint32 all_passes(bool casts)
     return casts ? (1u << DEPTH3_CULL_PASSES) - 1u : 1u;
 }
 
+/* DEPTH3_CULL_LAMP_BIT when the sphere meets a casting lamp's (any one: each lamp's tiles leave out the rest). */
+static Uint32 lamp_bit(const Depth3Cull *c, Vec3 centre, float radius)
+{
+    for (int k = 0; k < c->lamp_count; k++) {
+        const float *s = c->lamp[k];
+        const float dx = centre.x - s[0], dy = centre.y - s[1], dz = centre.z - s[2], reach = radius + s[3];
+        if (dx * dx + dy * dy + dz * dz <= reach * reach) return DEPTH3_CULL_LAMP_BIT;
+    }
+    return 0u;
+}
+
 Uint32 depth3_cull_sphere(const Depth3Cull *c, Vec3 centre, float radius, bool casts)
 {
-    if (c->off || (c->skip & RENDERER_SKIP_CULL) != 0) return all_passes(casts);
-    Uint32 passes = depth3_sphere_visible(&c->view, centre, radius) ? 1u : 0u;
+    const Uint32 lamps = casts ? lamp_bit(c, centre, radius) : 0u;   /* not left out by turning the culling off */
+    if (c->off || (c->skip & RENDERER_SKIP_CULL) != 0) return all_passes(casts) | lamps;
+    Uint32 passes = lamps | (depth3_sphere_visible(&c->view, centre, radius) ? 1u : 0u);
     for (int k = 0; casts && k < DEPTH3_SHADOW_CASCADES; k++) {
         if (depth3_sphere_visible(&c->sun[k], centre, radius) &&
             depth3_sweep_visible(&c->view, centre, radius + c->margin[k], c->away)) {

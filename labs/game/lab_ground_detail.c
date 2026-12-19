@@ -318,8 +318,8 @@ static void draw_hud(const LabGroundDetail *s, Renderer *r, bool drawn)
         snprintf(line, sizeof line, "%s   %.0f M UP   GROUND DETAIL %s   %s", PLACE_NAME[s->place], eye_height(s->phase),
                  s->plain ? "OFF" : "ON", !drawn ? "NO LIT PASS HERE (NO GPU)" : g_made ? "" : "NO PLANET (SEE THE LOG)");
     }
-    font_draw_text(r, line, vec2(HUD_X, HUD_Y), HUD_SIZE, FONT_ALIGN_LEFT, HUD_TEXT);
-    font_draw_text(r, "ALT: GROUND DETAIL OFF / ON   FIRE: THE NEXT PLACE", vec2(HUD_X, HUD_Y + HUD_STEP), HUD_SIZE,
+    lab_text(r, line, vec2(HUD_X, HUD_Y), HUD_SIZE, FONT_ALIGN_LEFT, HUD_TEXT);
+    lab_text(r, "ALT: GROUND DETAIL OFF / ON   FIRE: THE NEXT PLACE", vec2(HUD_X, HUD_Y + HUD_STEP), HUD_SIZE,
                    FONT_ALIGN_LEFT, HUD_DIM);
 }
 

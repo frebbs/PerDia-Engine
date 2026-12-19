@@ -29,7 +29,7 @@ MAKING A MESH from shape code: draw it into a COLLECTING pass (depth3_begin_coll
 
 SHADOWS: an instance added before depth3_end_casters casts a shadow, one added after does not (as streamed vertices); all are drawn in the shadow pass by instancing too. A vertex that would not cast streamed (the sky, glow above 0.5, see-through above a half) does not cast here either.
 
-OWNERSHIP AND LIFETIME: the caller owns the Depth3Mesh struct; the mesh owns its GPU buffer and a CPU copy of its vertices (48 bytes each: kept so a collecting pass can draw it, and the tests can count it), both freed by depth3_mesh_release. It borrows the pass's device: release it before depth3_shutdown. A mesh must stay alive until the depth3_end of every frame it was drawn in (the pass keeps a pointer to it until then). The instance list is fixed (DEPTH3_MAX_INSTANCES a frame, allocated once with the first mesh): no allocation per frame.
+OWNERSHIP AND LIFETIME: the caller owns the Depth3Mesh struct; the mesh owns its GPU buffer and a CPU copy of its vertices (52 bytes each: kept so a collecting pass can draw it, and the tests can count it), both freed by depth3_mesh_release. It borrows the pass's device: release it before depth3_shutdown. A mesh must stay alive until the depth3_end of every frame it was drawn in (the pass keeps a pointer to it until then). The instance list is fixed (DEPTH3_MAX_INSTANCES a frame, allocated once with the first mesh): no allocation per frame.
 
 CULLING (render3d/depth3d_cull.h): depth3_mesh_init puts a sphere round the mesh; depth3_end places it with each copy and leaves the copy out of every pass that cannot show it: the main pass when it is outside the camera's view, a shadow map when it is outside that map or its shadow cannot fall on anything in view. A copy may also be given a REACH (depth3_mesh_draw_reach): drawn only within a distance of the eye, or while it spans enough pixels; a game picks a simpler mesh far off with depth3_instance_bounds and depth3_projected_radius. A collecting pass culls nothing: it writes every copy, so tests count them as before.
 
@@ -107,6 +107,7 @@ typedef struct Depth3Mesh {
     float          radius;     /* ... its centre (the middle of the vertices' box) and radius */
     bool           anchored;   /* its patterns are placed in its own space, not the world's (depth3_mesh_set_anchored; false as made) */
     bool           gpu_written;   /* its vertices are written by a compute shader (depth3_mesh_init_gpu_written): never refilled */
+    Uint32         refills;    /* times depth3_mesh_refill filled it (a lamp's cached shadow of a copy is drawn again) */
 } Depth3Mesh;
 ```
 

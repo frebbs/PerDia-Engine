@@ -27,6 +27,7 @@
 enum {
     INSTANCE_BYTES = (int)sizeof(Skin3Instance),
     INSTANCES_BYTES = SKIN3_MAX_DRAWS * INSTANCE_BYTES * DEPTH3_CULL_PASSES,   /* room for every copy in every pass */
+    LAMP_BYTES = SKIN3_MAX_DRAWS * INSTANCE_BYTES,   /* the lamps' tiles' part: a buffer of its own, made on first use */
     ROWS_BYTES = SKIN3_MAX_ROWS * 16,                                          /* a row is a vec4: 16 bytes */
 };
 
@@ -143,9 +144,13 @@ static void release_gpu(Depth3 *d, struct Skin3Pass *p)
     if (p->instances != NULL) gpu_release_buffer(d->gpu, p->instances);
     if (p->rows_buffer != NULL) gpu_release_buffer(d->gpu, p->rows_buffer);
     if (p->transfer != NULL) gpu_release_transfer(d->gpu, p->transfer);
+    if (p->lamp_instances != NULL) gpu_release_buffer(d->gpu, p->lamp_instances);
+    if (p->lamp_transfer != NULL) gpu_release_transfer(d->gpu, p->lamp_transfer);
     p->pipeline = NULL;
-    p->instances = p->rows_buffer = NULL;
-    p->transfer = NULL;
+    SDL_free(p->lamp_runs);   /* SDL_free(NULL) is safe */
+    p->lamp_runs = NULL;
+    p->instances = p->rows_buffer = p->lamp_instances = NULL;
+    p->transfer = p->lamp_transfer = NULL;
 }
 
 bool skin3_pass_enable_gpu(Depth3 *d)
@@ -208,7 +213,8 @@ void skin3_pass_begin(Depth3 *d)
     p->dropped = 0;
     p->in_main = 0;
     p->ready = false;
-    for (int i = 0; i < DEPTH3_CULL_PASSES; i++) p->run_count[i] = p->pass_first[i] = 0;
+    p->rows_ready = false;
+    for (int i = 0; i < SKIN3_PASSES; i++) p->run_count[i] = p->pass_first[i] = 0;
 }
 
 /* By mesh (its number), then in the order added: the same order every run. */
@@ -255,10 +261,59 @@ static Uint32 write_passes(Depth3 *d, struct Skin3Pass *p, Skin3Instance *dst)
     return written;
 }
 
+/* The lamps' tiles' copies (DEPTH3_CULL_LAMP_BIT, pass DEPTH3_CULL_PASSES) into their own buffer, made the
+ * first time a casting lamp reaches a skinned copy, so a game whose lamps never cast pays nothing for them;
+ * uploaded on 'copy'. None (and nothing drawn into the tiles) if it cannot be made (logged). */
+static void write_lamp_pass(Depth3 *d, struct Skin3Pass *p, SDL_GPUCopyPass *copy)
+{
+    const int lamp = DEPTH3_CULL_PASSES;
+    p->run_count[lamp] = p->pass_first[lamp] = 0;
+    Uint32 n = 0;
+    for (Uint32 i = 0; i < d->skin_count; i++) n += (p->items[i].passes & (1u << lamp)) != 0;
+    if (n == 0) return;
+    if (p->lamp_runs == NULL) {   /* the three are made together, or none of them kept */
+        const SDL_GPUBufferCreateInfo ib = { .usage = SDL_GPU_BUFFERUSAGE_VERTEX, .size = LAMP_BYTES };
+        const SDL_GPUTransferBufferCreateInfo tb = { .usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, .size = LAMP_BYTES };
+        p->lamp_instances = gpu_create_buffer(d->gpu, &ib, "skin3.lamp_instances");
+        p->lamp_transfer = gpu_create_transfer(d->gpu, &tb, "skin3.lamp_instances");
+        p->lamp_runs = SDL_malloc(SKIN3_MAX_DRAWS * sizeof *p->lamp_runs);
+        if (p->lamp_instances == NULL || p->lamp_transfer == NULL || p->lamp_runs == NULL) {
+            SDL_Log("skin3: the lamps' copies could not be made: %s", SDL_GetError());
+            if (p->lamp_instances != NULL) gpu_release_buffer(d->gpu, p->lamp_instances);
+            if (p->lamp_transfer != NULL) gpu_release_transfer(d->gpu, p->lamp_transfer);
+            SDL_free(p->lamp_runs);
+            p->lamp_instances = NULL;
+            p->lamp_transfer = NULL;
+            p->lamp_runs = NULL;
+            return;   /* none this frame: tried again on the next */
+        }
+    }
+    Skin3Instance *dst = SDL_MapGPUTransferBuffer(d->gpu, p->lamp_transfer, true);   /* cycled: last frame's may be read */
+    if (dst == NULL) return;
+    Uint32 written = 0;
+    for (Uint32 i = 0; i < d->skin_count; i++) {
+        const Skin3Item *it = &p->items[i];
+        if ((it->passes & (1u << lamp)) == 0) continue;
+        Skin3Run *last = p->run_count[lamp] > 0 ? &p->lamp_runs[p->run_count[lamp] - 1u] : NULL;
+        if (last == NULL || last->mesh != it->mesh) {
+            last = &p->lamp_runs[p->run_count[lamp]++];
+            *last = (Skin3Run){ it->mesh, written, 0 };
+        }
+        last->count++;
+        dst[written++] = it->gpu;
+    }
+    SDL_UnmapGPUTransferBuffer(d->gpu, p->lamp_transfer);
+    const SDL_GPUTransferBufferLocation from = { .transfer_buffer = p->lamp_transfer, .offset = 0 };
+    const SDL_GPUBufferRegion to = { .buffer = p->lamp_instances, .offset = 0, .size = written * (Uint32)INSTANCE_BYTES };
+    SDL_UploadToGPUBuffer(copy, &from, &to, true);
+}
+
 void skin3_pass_prepare(Depth3 *d, SDL_GPUCommandBuffer *cmd)
 {
     struct Skin3Pass *p = d->skin;
-    if (p == NULL || d->skin_count == 0 || p->transfer == NULL) return;
+    /* Nothing to send: no copies and no rows (a textured model that bends reads the rows alone:
+     * render3d/depth3d_model_skin.h). */
+    if (p == NULL || (d->skin_count == 0 && p->row_count == 0) || p->transfer == NULL) return;
     sort_array(p->items, d->skin_count, sizeof p->items[0], compare_items);
     cull_items(d, p);
     /* cycle = true: last frame's copies and rows may still be read by the GPU. */
@@ -271,11 +326,16 @@ void skin3_pass_prepare(Depth3 *d, SDL_GPUCommandBuffer *cmd)
     const Uint32 row_bytes = p->row_count * 16u;
     SDL_memcpy(dst + INSTANCES_BYTES, p->rows, row_bytes);   /* the rows after the copies' room */
     SDL_UnmapGPUTransferBuffer(d->gpu, p->transfer);
-    if (written == 0) return;
+    p->run_count[DEPTH3_CULL_PASSES] = 0;
+    const bool lamps = d->cull.lamp_count > 0 && d->skin_count > 0;   /* a lamp casts: its tiles may draw copies */
+    if (written == 0 && row_bytes == 0 && !lamps) return;
     SDL_GPUCopyPass *copy = SDL_BeginGPUCopyPass(cmd);
-    const SDL_GPUTransferBufferLocation from_copies = { .transfer_buffer = p->transfer, .offset = 0 };
-    const SDL_GPUBufferRegion to_copies = { .buffer = p->instances, .offset = 0, .size = written * (Uint32)INSTANCE_BYTES };
-    SDL_UploadToGPUBuffer(copy, &from_copies, &to_copies, true);
+    if (lamps) write_lamp_pass(d, p, copy);
+    if (written > 0) {
+        const SDL_GPUTransferBufferLocation from_copies = { .transfer_buffer = p->transfer, .offset = 0 };
+        const SDL_GPUBufferRegion to_copies = { .buffer = p->instances, .offset = 0, .size = written * (Uint32)INSTANCE_BYTES };
+        SDL_UploadToGPUBuffer(copy, &from_copies, &to_copies, true);
+    }
     if (row_bytes > 0) {
         const SDL_GPUTransferBufferLocation from_rows = { .transfer_buffer = p->transfer, .offset = INSTANCES_BYTES };
         const SDL_GPUBufferRegion to_rows = { .buffer = p->rows_buffer, .offset = 0, .size = row_bytes };
@@ -283,6 +343,13 @@ void skin3_pass_prepare(Depth3 *d, SDL_GPUCommandBuffer *cmd)
     }
     SDL_EndGPUCopyPass(copy);
     p->ready = true;
+    p->rows_ready = row_bytes > 0;
+}
+
+SDL_GPUBuffer *skin3_pass_rows(const Depth3 *d)
+{
+    const struct Skin3Pass *p = d->skin;
+    return p != NULL && p->rows_ready ? p->rows_buffer : NULL;
 }
 
 /* Pass 'pass''s runs: each mesh's copies in one instanced draw (the pipeline,
@@ -290,10 +357,11 @@ void skin3_pass_prepare(Depth3 *d, SDL_GPUCommandBuffer *cmd)
 static void draw_runs(const struct Skin3Pass *p, SDL_GPURenderPass *pass, int which)
 {
     for (Uint32 r = 0; r < p->run_count[which]; r++) {
-        const Skin3Run *run = &p->runs[which][r];
+        const Skin3Run *run = which == DEPTH3_CULL_PASSES ? &p->lamp_runs[r] : &p->runs[which][r];
         const SDL_GPUBufferBinding bindings[2] = {
             { .buffer = run->mesh->buffer, .offset = 0 },
-            { .buffer = p->instances, .offset = (p->pass_first[which] + run->first) * (Uint32)INSTANCE_BYTES },   /* the run's first copy */
+            { .buffer = which == DEPTH3_CULL_PASSES ? p->lamp_instances : p->instances,   /* the lamps' tiles': their own */
+              .offset = (p->pass_first[which] + run->first) * (Uint32)INSTANCE_BYTES },   /* the run's first copy */
         };
         SDL_BindGPUVertexBuffers(pass, 0, bindings, 2);
         const SDL_GPUBufferBinding numbers = { .buffer = run->mesh->index_buffer, .offset = 0 };
@@ -318,7 +386,7 @@ void skin3_pass_draw_shadow(Depth3 *d, SDL_GPURenderPass *pass, SDL_GPUCommandBu
 {
     const struct Skin3Pass *p = d->skin;
     const int which = 1 + cascade;
-    if (p == NULL || !p->ready || p->shadow_pipeline == NULL || which >= DEPTH3_CULL_PASSES || p->run_count[which] == 0) return;
+    if (p == NULL || !p->ready || p->shadow_pipeline == NULL || which >= SKIN3_PASSES || p->run_count[which] == 0) return;
     SDL_BindGPUGraphicsPipeline(pass, p->shadow_pipeline);
     SDL_PushGPUVertexUniformData(cmd, 0, sun_matrix, 16 * sizeof(float));
     SDL_BindGPUVertexStorageBuffers(pass, 0, &p->rows_buffer, 1);

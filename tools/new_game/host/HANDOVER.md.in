@@ -1,0 +1,24 @@
+# Handover
+
+Where the work on @NAME@ stands: read first in every session, brought up to date at the end of each. The newest
+entry comes first.
+
+## @DATE@: the repository is made
+
+**State:** made from the **host starter** of PerDia Engine @ENGINE_VERSION@ (the engine's `tools/new_game.py --host`)
+on @DATE@. The code is the host starter's, renamed: one object lit by a sun, an orbit camera round it, a clock that
+turns it, a readout. It builds and its tests pass. Nothing is committed yet; the branch is `main`.
+
+**Names:** id `@ID@`, program `@EXE@`, window "@NAME@".
+
+**Next steps:**
+1. Build and run it (CLAUDE.md, "Build and run"); make the first commit on `main`, then work on `feature/...`
+   branches.
+2. Settle what the viewer is to show, in conversation, and write it into [DESIGN.md](DESIGN.md) (CLAUDE.md,
+   "Starting the viewer").
+3. Write `ABOUT.md`: what it shows and the controls.
+4. Build it from the host starter, one piece at a time, keeping the tests passing, borrowing from the engine's own
+   hosts (`view/`) and labs.
+5. Choose a licence and add `LICENSE` (README.md, "Licence and credits").
+
+**Open questions:** the design (DESIGN.md); the licence.

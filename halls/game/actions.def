@@ -2,7 +2,8 @@
  * game/actions.def: what the player can do in PerDia Halls
  *
  * Walking on WASD, the mouse looks (GAME_MOUSE_LOOK), the arrows look too
- * (the LOOK axes, and the right stick); FIRE on the left button. The engine
+ * (the LOOK axes, and the right stick); FIRE on the left button; USE (E)
+ * throws the switch looked at (systems/switches3d.h). The engine
  * (input/input.h) does the keys, pads, rebinding and the controls screen.
  * An X-macro list: no #pragma once on purpose.
  * ============================================================================= */
@@ -14,6 +15,7 @@ GAME_ACTION(BACKWARD,      "backward",     "BACKWARD",     INPUT_ACTION_MOVES,  
 GAME_ACTION(STRAFE_LEFT,   "strafe_left",  "STRAFE LEFT",  INPUT_ACTION_MOVES,    SDL_SCANCODE_A,      SDL_SCANCODE_UNKNOWN,  INPUT_PAD_NONE,                  INPUT_PAD_NONE, INPUT_MOUSE_NONE)
 GAME_ACTION(STRAFE_RIGHT,  "strafe_right", "STRAFE RIGHT", INPUT_ACTION_MOVES,    SDL_SCANCODE_D,      SDL_SCANCODE_UNKNOWN,  INPUT_PAD_NONE,                  INPUT_PAD_NONE, INPUT_MOUSE_NONE)
 GAME_ACTION(JUMP,          "jump",         "JUMP",         0,                     SDL_SCANCODE_SPACE,  SDL_SCANCODE_UNKNOWN,  SDL_GAMEPAD_BUTTON_SOUTH,        INPUT_PAD_NONE, INPUT_MOUSE_RIGHT)
+GAME_ACTION(USE,           "use",          "USE",          0,                     SDL_SCANCODE_E,      SDL_SCANCODE_UNKNOWN,  SDL_GAMEPAD_BUTTON_WEST,         INPUT_PAD_NONE, INPUT_MOUSE_NONE)
 GAME_ACTION(CROUCH,        "crouch",       "CROUCH",       0,                     SDL_SCANCODE_LCTRL,  SDL_SCANCODE_C,        SDL_GAMEPAD_BUTTON_LEFT_STICK,   INPUT_PAD_NONE, INPUT_MOUSE_NONE)
 GAME_ACTION(TURN_LEFT,     "turn_left",    "TURN LEFT",    INPUT_ACTION_MOVES,    SDL_SCANCODE_LEFT,   SDL_SCANCODE_UNKNOWN,  INPUT_PAD_NONE,                  INPUT_PAD_NONE, INPUT_MOUSE_NONE)
 GAME_ACTION(TURN_RIGHT,    "turn_right",   "TURN RIGHT",   INPUT_ACTION_MOVES,    SDL_SCANCODE_RIGHT,  SDL_SCANCODE_UNKNOWN,  INPUT_PAD_NONE,                  INPUT_PAD_NONE, INPUT_MOUSE_NONE)

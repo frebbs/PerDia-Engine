@@ -335,12 +335,12 @@ static void draw_hud(const LabBuildings *s, Renderer *r, const Depth3Scene *scen
         const int l = level_for(i, scene->eye);
         static const char *const LEVEL_NAMES[BUILDING3_LEVEL_COUNT] = { "NEAR", "MID", "FAR" };
         snprintf(line, sizeof line, "%s  %s %d", building3_use_name(LOTS[i].use), LEVEL_NAMES[l], g_count[i][l]);
-        font_draw_text(r, line, at, LABEL_SIZE, FONT_ALIGN_CENTER, HUD_TEXT);
+        lab_text(r, line, at, LABEL_SIZE, FONT_ALIGN_CENTER, HUD_TEXT);
     }
     renderer_rect(r, vec2((float)GAME_WIDTH * 0.5f, HUD_Y + HUD_STEP * 0.5f), (float)GAME_WIDTH, HUD_STEP * 2.6f, (Color){ 0, 0, 0, 0.5f });
     snprintf(line, sizeof line, "%s  -  %s", GROUPS[s->group].name, s->night ? "NIGHT" : "DAY");
-    font_draw_text(r, line, vec2(HUD_X, HUD_Y), HUD_SIZE, FONT_ALIGN_LEFT, HUD_TEXT);
-    font_draw_text(r, drawn ? "FIRE: NEXT GROUP   ALT: DAY / NIGHT   ARROWS: TURN   W S WHEEL: NEARER"
+    lab_text(r, line, vec2(HUD_X, HUD_Y), HUD_SIZE, FONT_ALIGN_LEFT, HUD_TEXT);
+    lab_text(r, drawn ? "FIRE: NEXT GROUP   ALT: DAY / NIGHT   ARROWS: TURN   W S WHEEL: NEARER"
                             : "NO LIT PASS HERE (NO GPU): NOTHING 3D IS DRAWN",
                    vec2(HUD_X, HUD_Y + HUD_STEP), HUD_SIZE, FONT_ALIGN_LEFT, HUD_DIM);
 }

@@ -250,18 +250,18 @@ static void draw_hud(const LabReflect *s, Renderer *r, bool drawn)
 {
     renderer_rect(r, vec2((float)GAME_WIDTH * 0.5f, HUD_Y + HUD_STEP * 1.3f), (float)GAME_WIDTH, HUD_STEP * 4.6f,
                   (Color){ 0, 0, 0, 0.55f });
-    font_draw_text(r, drawn ? "LEFT TO RIGHT: PLAIN - SATIN - BRUSHED - POLISHED - MIRROR"
+    lab_text(r, drawn ? "LEFT TO RIGHT: PLAIN - SATIN - BRUSHED - POLISHED - MIRROR"
                             : "NO LIT PASS HERE (NO GPU): NOTHING 3D IS DRAWN",
                    vec2(HUD_X, HUD_Y), HUD_SIZE, FONT_ALIGN_LEFT, HUD_TEXT);
-    font_draw_text(r, ALBEDO_WORDS[s->albedo], vec2(HUD_X, HUD_Y + HUD_STEP), HUD_SIZE, FONT_ALIGN_LEFT, HUD_DIM);
+    lab_text(r, ALBEDO_WORDS[s->albedo], vec2(HUD_X, HUD_Y + HUD_STEP), HUD_SIZE, FONT_ALIGN_LEFT, HUD_DIM);
     static const char *const MIRROR_WORDS[MIRROR_COUNT] = {
         "MIRRORED: THE SKY'S CUBE MAP, 256 A SIDE, AND HIGHLIGHTS",
         "MIRRORED: THE STUDIO (A FORMULA, NO CUBE MAP), AND HIGHLIGHTS",
         "MIRRORED: NOTHING. HIGHLIGHTS ONLY",
     };
-    font_draw_text(r, MIRROR_WORDS[s->reflect],
+    lab_text(r, MIRROR_WORDS[s->reflect],
                    vec2(HUD_X, HUD_Y + HUD_STEP * 2.0f), HUD_SIZE, FONT_ALIGN_LEFT, HUD_DIM);
-    font_draw_text(r, "ALT: THE NEXT ALBEDO   FIRE: SKY / STUDIO / NOTHING   MOVE: TURN ROUND THEM",
+    lab_text(r, "ALT: THE NEXT ALBEDO   FIRE: SKY / STUDIO / NOTHING   MOVE: TURN ROUND THEM",
                    vec2(HUD_X, HUD_Y + HUD_STEP * 3.0f), HUD_SIZE, FONT_ALIGN_LEFT, HUD_DIM);
 }
 

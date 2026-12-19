@@ -252,6 +252,27 @@ the ground's sky, clouds and fog, which take y as up, are then right where the e
 and night stays its own: the PLANET AIR lab (`labs/game/lab_planet_air.c`, `PERDIA_LAB=planet_air`) darkens and
 reddens its fog, zenith and sun by `depth3_air_sunlight` at the eye. FIRE there moves the sun: day, dusk, night.
 
+## Exposure: how bright the picture is seen
+A dark hall and a yard in the noon sun differ by ten stops or more (a stop is twice the light), and one exposure for the
+whole program suits only one of them. `scene.lens` (`render3d/depth3d_lens.h`) sets the lit picture's own, as `scene.fog` and
+the sun are set, every frame if a game likes. `(Depth3Lens){ .ev = 1.0f }` is a set exposure of one stop (the picture times 2);
+it costs nothing. `depth3_lens_auto(tick)` meters the picture on the GPU and adapts over the game's fixed ticks, quickly
+towards light and slowly towards dark, so a recorded run repeats; pass the count of ticks the game has run. Only the 3D picture
+is exposed: a HUD or any other 2D drawn afterwards keeps its colours. The tone map stays the renderer's
+(`renderer_set_look`). A zeroed lens changes nothing. Lab `EXPOSURE`.
+
+**The glow.** `scene.lens.glow` says whose glow the 3D picture has. `DEPTH3_GLOW_RENDERER` (the default) is the renderer's, a
+thresholded glow of the whole scene layer that sees the exposed picture. `DEPTH3_GLOW_NONE` gives the 3D picture none.
+`DEPTH3_GLOW_LENS` is the lens's own, of the 3D picture alone: there is no threshold; every pixel gives `glow_share` (0 to 1) of
+its light to the pixels round it, spread over six half-size levels by `glow_spread` (0 to 0.95: how much goes out to the wider
+halos), and keeps the rest, so light is moved and never made. `depth3_lens_glow(lens)` sets it at the defaults
+(`DEPTH3_LENS_GLOW_SHARE` 0.08, `DEPTH3_LENS_GLOW_SPREAD` 0.75). A 13-tap filter and a weighting against fireflies on the first
+step keep a spark or a thin glowing sign from flashing as it moves, at the price of a little of a lone spark's light.
+With NONE and LENS the renderer's glow leaves the 3D picture out by the scene layer's alpha (the picture is handed over as
+`RENDER_KIND_OWN_GLOW`, which writes 0 there): opaque 2D drawn over it keeps its renderer glow, additive 2D (an alpha of 0) over
+it gets none, and translucent 2D glows by its coverage. The chain costs 5.5 MB of GPU memory at 1080p and 22 MB at 4K, made on
+the first frame that asks; a game that keeps the renderer's glow pays nothing. In the lab, UP (W) steps the glows.
+
 ## The sky
 The pass draws its own sky: `depth3_scene_default` sets `sky_box` (10,000 km) and `depth3_end` draws a box that far
 round the eye with the sky pattern (`scene.sky`: `DEPTH3_SKY_SPACE`, `DEPTH3_SKY_ATMOSPHERE`) AFTER the streamed
@@ -259,6 +280,23 @@ vertices, the meshes and the ground, before the water. The depth test then leave
 covers, so the sky's shader (stars, the galaxy, nebulae: the most per-pixel work in the pass) runs only where the sky
 shows. Keep `sky_box` farther than anything drawn: it hides what lies beyond it. `sky_box = 0` turns it off; faces a
 game draws with `DEPTH3_PATTERN_SKY` are then the sky (drawn first, so every pixel of them is shaded).
+
+## The sky by the hour
+A game with a time of day sets the scene's light, sky and moon from the hour instead of by hand. `systems/dayclock.h` holds
+the day and the tick (see "Time of day and spawning" in [the world toolset](3d-world-toolset.md)); `systems/daylight.h`
+turns an hour into a `DayLight` (the sun's direction and light, the sky's zenith and horizon colours, the ambient light and
+the light from above, a moon with its phase, an exposure hint and `daylight`, 0 to 1); `systems/daylight3d.h` writes it:
+
+```c
+DayLight light;
+day_light(&keys, &arc, &clock, alpha, &light);     /* keys: day_keys_default; arc: day_arc_default */
+day3_apply(&light, &scene, DAY3_LIGHT | DAY3_SKY | DAY3_MOON | DAY3_EXPOSURE);
+```
+
+`day3_apply` changes only the parts named, and only what they own: the sun and ambient light, the zenith and fog colour, the
+planet used as the moon, and the lens's `ev` when the lens is MANUAL. Fog density, clouds, shadows, lamps, glow and an automatic
+exposure stay as the game set them. Colours are keyed by the sun's height, so latitude and season move the dawn by
+themselves; the moon lights only the ambient light and casts no shadows. The ground sky draws no stars yet. Lab: DAY.
 
 ## Many lights: points and spots, clustered
 `render3d/depth3d_lights.h`: the scene's own lights (`Depth3Scene.lights`, up to 16) and any added with
@@ -269,12 +307,91 @@ the rest (the brightest and nearest), and lists for each box of the view (16 x 9
 near the eye) the lights that can reach it, conservatively: a box a light reaches is never left out. The lists go to the
 GPU in two storage buffers and each pixel loops over its own box's list only, so the cost follows how many lights
 really reach a pixel. `light_fade_distance` (the scene's, or a lamp's own `fade_distance`) fades lights out with
-distance from the eye, and sets how deep the slices reach. No shadows from these lights. The binning is pure arithmetic
+distance from the eye, and sets how deep the slices reach. A lamp casts no shadow unless it asks (next section). The binning is pure arithmetic
 (`depth3_light_grid`, `depth3_lamp_cells`, `depth3_lamp_pick`), tested headless.
 
 A mesh copy may have a LOOK of its own (`depth3_mesh_draw_look`, `Depth3InstanceLook`): a glow colour (a lamp's bulb in
 its light's colour, a lit window, a hit flash; it keeps casting its shadow) and a see-through joined with its faces'
 own (a ghost fading out). All zero is `depth3_mesh_draw`.
+
+## Shadows from lamps
+`render3d/depth3d_lamp_shadow.h`: a `Depth3Lamp` with `shadow = true` (or every scene light, with
+`Depth3Scene.lamp_shadows.scene_lights`) casts. The engine sees the scene again from the lamp, keeping only depth, and a
+pixel the lamp lights asks whether something is nearer to the lamp on its line to it. A spot draws one face, a point lamp six
+(a cube round it, a guard band of 4 texels so the faces meet with no seam), each a square tile of one depth atlas: 4096
+texels a side (64 MiB, `Depth3LampShadows.atlas` 512 to 8192), cut into 8 tiles of 1024, 24 of 512 and 32 of 256 texels.
+
+The budget follows from the frame, not from a number to tune. The lamps that ask and that the light pick kept are served in
+order of importance (brightness, size, nearness to the eye), each at the tile size its place on the screen asks for or the
+next smaller with room; the first lamp without room and every lamp after it light without a shadow, and a lamp near that
+edge fades its shadow out, so none pops in or out and a recorded run draws the same picture again. `max_lamps` lowers the
+count (default 16, at most 32). Tiles are kept from frame to frame and drawn again only when the lamp, or a caster inside its
+reach, changed (a key of the lamp's place, axis, reach, cone and tile size, and an order-independent sum of what casts), so a
+room that stands still draws none; skinned copies, bending models and what a compute shader writes redraw the tiles they
+reach every frame. Call `depth3_lamp_shadows_reset` after changing a model's vertices in place. Everything the sun's shadow
+pass draws casts here too, except terrain, which receives and does not cast; blended quads, particles, water, height fields
+and volumes get no lamp shadows. Edges are soft, about 3 texels (`softness`, `normal_bias`). `depth3_lamp_shadow_stats` gives
+the tiles drawn and kept and the lamps refused. A game whose lamps never cast pays no atlas and no pass. Lab `LAMP SHADOWS`
+(`PERDIA_LAB=lamp_shadows`; FIRE stills everything, ALT turns the shadows off and on); the cache is read by `ctest -R
+depth3d_lamp_shadow`.
+
+## Decals: marks on any lit surface
+`render3d/depth3d_decals.h`. A decal is a box in the world (place, normal, turn, width, height, depth) that the lit shaders read:
+where a pixel's world point lies inside the box, the mark changes the surface's colour, shine and glow before lighting, so it is
+lit, shadowed and fogged as the surface is. Faces, mesh copies, the ground, skinned copies and the still, bending and morphing
+models take marks; blended quads, particles, water, height fields, volumes and the sky do not. A mark stays in the world when a
+model moves or bends away from it.
+
+Once a frame the game calls `depth3_decals_clock(d, tick, alpha)`; each mark is given with `depth3_decal(d, &decal, tick)` (while it
+is recent: it is made once, at its tick) or with the ready-made `depth3_decal_blood`, `_scorch`, `_bullet` and
+`depth3_decal_preset`. A mark is **a picture and never game state**, as the particles are: it lives and fades by the game's tick
+and a World never reads it back, so a replay shows the same marks. Looks are worked out in the shader from a profile and a seed
+(SPLAT, POOL, SCORCH, HOLE, CRACKS, RING, GLYPH, SQUARE), laid OVER the surface's colour or MULTIPLYING it, with an optional
+shine, gloss and glow, fading by angle, depth and life and growing over `grow` seconds. A textured surface's own colour picture
+may tint a mark (faces only); the engine ships no pictures.
+
+The pool is a ring of 4096 (`depth3_decals_limit` for a smaller one), where the oldest is replaced; up to 1024 are shown a frame
+(the youngest in view) and at most 32 reach a box of the view; overlaps blend oldest first. Marks are binned with the lamps' boxes
+and ride in the lamps' two storage buffers (the Scene's spare slots `ambient.a`, `sky_up.a` and `sun_dir.w` carry their count and
+offsets), so a game's own shader that includes `engine_lit3d.glsl` must leave those three alone. A game that gives no decal pays
+no memory and no CPU work and one uniform test a lit pixel. `depth3_decals_stats` gives the alive, shown, replaced and
+box-full counts. Lab `DECALS` (`PERDIA_LAB=decals`); the sums are read by `ctest -R depth3d_decals`.
+
+## Irradiance probes: light that bounces, baked
+`render3d/probe3d.h` and `probe3d_gpu.h` bake (a generator beside the lit pass: a pure function of a level's brushes, lamps, sun and
+sky); `render3d/depth3d_probes.h` binds the bake to the lit pass, and `systems/lamps3d_probes.h` feeds it the lamps. A probe holds
+only what the lit pass does not add itself: the sky's light with what hides it, glowing faces, and lamp and sun light after at
+least one bounce, never direct light (it would be counted twice). It is first-order spherical harmonics, 48 bytes a probe a layer:
+light for a normal `n` is `max(a + b.n, 0)` for each colour. Probes inside a solid are invalid, and six free distances a probe
+keep a corner from counting through a wall. `probe3_bake` (job queue, the reference: 96 rays and 3 bounces by default) and
+`probe3_bake_gpu` (held to it within 2 %) make a `Probe3Block`; one layer for each switching source (sky, sun, steady lamps, and up
+to 13 numbered lamp groups), mixed by weights with nothing traced again. `probe3_save` and `probe3_load` cache the block in a file
+found stale by a hash of what the bake read; the same bytes come on every run and every IEEE 754 machine. Terrain and models do
+not block or reflect in the bake, and every ray meets every brush, so a level of thousands of brushes wants a tree first. Labs
+`PROBES` (the bake) and `PROBE LIGHT` (the lit pass reading it), `ctest -R probe3d`.
+
+How the read works. Where a grid of the bake holds a pixel, the pixel's light is the probes' in place of the ambient and sky
+terms: eight probes round the point are blended by their free distances and the normal (`pr3_lit`, in
+`assets/shaders/engine_probe3d.glsl`; `probe3_lit_at` is the same on the CPU), and the sun and the lamps are added as before.
+Inside a grid's box the read is exactly the bake's; in a band one grid spacing wide outside it, it gives way to the next
+coarser grid and then to today's ambient, so a grid's edge shows no seam. A pixel a grid holds but no corner counts for (behind
+a wall) is black, not ambient, so light does not shine through. Ambient occlusion still multiplies the picture after. The
+shaders that read are every one with an ambient term: brush faces, surfaces, meshes, skinned copies, the ground, textured
+models, blended quads and particles. Water, a planet's sea, volumes and height fields keep today's ambient on purpose. A mirror
+or a metal reads the probes along the reflected ray in place of the sky where a grid holds the pixel, so it shows the room's
+light as a soft, diffuse reflection.
+
+How a game uses it. Once, after the bake (or `probe3_load`): `depth3_probes_bind(d, &block, &level)`; the pass keeps its own
+GPU copy, so the block may be freed after. Each frame, between `depth3_begin` and `depth3_end`, with lamps in a `Lamps3` pool:
+`lamps3_probes_feed(&lamps, &map, d, alpha)`, where `map` was made once by `lamps3_probe_layers(&lamps, &level, &map)` and the
+bake's lamps came from `lamps3_probe_lamps`. The map gives a lamp with a pattern, or a name, a layer of its own, an unnamed group
+one together, and steady lamps the static layer; a lamp that switches or flickers takes its bounced light with it, mixed on the
+GPU only in a frame where a weight changed. The sky's and the sun's layers follow the scene's colours (a sun that moves needs a
+new bake). Without a pool, `depth3_probes_set_weight` sets a layer's weight by hand, `depth3_probes_set_strength` is the
+artist's dial (0 is a dark level, not "off"; `depth3_probes_unbind` is off), and `depth3_probes_stats` says what is bound. A game
+that binds nothing reads no probes and keeps its ambient. Left out: a bake split into chunks
+and asynchronous before a level ten times larger, second-order harmonics or a sharper visibility if a door's edge leaks, and
+terrain and models as occluders.
 
 ## Textured surfaces: walls, floors and ceilings from pictures
 `render3d/depth3d_surface.h`: a face drawn by `depth3_polygon` (or built as `Depth3Vertex`, a retained mesh, the
@@ -329,6 +446,33 @@ picture over it; the surface replaces the pattern and the shine of `depth3_set_s
 it shines: `shine`, `gloss`, with `relief`, `glow` and `tile`; `depth3_surface_set_look` changes it at any time). The
 cost is two texture reads a pixel of a face square to an axis; no pass is added. The SURFACE lab
 (`labs/game/lab_surface.c`, `PERDIA_LAB=surface`) is a room of four baked surfaces under a moving lamp.
+
+## A model's material from glTF
+`render3d/depth3d_model.h`, `assets/shaders/engine_pbr3d.glsl`. A textured model is drawn with glTF's metallic-roughness
+material. A `Depth3Material` holds numbers (`base[4]`, `metallic`, `roughness`, `relief`, `occlusion`, `glow[3]`, `alpha`,
+`cutoff`, `double_sided`, `wrap_u`, `wrap_v`; the game sets them after `depth3_material_init`, at any time outside `depth3_end`)
+and up to three pictures given as `Depth3ModelPictures`, all of one size: **colour** (rgb the base colour, a the coverage), **finish**
+(r, g the normal's lean, b roughness, a metalness) and **light** (rgb glow, a occlusion). A picture not given is a
+stand-in of the pass's own, so a colour-only material is matt (roughness 1) and costs one texture. A model's vertices may carry
+a colour (`Depth3ModelVertex.colour`; all zero is none) and a tangent (`depth3_model_tangents` computes them, angle-weighted,
+when a file has none).
+```c
+const Depth3ModelPictures px = { .size = 256, .colour = colour, .finish = finish, .light = NULL };
+if (depth3_material_init(&mat, d, &px)) {
+    mat.roughness = 0.6f;          /* times the finish picture's b */
+    mat.alpha     = DEPTH3_ALPHA_MASK;   /* a leaf: pixels below mat.cutoff are left out, in the shadows too */
+}
+```
+Each light (the sun, every lamp that reaches the pixel) adds a GGX highlight with Smith visibility and Schlick Fresnel (F0 from
+0.04 to the base colour by metalness) and a matt layer that is the base colour less the share that was mirrored, with energy
+kept (it never returns more than fell). **The environment is an approximation:** the matt layer takes the ambient and sky light
+as every face of the pass does, and the mirror layer the sky's cube map (blurred by roughness) or, where the scene has none,
+the sky's own colours with a dim ground. A metal mirrors the sky only, never the world, and has no multiple-scattering term, so
+a rough metal is dark (a white one head on returns 31 % at roughness 1). Colour and glow pictures are not sRGB-decoded, as
+nothing else in the pass is. MASK cuts pixels (shadows too); BLEND is the pass's screen door, so a glass pane shows a halftone
+close up and a dot grid in its shadow. A decal on a model changes its base colour, roughness and glow, and keeps its metalness.
+`depth3_gltf_pictures` packs a glTF material's five pictures into the three. The lab `PBR` (`PERDIA_LAB=pbr`) draws the
+materials sample (`labs/models/materials.glb`); the sums are read by `ctest -R pbr3d`.
 
 ## Ground kept on the GPU (a height field drawn in rings)
 `render3d/depth3d_terrain.h`: a `Depth3Terrain` is a square HEIGHT FIELD (N x N texels, a power of two, `metres_per_texel`
@@ -463,6 +607,11 @@ complete the set; after `depth3_set_blend(d, DEPTH3_BLEND_ALPHA)` or `_ADD` the 
 are blended quads too. A frame with no quad pays nothing; a frame with any pays one more resolve of the picture, the
 kept multisampled targets and one triangle over the screen, then each quad's pixels. The BLEND lab shows all of it, with
 the dither to compare.
+
+Showers of things (sparks that bounce, a column of smoke) are too many to place from the CPU: `render3d/depth3d_particles.h`
+simulates them in a compute shader, hits them against the frame's depth, and draws them as these same quads. The game
+gives a clock and emitters only (`depth3_particles_clock`, `_burst`, `_stream`, or `_smoke`, `_sparks`, `_dust`,
+`_blood`, `_muzzle`); a burst carries its tick and is made once. The PARTICLES lab shows them.
 
 ## Pictures for a pass of your own
 `render/texture_array.h`: `texture_array_load` reads picture files into the layers of ONE array texture, with every

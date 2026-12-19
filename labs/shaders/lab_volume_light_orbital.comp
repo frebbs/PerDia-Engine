@@ -1,0 +1,31 @@
+// =============================================================================
+// labs/shaders/lab_volume_light_orbital.comp: an orbital's density, written
+// every frame (the VOLUME LIGHT lab, labs/game/lab_volume_light.c)
+//
+// One thread a texel of the volume (groups of 4 x 4 x 4), the box -REACH..REACH
+// Bohr radii a side. Hydrogen's 2p orbital turned about the box's up axis
+// as time goes: psi = (x cos wt + z sin wt) e^(-r/2) (Bohr radii; a real
+// mix of 2p_x and 2p_z). The texel's r holds the density with the
+// wavefunction's sign, psi |psi| / peak (peak = 4 / e^2, the most psi^2 is,
+// at r = 2 along the axis); the lab's colour ramp turns it into light and
+// extinction (render3d/depth3d_volume.h, "A COLOUR RAMP").
+// =============================================================================
+#version 450
+layout(local_size_x = 4, local_size_y = 4, local_size_z = 4) in;
+
+layout(set = 1, binding = 0, rgba16f) uniform writeonly image3D volume;
+layout(set = 2, binding = 0) uniform Params {
+    vec4 clock;   // x: the angle w t (radians), y: REACH (Bohr radii from the middle to a face)
+};
+
+void main()
+{
+    ivec3 size = imageSize(volume);
+    ivec3 at = ivec3(gl_GlobalInvocationID);
+    if (any(greaterThanEqual(at, size))) return;
+    vec3 p = ((vec3(at) + 0.5) / vec3(size) * 2.0 - 1.0) * clock.y;   // Bohr radii
+    float r = length(p);
+    float psi = (p.x * cos(clock.x) + p.z * sin(clock.x)) * exp(-0.5 * r);
+    const float PEAK = 4.0 / (2.718281828 * 2.718281828);
+    imageStore(volume, at, vec4(psi * abs(psi) / PEAK, 0.0, 0.0, 0.0));
+}

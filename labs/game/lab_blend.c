@@ -423,8 +423,8 @@ static void draw_hud(const LabBlend *s, Renderer *r, const Depth3 *d)
         SDL_snprintf(first, sizeof first, "BLENDED: %u QUADS, SORTED FAR TO NEAR, DEPTH-TESTED, FOGGED. SOFT EDGES %s",
                      (unsigned)d->blend_count, s->hard ? "OFF" : "ON");
     }
-    font_draw_text(r, first, vec2(HUD_X, HUD_Y), HUD_SIZE, FONT_ALIGN_LEFT, HUD_TEXT);
-    font_draw_text(r, "FIRE: BLEND / DITHER   ALT: SOFT EDGES OFF / ON   ARROWS: TURN THE CAMERA",
+    lab_text(r, first, vec2(HUD_X, HUD_Y), HUD_SIZE, FONT_ALIGN_LEFT, HUD_TEXT);
+    lab_text(r, "FIRE: BLEND / DITHER   ALT: SOFT EDGES OFF / ON   ARROWS: TURN THE CAMERA",
                    vec2(HUD_X, HUD_Y + HUD_STEP), HUD_SIZE, FONT_ALIGN_LEFT, HUD_DIM);
 }
 

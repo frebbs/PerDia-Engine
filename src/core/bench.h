@@ -79,7 +79,7 @@
  * quarantine makes a Debug build's RSS grow on purpose.
  *
  * WHERE THE TIME GOES: PERDIA_BENCH_SKIP=list leaves parts of the frame out
- * (a comma list of shadow, meshes, terrain, stream, cull, depth, bloom;
+ * (a comma list of shadow, meshes, terrain, stream, cull, depth, bloom, lampcache;
  * RENDERER_SKIP_* in render/renderer.h), so a run with a part and a run
  * without it, back to back, give what that part costs. The picture is then
  * not the game's: for measuring only. PERDIA_BENCH_PARTS=1 does those runs

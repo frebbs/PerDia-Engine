@@ -11,12 +11,12 @@
 layout(location = 0) in vec3 in_position;   // Depth3Vertex.x/y/z
 layout(location = 1) in vec3 in_normal;     // Depth3Vertex.nx/ny/nz (length 1, pointing out of the face)
 layout(location = 2) in vec3 in_albedo;     // Depth3Vertex.r/g/b: the surface's own colour
-layout(location = 3) in vec3 in_material;   // Depth3Vertex.emissive, pattern, see_through
+layout(location = 3) in vec4 in_material;   // Depth3Vertex.emissive, pattern, see_through, water
 
 layout(location = 0) out vec3 v_world;
 layout(location = 1) out vec3 v_normal;
 layout(location = 2) out vec3 v_albedo;
-layout(location = 3) out vec3 v_material;
+layout(location = 3) out vec4 v_material;
 layout(location = 4) out vec3 v_shadow;     // on the NEAR shadow map: x, y -1..1 across it, z its depth 0..1
 layout(location = 5) out vec3 v_shadow_far; // the same on the FAR one
 layout(location = 6) out vec3 v_glow;       // a glow colour of its own: none for streamed faces (engine_depth3d_mesh.vert has one)

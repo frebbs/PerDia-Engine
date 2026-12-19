@@ -30,7 +30,7 @@ static void test_start(void)
 /* 'ticks' ticks with 'in' held. */
 static void hold(World *w, const Input *in, int ticks)
 {
-    for (int t = 0; t < ticks; t++) world_update(w, in, GAME_TICK_DT);
+    for (int t = 0; t < ticks; t++) world_update(w, in, 1, GAME_TICK_DT);
 }
 
 /* True while the player is inside the room, standing on the floor or above it. */
@@ -95,7 +95,7 @@ static void test_jump(void)
     float top = 0.0f;
     for (int t = 0; t < GAME_TICK_RATE * 2; t++) {
         if (t > 0) in.down[ACTION_JUMP] = false;   /* one press */
-        world_update(&w, &in, GAME_TICK_DT);
+        world_update(&w, &in, 1, GAME_TICK_DT);
         top = SDL_max(top, w.player.body.pos.y);
     }
     CHECK(top > 0.5f);
@@ -115,10 +115,10 @@ static void test_deterministic(void)
     float travelled = 0.0f;
     bool inside = true;
     for (int t = 0; t < GAME_TICK_RATE * 20; t++) {
-        demo_bot_input(&a, &ia, (Uint64)t);
-        demo_bot_input(&b, &ib, (Uint64)t);
-        world_update(&a, &ia, GAME_TICK_DT);
-        world_update(&b, &ib, GAME_TICK_DT);
+        demo_bot_input(&a, 0, &ia, (Uint64)t);
+        demo_bot_input(&b, 0, &ib, (Uint64)t);
+        world_update(&a, &ia, 1, GAME_TICK_DT);
+        world_update(&b, &ib, 1, GAME_TICK_DT);
         travelled += vec3_length(vec3_sub(a.player.body.pos, a.player.body.prev_pos));
         inside = inside && in_room(&a);
     }

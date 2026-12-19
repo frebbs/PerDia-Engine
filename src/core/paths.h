@@ -30,3 +30,8 @@
  * give the pointer's 8 bytes, not the buffer's. 'relative' is borrowed. Returns false (and logs) if
  * it doesn't fit; 'out' is then not usable. */
 bool asset_path(char *out, size_t size, const char *relative);
+
+/* The same for a path that may be ABSOLUTE ("/...", "\\...", "C:..."): copied
+ * as it is; any other is beside the executable (asset_path). False when it
+ * does not fit in 'size' bytes. (A narration clip's or a music track's path.) */
+bool asset_path_any(char *out, size_t size, const char *path);

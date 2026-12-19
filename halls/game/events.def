@@ -15,3 +15,5 @@ GAME_EVENT(KEY_TAKEN,      "key_taken")       /* the keycard was picked up; valu
 GAME_EVENT(DOOR_OPENED,    "door_opened")     /* a door began to open; value = its key (0: a plain door) */
 GAME_EVENT(DOOR_LOCKED,    "door_locked")     /* the player came to a locked door without its key; value = the key */
 GAME_EVENT(BARREL_BLAST,   "barrel_blast")    /* a barrel went off; value = metres from the player */
+GAME_EVENT(SWITCH_USED,    "switch_used")     /* a switch was thrown; value = 1 on, 0 off, 2 refused (locked) */
+GAME_EVENT(LIFT_MOVED,     "lift_moved")      /* a lift set off (value 0) or came to rest (value 1) */

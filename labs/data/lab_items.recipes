@@ -1,0 +1,41 @@
+# labs/data/lab_items.recipes: the ITEMS lab's recipes (systems/recipes.h has the words)
+#
+# Baked into the program (labs/game.cmake, PERDIA_GAME_BAKE_TEXT) and read when the
+# lab starts. One thing a line; a mistake is refused with its line's number, shown
+# in the lab's readout.
+
+# Where things are made: by hand on a grid of 2 x 2, at a table on 3 x 3 (which
+# makes the hand's recipes too), in a furnace over time.
+station hand 2
+station table 3 hand
+station furnace timed
+
+# Groups: an input "@log" takes either log.
+group log oak_log birch_log
+group plank oak_plank birch_plank
+
+# Shapeless: by count, in any cells.
+shapeless hand oak_plank*4 oak_log
+shapeless hand birch_plank*4 birch_log
+shapeless hand purple_dye*2 red_dye blue_dye
+shapeless table mud*4 dirt*4 water_bucket>bucket      # the emptied bucket stays behind
+
+# Shaped: a pattern, anywhere it fits; '.' is an empty cell.
+shaped hand stick*4 P/P P=@plank
+shaped hand torch*4 C/S C=coal S=stick
+shaped hand work_table PP/PP P=@plank
+shaped table chest_block PPP/P.P/PPP P=@plank
+shaped table pickaxe III/.S./.S. I=iron_ingot S=stick
+shaped table sword I/I/S I=iron_ingot S=stick
+shaped table axe mirror II/IS/.S I=iron_ingot S=stick   # also as its mirror image
+shaped table bucket I.I/.I. I=iron_ingot
+
+# Timed: an input, a fuel and time (ticks of 1/60 s).
+timed furnace iron_ingot iron_ore 60
+timed furnace glass sand 40
+
+# Fuels: how many ticks one burns.
+fuel coal 480
+fuel @log 180
+fuel @plank 90
+fuel stick 30

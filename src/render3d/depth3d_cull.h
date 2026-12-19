@@ -102,6 +102,11 @@ float depth3_projected_radius(Vec3 eye, float fov_x, Vec3 centre, float radius);
  * and each shadow map (DEPTH3_SHADOW_CASCADES in depth3d.h; a static
  * assertion in depth3d_cull.c keeps the two equal). */
 enum { DEPTH3_CULL_PASSES = 3 };
+/* Lamps that cast at once, at most (DEPTH3_LAMP_SHADOW_MAX_LAMPS in depth3d_lamp_shadow.h, checked equal there). */
+enum { DEPTH3_CULL_LAMPS = 32 };
+/* The bit beside the passes' of a casting thing whose sphere meets a casting
+ * lamp's (render3d/depth3d_lamp_shadow.h): it is drawn into that lamp's tiles. */
+#define DEPTH3_CULL_LAMP_BIT (1u << DEPTH3_CULL_PASSES)
 
 /* What depth3_end works out once a frame for the culling (depth3d_cull.c),
  * kept in the pass (Depth3.cull): read 'counts' to see what it left out,
@@ -116,6 +121,8 @@ typedef struct Depth3Cull {
     Uint32        skip;        /* the benchmark's switches this frame (RENDERER_SKIP_*, render/renderer.h) */
     bool          off;         /* depth3_set_culling(d, false): everything drawn (to compare) */
     Uint32        pass_first[DEPTH3_CULL_PASSES];   /* where each pass's mesh copies start in the instance buffer */
+    float         lamp[DEPTH3_CULL_LAMPS][4];       /* the casting lamps' spheres (x, y, z, radius): DEPTH3_CULL_LAMP_BIT */
+    int           lamp_count;                       /* ... this frame's (0: no lamp casts) */
     RendererCull  counts;      /* this frame's: copies and blocks there were, and drawn (reported to the renderer) */
 } Depth3Cull;
 

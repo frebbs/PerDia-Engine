@@ -244,7 +244,7 @@ static Uint32 lab_mesh_refill_grid(const LabMeshRefill *s, int copy, Depth3Verte
             const float dz = (patch_height(copy, x, z + SLOPE_STEP, when) - patch_height(copy, x, z - SLOPE_STEP, when)) / (2.0f * SLOPE_STEP);
             const Vec3 nrm = vec3_normalise(vec3(-dx, 1.0f, -dz), vec3(0.0f, 1.0f, 0.0f));
             const float shade = SDL_clamp(0.8f + 0.5f * y, 0.3f, 1.0f);   /* crests lighter, troughs darker */
-            out[k++] = (Depth3Vertex){ x, y, z, nrm.x, nrm.y, nrm.z, c.r * shade, c.g * shade, c.b * shade, 0.0f, plain, 0.0f };
+            out[k++] = (Depth3Vertex){ x, y, z, nrm.x, nrm.y, nrm.z, c.r * shade, c.g * shade, c.b * shade, 0.0f, plain, 0.0f, 0.0f };
         }
     }
     return k;
@@ -419,7 +419,7 @@ static void draw_hud(const LabMeshRefill *s, Renderer *r, bool drawn)
         snprintf(line, sizeof line, "SHARED INDICES: %d VERTICES A MESH (%d KB), ONE LIST OF %d NUMBERS FOR ALL (%d KB)",
                  LAB_MESH_REFILL_GRID, grid_kb, LAB_MESH_REFILL_TRIANGLE_VERTICES, index_kb);
     }
-    font_draw_text(r, line, vec2(HUD_X, y), HUD_SIZE, FONT_ALIGN_LEFT, HUD_TEXT);
+    lab_text(r, line, vec2(HUD_X, y), HUD_SIZE, FONT_ALIGN_LEFT, HUD_TEXT);
     y += HUD_STEP;
     if (!drawn) {
         snprintf(line, sizeof line, "NO LIT PASS HERE (NO GPU): NOTHING 3D IS DRAWN");
@@ -433,9 +433,9 @@ static void draw_hud(const LabMeshRefill *s, Renderer *r, bool drawn)
                  LAB_MESH_REFILL_COPIES, LAB_MESH_REFILL_CELLS, LAB_MESH_REFILL_CELLS, g_refill_rate,
                  (double)(g_refill_rate * per_mesh_kb) / 1024.0);
     }
-    font_draw_text(r, line, vec2(HUD_X, y), HUD_SIZE, FONT_ALIGN_LEFT, s->frozen ? HUD_HOT : HUD_DIM);
+    lab_text(r, line, vec2(HUD_X, y), HUD_SIZE, FONT_ALIGN_LEFT, s->frozen ? HUD_HOT : HUD_DIM);
     y += HUD_STEP;
-    font_draw_text(r, "FIRE: INDICES / PLAIN   ALT: STOP / START REFILLS   ARROWS: TURN   W S WHEEL: NEARER",
+    lab_text(r, "FIRE: INDICES / PLAIN   ALT: STOP / START REFILLS   ARROWS: TURN   W S WHEEL: NEARER",
                    vec2(HUD_X, y), HUD_SIZE, FONT_ALIGN_LEFT, HUD_DIM);
 }
 

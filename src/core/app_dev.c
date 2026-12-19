@@ -137,11 +137,17 @@ void app_dev_scene(App *app)
         state_push(app, STATE_HISCORES);
     } else if (scene != NULL && SDL_strcmp(scene, "slots") == 0) {
         /* The list of save slots, over the title: PERDIA_SLOTS_ACTION=<n> is the game's own action that opens it
-         * (FRONT_ACTION_GAME + n; 0 if unset), PERDIA_SLOTS_CONFIRM=1 opens the question on the row under the cursor. */
+         * (FRONT_ACTION_GAME + n; 0 if unset), PERDIA_SLOTS_CONFIRM=1 opens the question on the row under the cursor,
+         * PERDIA_SLOTS_ASK=1 shows the plain question instead (GAME_FRONT_ASK for that action). */
         const char *which = SDL_getenv("PERDIA_SLOTS_ACTION");
         SlotsScreen *slots = &app->screens.slots;
         slots->action = FRONT_ACTION_GAME + (which != NULL ? SDL_atoi(which) : 0);
-        if (app_slots_open(slots->action, &slots->list)) {
+        if (SDL_getenv("PERDIA_SLOTS_ASK") != NULL) {   /* the question FRONT_ROUTE_ASK shows, for that action */
+            if (app_front_ask(slots->action, &slots->ask)) {
+                slot_list_ask(&slots->list, slots->ask.line, slots->ask.note);
+                state_push(app, STATE_SLOTS);
+            }
+        } else if (app_slots_open(slots->action, &slots->list)) {
             slots->list.confirm = SDL_getenv("PERDIA_SLOTS_CONFIRM") != NULL && slots->list.count > 0;
             state_push(app, STATE_SLOTS);
         }

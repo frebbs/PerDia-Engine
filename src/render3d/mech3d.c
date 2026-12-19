@@ -105,30 +105,7 @@ void mech3_aim_angles(const Frame3 *root, Vec3 pivot, Vec3 target, float *yaw, f
     *pitch = (flat > 1e-6f || SDL_fabsf(y) > 1e-6f) ? SDL_atan2f(y, flat) : 0.0f;
 }
 
-/* ---- Legs ------------------------------------------------------------------------ */
-
-Mech3Leg mech3_ik2(Vec3 hip, Vec3 foot, float upper, float lower, Vec3 bend)
-{
-    const float margin = 1e-4f * (upper + lower);
-    const float longest = upper + lower - margin, shortest = SDL_fabsf(upper - lower) + margin;
-    const Vec3 to = vec3_sub(foot, hip);
-    const float want = vec3_length(to);
-    const Vec3 dir = vec3_normalise(to, vec3(0, -1, 0));   /* a foot on the hip: the leg hangs down */
-    const float dist = SDL_clamp(want, shortest, longest);
-    Mech3Leg leg = { .reached = SDL_fabsf(dist - want) <= margin };
-    leg.foot = leg.reached ? foot : vec3_add(hip, vec3_scale(dir, dist));
-    /* The knee lies on a circle round the line from hip to foot: 'along' the
-     * line from the hip to that circle's middle, 'out' its radius (the two
-     * bones and the line make a triangle: the law of cosines). */
-    const float along = (upper * upper - lower * lower + dist * dist) / (2.0f * dist);
-    const float out = SDL_sqrtf(SDL_max(upper * upper - along * along, 0.0f));
-    /* The side it bends to: 'bend' with its part along the leg taken off. */
-    Vec3 side = vec3_sub(bend, vec3_scale(dir, vec3_dot(bend, dir)));
-    if (vec3_length(side) < 1e-5f) side = vec3_cross(dir, SDL_fabsf(dir.x) < 0.9f ? vec3(1, 0, 0) : vec3(0, 0, 1));
-    side = vec3_normalise(side, vec3(0, 0, 1));
-    leg.knee = vec3_add(hip, vec3_add(vec3_scale(dir, along), vec3_scale(side, out)));
-    return leg;
-}
+/* ---- The gait ------------------------------------------------------------------- */
 
 Mech3Step mech3_gait_step(float phase, float offset, float duty)
 {

@@ -258,3 +258,35 @@ int kepler_well_find(const KeplerWell *wells, int count, DVec3 p)
     }
     return best;
 }
+
+/* ---- an orbit's axes, as astronomy gives the elements ----------------------- */
+
+bool kepler_axes_from_elements(double a, double e, double incl, double node, double peri, const double turn[3][3],
+                               KeplerAxes *out)
+{
+    SDL_memset(out, 0, sizeof *out);
+    if (!(a > 0.0) || !ecc_ok(e)) return false;   /* '!(a > 0)' is true for a NaN too */
+    const double cn = SDL_cos(node), sn = SDL_sin(node);
+    const double cw = SDL_cos(peri), sw = SDL_sin(peri);
+    const double ci = SDL_cos(incl), si = SDL_sin(incl);
+    /* The orbit's frame turned three times: by peri inside its plane, by incl
+     * about the node's line, by node round the pole; P and Q are its first
+     * two columns. */
+    const double pp[3] = { cn * cw - sn * sw * ci, sn * cw + cn * sw * ci, sw * si };
+    const double qq[3] = { -cn * sw - sn * cw * ci, -sn * sw + cn * cw * ci, cw * si };
+    const double b = a * SDL_sqrt(1.0 - e * e);
+    double p[3], q[3];
+    for (int i = 0; i < 3; i++) {
+        p[i] = turn == NULL ? pp[i] : turn[i][0] * pp[0] + turn[i][1] * pp[1] + turn[i][2] * pp[2];
+        q[i] = turn == NULL ? qq[i] : turn[i][0] * qq[0] + turn[i][1] * qq[1] + turn[i][2] * qq[2];
+    }
+    out->p = dvec3(p[0] * a, p[1] * a, p[2] * a);
+    out->q = dvec3(q[0] * b, q[1] * b, q[2] * b);
+    out->e = e;
+    return true;
+}
+
+DVec3 kepler_axes_at(const KeplerAxes *ax, double big_e)
+{
+    return dvec3_add(dvec3_scale(ax->p, SDL_cos(big_e) - ax->e), dvec3_scale(ax->q, SDL_sin(big_e)));
+}

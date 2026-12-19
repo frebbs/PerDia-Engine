@@ -5,9 +5,9 @@
 **Contents**
 
 - [About](#about) · [Example](#example)
-- Types: [`Depth3Volume`](#depth3volume)
-- Constants: [`DEPTH3_MAX_VOLUMES`](#depth3_max_volumes-depth3_volume_steps_default-depth3_volume_steps_min-), [`DEPTH3_VOLUME_STEPS_DEFAULT`](#depth3_max_volumes-depth3_volume_steps_default-depth3_volume_steps_min-), [`DEPTH3_VOLUME_STEPS_MIN`](#depth3_max_volumes-depth3_volume_steps_default-depth3_volume_steps_min-), [`DEPTH3_VOLUME_STEPS_MAX`](#depth3_max_volumes-depth3_volume_steps_default-depth3_volume_steps_min-), [`DEPTH3_VOLUME_TEXEL_BYTES`](#depth3_max_volumes-depth3_volume_steps_default-depth3_volume_steps_min-), [`DEPTH3_VOLUME_MAX_SIDE`](#depth3_max_volumes-depth3_volume_steps_default-depth3_volume_steps_min-)
-- Functions: [`depth3_volume`](#depth3_volume), [`depth3_volumes`](#depth3_volumes), [`depth3_volume_texture_create`](#depth3_volume_texture_create), [`depth3_volume_texture_release`](#depth3_volume_texture_release), [`depth3_volume_upload`](#depth3_volume_upload), [`depth3_volume_hit`](#depth3_volume_hit), [`depth3_volume_half`](#depth3_volume_half), [`depth3_volume_bytes`](#depth3_volume_bytes), [`depth3_volume_slab`](#depth3_volume_slab)
+- Types: [`Depth3VolumeKind`](#depth3volumekind), [`Depth3VolumeRamp`](#depth3volumeramp), [`Depth3VolumeLamp`](#depth3volumelamp), [`Depth3Volume`](#depth3volume), [`Depth3VolumeSky`](#depth3volumesky), [`Depth3VolumeTexelFn`](#depth3volumetexelfn), [`Depth3VolumeSeen`](#depth3volumeseen)
+- Constants: [`DEPTH3_MAX_VOLUMES`](#depth3_max_volumes-depth3_volume_steps_default-depth3_volume_steps_min-), [`DEPTH3_VOLUME_STEPS_DEFAULT`](#depth3_max_volumes-depth3_volume_steps_default-depth3_volume_steps_min-), [`DEPTH3_VOLUME_STEPS_MIN`](#depth3_max_volumes-depth3_volume_steps_default-depth3_volume_steps_min-), [`DEPTH3_VOLUME_STEPS_MAX`](#depth3_max_volumes-depth3_volume_steps_default-depth3_volume_steps_min-), [`DEPTH3_VOLUME_TEXEL_BYTES`](#depth3_max_volumes-depth3_volume_steps_default-depth3_volume_steps_min-), [`DEPTH3_VOLUME_MAX_SIDE`](#depth3_max_volumes-depth3_volume_steps_default-depth3_volume_steps_min-), [`DEPTH3_VOLUME_RAMP_STOPS`](#depth3_max_volumes-depth3_volume_steps_default-depth3_volume_steps_min-), [`DEPTH3_VOLUME_MAX_LAMPS`](#depth3_max_volumes-depth3_volume_steps_default-depth3_volume_steps_min-), [`DEPTH3_VOLUME_LIGHT_SIDE_DEFAULT`](#depth3_max_volumes-depth3_volume_steps_default-depth3_volume_steps_min-), [`DEPTH3_VOLUME_LIGHT_SIDE_MAX`](#depth3_max_volumes-depth3_volume_steps_default-depth3_volume_steps_min-), [`DEPTH3_VOLUME_LIGHT_STEPS`](#depth3_max_volumes-depth3_volume_steps_default-depth3_volume_steps_min-)
+- Functions: [`depth3_volume`](#depth3_volume), [`depth3_volumes`](#depth3_volumes), [`depth3_volume_texture_create`](#depth3_volume_texture_create), [`depth3_volume_texture_release`](#depth3_volume_texture_release), [`depth3_volume_upload`](#depth3_volume_upload), [`depth3_volume_hit`](#depth3_volume_hit), [`depth3_volume_half`](#depth3_volume_half), [`depth3_volume_bytes`](#depth3_volume_bytes), [`depth3_volume_slab`](#depth3_volume_slab), [`depth3_volume_phase`](#depth3_volume_phase), [`depth3_volume_ramp_at`](#depth3_volume_ramp_at), [`depth3_volume_reference`](#depth3_volume_reference), [`depth3_volume_light_through`](#depth3_volume_light_through)
 - [Macros](#macros): `DEPTH3_VOLUME_FORMAT`
 
 ## About
@@ -31,13 +31,36 @@ On purpose:
 - two volumes that overlap are each drawn whole, the farther first: the
   nearer then covers the farther, it is not mixed into it texel by
   texel;
-- the volume is its own light: the sun, the lamps and the shadows do
-  not light it (a glowing gas, not smoke; smoke is a blended puff), and
-  it casts no shadow. The fog between the eye and it dims it;
+- a GLOW volume is its own light: the sun, the lamps and the shadows do
+  not light it (a glowing gas; a MEDIUM, below, is the lit kind), and
+  no volume casts a shadow on the pass's solids. The fog between the
+  eye and it dims it;
+- the extinction is one number for all colours (grey): what shows
+  through a volume is dimmed, not tinted (the blending has one alpha).
 - the scene's depth behind each pixel comes from the opaque picture
   resolved to one sample, so the edge of a solid in front of a volume
   is not antialiased against the volume.
 ```
+
+A COLOUR RAMP (Depth3Volume.ramp, a "transfer function"). With ramp.count >= 2 the texel's r is read as ONE NUMBER (a density, a wavefunction with its sign, an action density) and the ramp turns it into the texel the kind reads: the stops' rgb and a, blended between the two stops round the number, the first stop's below them all, the last one's above. Then brightness and density scale them as usual. A compute shader writing one number a texel and a ramp chosen by the game keep the field and its look apart. (A surface ignores the ramp.)
+
+A LIT MEDIUM (Depth3Volume.kind = DEPTH3_VOLUME_MEDIUM): fog, mist, the water of a drop, smoke. Each texel's a is the EXTINCTION sigma_t (per unit of length, as above) and its rgb the SINGLE-SCATTERING ALBEDO (0..1 each: the share of what is taken out of a ray that is scattered rather than absorbed; scattering sigma_s = albedo x sigma_t). It gives off no light of its own: it scatters the light that reaches it, once ("single scattering"), towards the eye:
+
+```text
+L = integral over the ray of  T(eye, x) sigma_s(x) S(x) dx
+S(x) = sum over lights of  p(cos theta) E_light T_light(x)  +  ambient
+T(a, b) = exp(-integral of sigma_t from a to b)        (Beer-Lambert)
+```
+
+where p is the HENYEY-GREENSTEIN phase function (phase_g: -1 back, 0 the same every way, +1 forward; its integral over the sphere is exactly 1, so scattering moves light and never makes it), theta the angle between the light's way and the way to the eye, T_light what is left of the light after the medium between it and x: the medium's own shadow. The SUN is the scene's (its irradiance is PI x Depth3Scene.sun: the engine's colours are what a white face square to a light shows), and shadowed by the pass's solids too (its shadow map, read at each step: LIGHT SHAFTS through a window, a tree's shadow in morning mist). Up to DEPTH3_VOLUME_MAX_LAMPS point LAMPS (Depth3VolumeLamp, irradiance PI x colour / distance^2) light it as well, shadowed by the medium only. The AMBIENT term is the scene's ambient light scattered (a sky the same every way: its in-scattered light is sigma_s x ambient, whatever the phase). Each step's sum is taken exactly for a stretch of even stuff:
+
+```text
+T_step = exp(-sigma_t len),  light += T x sigma_s S (1 - T_step) / sigma_t.
+```
+
+THE LIGHT'S SHADOW is not marched again for every step of every pixel: once a frame a compute shader fills a small LIGHT TEXTURE over the box (light_side texels a side, OWNED by the pass): in each texel what is left of the sun (r) and of each lamp (g, b, a) after the medium in the box between them, from DEPTH3_VOLUME_LIGHT_STEPS steps; the march reads it blended. depth3_volume_reference is the same sums on the CPU, the law the tests check against closed forms. On purpose: light scattered more than once is left out (a thick white cloud looks darker than one in the sky: 'brightness' is the knob), and the medium's shadow on the pass's solids is not cast.
+
+RESOLUTION (Depth3Volume.scale). 1 (or 0): every pixel is marched, in the blended sub-pass. 2 or 4: a compute shader marches one pixel in 2 x 2 or 4 x 4 into a texture of the pass's (before the blended sub-pass begins), and the box is then drawn with an UPSAMPLE: each pixel blends the four nearest marched ones, each counted by how near its depth is to the pixel's own, so a solid's edge keeps the volume's edge sharp. The marched pixels alternate between the nearest and the farthest depth of their block (a checkerboard), so both sides of an edge have samples. A haze marched at a quarter of the pixels costs about a quarter.
 
 OWNERSHIP: depth3_volume copies the Depth3Volume (the caller's may go), but its texture is BORROWED: it must live until the frame is drawn (depth3_end has recorded it; release it only after the device has finished, as any texture: at shutdown, or after SDL_WaitForGPUIdle). The pass's own pipeline and sampler for volumes are OWNED by the Depth3, made by the first frame with a volume, released by depth3_shutdown.
 
@@ -71,7 +94,47 @@ enum {
     DEPTH3_VOLUME_STEPS_MAX = 512,        /* the shader's limit: steps are kept between MIN and this */
     DEPTH3_VOLUME_TEXEL_BYTES = 8,        /* bytes a texel of DEPTH3_VOLUME_FORMAT */
     DEPTH3_VOLUME_MAX_SIDE = 2048,        /* texels a side SDL_GPU guarantees for a 3D texture */
+    DEPTH3_VOLUME_RAMP_STOPS = 8,         /* stops a colour ramp holds at most */
+    DEPTH3_VOLUME_MAX_LAMPS = 3,          /* point lamps a medium is lit by at most */
+    DEPTH3_VOLUME_LIGHT_SIDE_DEFAULT = 48,/* texels a side of a medium's light texture when light_side is 0 */
+    DEPTH3_VOLUME_LIGHT_SIDE_MAX = 128,
+    DEPTH3_VOLUME_LIGHT_STEPS = 32,       /* steps from a light texel to the box's side (or the lamp) */
 };
+```
+
+### `Depth3VolumeKind`
+
+What a volume's texels are (Depth3Volume.kind).
+
+```c
+typedef enum Depth3VolumeKind {
+    DEPTH3_VOLUME_GLOW = 0,     /* rgb the light given off, a the extinction: its own light (the default) */
+    DEPTH3_VOLUME_MEDIUM = 1,   /* rgb the scattering albedo 0..1, a the extinction: lit by the sun and lamps */
+} Depth3VolumeKind;
+```
+
+### `Depth3VolumeRamp`
+
+A colour ramp: the texel's r through 'count' stops (2..DEPTH3_VOLUME_RAMP_STOPS; 0: no ramp, the texel as it is). 'at' must rise from stop to stop.
+
+```c
+typedef struct Depth3VolumeRamp {
+    int   count;
+    float at[DEPTH3_VOLUME_RAMP_STOPS];      /* the number each stop stands at */
+    Color color[DEPTH3_VOLUME_RAMP_STOPS];   /* rgb: the light (GLOW) or the albedo (MEDIUM); a: the extinction */
+} Depth3VolumeRamp;
+```
+
+### `Depth3VolumeLamp`
+
+A point lamp lighting a medium. Its irradiance at a distance r is PI x colour / r^2 (a white face square to it 1 unit away shows 'colour'), kept finite inside 'radius'.
+
+```c
+typedef struct Depth3VolumeLamp {
+    Vec3  at;       /* in the world */
+    Color color;    /* rgb (0: no lamp) */
+    float radius;   /* the lamp's size: nearer than this the light stops growing (> 0; 0: 0.05) */
+} Depth3VolumeLamp;
 ```
 
 ### `Depth3Volume`
@@ -91,6 +154,16 @@ typedef struct Depth3Volume {
     float           surface;        /* the level: the surface stands where a x density reaches this (> 0) */
     float           surface_shine;  /* 0..1: how much of it is a mirror (as depth3_material_shine) */
     float           surface_gloss;  /* 0..1: satin to polished */
+    /* What the texels are, and how a MEDIUM is lit (see "A LIT MEDIUM"). */
+    Depth3VolumeKind kind;
+    Depth3VolumeRamp ramp;          /* a colour ramp for a one-number field (count 0: none) */
+    float            phase_g;       /* MEDIUM: Henyey-Greenstein's g, kept within -0.95..0.95 */
+    float            sun;           /* MEDIUM: times the scene's sun (0: the sun does not light it) */
+    float            ambient;       /* MEDIUM: times the scene's ambient light */
+    bool             no_shafts;     /* MEDIUM: the pass's solids cast no shadow into it (cheaper) */
+    Depth3VolumeLamp lamps[DEPTH3_VOLUME_MAX_LAMPS];
+    int              light_side;    /* MEDIUM: texels a side of its light texture (0: DEPTH3_VOLUME_LIGHT_SIDE_DEFAULT) */
+    int              scale;         /* pixels a side marched as one: 1 (or 0) every pixel, 2, or 4 (a surface: 1) */
 } Depth3Volume;
 ```
 
@@ -166,6 +239,75 @@ How many z slices of a w x h texture one upload slab carries: as many as fit in 
 
 ```c
 Uint32 depth3_volume_slab(Uint32 w, Uint32 h, Uint32 depth);
+```
+
+### `depth3_volume_phase`
+
+The Henyey-Greenstein phase function, per steradian:
+
+```text
+p(cos theta) = (1 - g^2) / (4 PI (1 + g^2 - 2 g cos theta)^(3/2))
+```
+
+'cos_theta' between the light's way and the scattered light's way, 'g' kept within -0.95..0.95. Its integral over the sphere is 1, its mean cosine g; g = 0 is 1 / (4 PI) every way.
+
+```c
+float depth3_volume_phase(float cos_theta, float g);
+```
+
+### `depth3_volume_ramp_at`
+
+The ramp at 'value' into 'out' (rgba): blended between the two stops round it, the first stop's below them all, the last's above. A ramp of fewer than 2 stops gives (value, value, value, value).
+
+```c
+void depth3_volume_ramp_at(const Depth3VolumeRamp *ramp, float value, float out[4]);
+```
+
+### `Depth3VolumeSky`
+
+The scene's light, as the reference march reads it (Depth3Scene's fields of the same names: the direction TOWARDS the sun, any length but 0).
+
+```c
+typedef struct Depth3VolumeSky {
+    Vec3  sun_dir;
+    Color sun;
+    Color ambient;
+} Depth3VolumeSky;
+```
+
+### `Depth3VolumeTexelFn`
+
+A volume's texture on the CPU: the texel at the point 'cube' of the box's cube -1..1 (as the GPU's blended read would give it), into 'out' (rgba). 'user' is passed through.
+
+```c
+typedef void (*Depth3VolumeTexelFn)(Vec3 cube, void *user, float out[4]);
+```
+
+### `Depth3VolumeSeen`
+
+What a ray sees through a volume: the light that reaches the eye along it (premultiplied, before the scene's fog) and the share of what is behind the box still showing (the transmittance, 0..1).
+
+```c
+typedef struct Depth3VolumeSeen {
+    Vec3  light;
+    float through;
+} Depth3VolumeSeen;
+```
+
+### `depth3_volume_reference`
+
+THE REFERENCE MARCH: what the GPU's march gives for the ray from 'eye' along 'dir' (any length but 0) through volume 'v' (its kind, ramp, brightness, density, steps, phase, sun, ambient and lamps) with texels from 'texel', lit by 'sky', nothing else in the way (no solid, no fog), each step read 'jitter' (0..1) of the way along it. A MEDIUM's light shadow is marched for each step directly, DEPTH3_VOLUME_LIGHT_STEPS steps to the box's side or the lamp (the GPU reads it from the light texture, which holds the same sums at the texels). A surface (v->surface > 0) is not marched here: both 0.
+
+```c
+Depth3VolumeSeen depth3_volume_reference(const Depth3Volume *v, Depth3VolumeTexelFn texel, void *user, const Depth3VolumeSky *sky, Vec3 eye, Vec3 dir, float jitter);
+```
+
+### `depth3_volume_light_through`
+
+What is left of light crossing the box from the cube point 'from' along the cube direction 'way' (the world way as depth3_volume_hit's 's') for at most 'reach' world units, or to the box's side if that is nearer: exp(-optical depth) from 'steps' midpoint steps. The light texture's sums.
+
+```c
+float depth3_volume_light_through(const Depth3Volume *v, Depth3VolumeTexelFn texel, void *user, Vec3 from, Vec3 way, float reach, int steps);
 ```
 
 ## Macros

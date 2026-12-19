@@ -233,15 +233,15 @@ static void draw_hud(const LabAnchored *s, Renderer *r, bool drawn)
         const bool anchored = (side == 1) != s->swapped;   /* the right one unless swapped */
         const float x = (float)GAME_WIDTH * (side == 0 ? 0.3f : 0.7f);
         const Color c = anchored ? ANCHOR_TEXT : PLAIN_TEXT;
-        font_draw_text(r, anchored ? "ANCHORED" : "PLAIN", vec2(x, LABEL_Y), LABEL_SIZE, FONT_ALIGN_CENTER, c);
-        font_draw_text(r, anchored ? "PLACED ON THE MESH" : "PLACED BY THE WORLD", vec2(x, LABEL_Y + LABEL_STEP), HUD_SIZE,
+        lab_text(r, anchored ? "ANCHORED" : "PLAIN", vec2(x, LABEL_Y), LABEL_SIZE, FONT_ALIGN_CENTER, c);
+        lab_text(r, anchored ? "PLACED ON THE MESH" : "PLACED BY THE WORLD", vec2(x, LABEL_Y + LABEL_STEP), HUD_SIZE,
                        FONT_ALIGN_CENTER, c);
     }
     renderer_rect(r, vec2((float)GAME_WIDTH * 0.5f, HUD_Y + HUD_STEP * 0.8f), (float)GAME_WIDTH, HUD_STEP * 2.6f, (Color){ 0, 0, 0, 0.55f });
-    font_draw_text(r, drawn ? "ONE BOX, TWO MESHES, ONE MOTION: PLAIN PANELS SWIM - ANCHORED PANELS RIDE WITH THE BOX"
+    lab_text(r, drawn ? "ONE BOX, TWO MESHES, ONE MOTION: PLAIN PANELS SWIM - ANCHORED PANELS RIDE WITH THE BOX"
                             : "NO LIT PASS HERE (NO GPU): NOTHING 3D IS DRAWN",
                    vec2(HUD_X, HUD_Y), HUD_SIZE, FONT_ALIGN_LEFT, HUD_TEXT);
-    font_draw_text(r, "FIRE: SWAP THE SIDES", vec2(HUD_X, HUD_Y + HUD_STEP), HUD_SIZE, FONT_ALIGN_LEFT, HUD_DIM);
+    lab_text(r, "FIRE: SWAP THE SIDES", vec2(HUD_X, HUD_Y + HUD_STEP), HUD_SIZE, FONT_ALIGN_LEFT, HUD_DIM);
 }
 
 static void lab_anchored_draw(const LabAnchored *s, Renderer *r, float alpha, float time)

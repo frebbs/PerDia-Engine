@@ -9,7 +9,10 @@
  *            GAME_SCREEN_LAYOUT) and the list told where its rows are
  *   update   slot_list_tick, and the sound that goes with what it says;
  *            a slot chosen asks the game's GAME_SLOTS_CHOSEN to fill the
- *            GameSetup and starts play; BACK returns to the title
+ *            GameSetup and starts play; BACK returns to the title.
+ *            A plain question (list.mode SLOT_LIST_ASK, from FRONT_ROUTE_ASK):
+ *            YES pops to the title and takes the question's yes_action as
+ *            if its row had been chosen; NO, BACK and Esc pop to the title
  *   draw     the table of parts, its own kind (SLOTS_PART_LIST) drawn by
  *            slot_list_draw
  *
@@ -97,6 +100,12 @@ static void slots_update(App *app, float dt)
         app_ui_sound(app, SFX_MENU_MOVE);
         break;
     case SLOT_LIST_CHOSEN:
+        if (s->list.mode == SLOT_LIST_ASK) {
+            const int yes = s->ask.yes_action;   /* copied: the title's route may open this screen again */
+            state_pop(app);   /* to the title, which plays the select sound and follows the route */
+            title_do_action(app, yes);
+            return;
+        }
         app_ui_sound(app, SFX_MENU_SELECT);
         start_chosen(app);
         return;   /* the stack has changed */
@@ -124,16 +133,17 @@ static void slots_own(Renderer *r, const ScreenPart *part, ScreenBox box, void *
 static void slots_draw(App *app, float alpha)
 {
     const SlotsScreen *s = &app->screens.slots;
-    const bool load = s->list.mode == SLOT_LIST_LOAD;
+    const bool load = s->list.mode == SLOT_LIST_LOAD, ask = s->list.mode == SLOT_LIST_ASK;
     ScreenDraw draw = { .app = app, .alpha = alpha, .screen = SCREEN_SLOTS };
     const ScreenContent content = {
-        .heading = load ? GAME_WORD_HEAD_SLOTS_LOAD : GAME_WORD_HEAD_SLOTS_NEW,
+        .heading = ask ? s->ask.heading : (load ? GAME_WORD_HEAD_SLOTS_LOAD : GAME_WORD_HEAD_SLOTS_NEW),
         .hint    = s->list.confirm ? GAME_WORD_HINT_SLOTS_CONFIRM : GAME_WORD_HINT_SLOTS,
-        .words   = { [SLOTS_TEXT_SUB] = load ? GAME_WORD_SUB_SLOTS_LOAD : GAME_WORD_SUB_SLOTS_NEW },
+        .words   = { [SLOTS_TEXT_SUB] = ask ? NULL : (load ? GAME_WORD_SUB_SLOTS_LOAD : GAME_WORD_SUB_SLOTS_NEW) },
         .light   = tune.hiscores_heading_brightness,
         .time    = app->ui_time,
         .draw_backdrop = screen_draw_title_loop,
         .draw_game     = screen_draw_game_part,
+        .draw_row      = screen_row_hook(),
         .draw_own      = slots_own,
         .user    = &draw,   /* the address of a local: valid until this function returns, which is after the draw */
     };

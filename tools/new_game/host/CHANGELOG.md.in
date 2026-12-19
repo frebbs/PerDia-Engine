@@ -1,0 +1,9 @@
+# Changelog
+
+What each version of @NAME@ changes, for a person using it and for a developer. The versions are the viewer's own
+(`project(... VERSION ...)` in `CMakeLists.txt`); the engine it was last built with is `PERDIA_HOST_NEEDS_ENGINE` in
+`host.cmake`.
+
+## 0.1.0 (Unreleased)
+
+- Made on @DATE@ from the host starter of PerDia Engine @ENGINE_VERSION@ (`tools/new_game.py --host`).

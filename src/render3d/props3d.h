@@ -416,14 +416,25 @@ typedef struct Props3Ammo {
     Props3Skin skin;         /* body: the case; trim: its lid */
 } Props3Ammo;
 
+/* An ARMOUR pickup: a breastplate standing on its base, two shoulder plates
+ * and a glowing badge, all boxes and tapers (no pictures). */
+typedef struct Props3Armour {
+    Vec3  half;              /* half its size along the frame's x, y, z: the plate's width, height and depth */
+    Paint plate, trim, badge;
+    Props3Skin skin;         /* plate: the breastplate; trim: the shoulder plates and the rim */
+} Props3Armour;
+
 /* The engine's boxes: a white health case with a glowing red cross; an olive
- * ammo case with a yellow band and 6 rounds. */
+ * ammo case with a yellow band and 6 rounds; a steel-blue breastplate with a
+ * glowing cyan badge. */
 Props3Health props3_health_default(void);
 Props3Ammo   props3_ammo_default(void);
+Props3Armour props3_armour_default(void);
 /* Draw a box standing on frame 'f' (props3_pickup_frame) into 'd'. 'f' and
  * the params are read only. Whether it is still there is the rules' (systems/pickups3d.h). */
 void props3_health(Depth3 *d, const Frame3 *f, const Props3Health *h);
 void props3_ammo(Depth3 *d, const Frame3 *f, const Props3Ammo *a);
+void props3_armour(Depth3 *d, const Frame3 *f, const Props3Armour *a);
 /* The frame of a pickup on 'spot': lifted by 'lift' (systems/pickups3d.h's
  * pickups3_bob gives it) and turned by 'yaw' (pickups3_spin). Pure; no time
  * argument: the caller's lift and yaw carry it. */
@@ -500,6 +511,25 @@ Props3Pose props3_pose_dead(float phase, float t);
  * and 'b' are read only; the mix is returned. */
 Props3Pose props3_pose_mix(const Props3Pose *a, const Props3Pose *b, float k);
 
+/* A humanoid's PROPORTIONS: each a factor on that part of the standard
+ * figure, so a game draws a lanky or a squat one from the same rig. 0 (a
+ * zeroed field) and 1 both mean "as the standard figure": a struct left
+ * zeroed draws exactly what the rig drew before it had proportions. Lengths
+ * move the joints below them too (a longer thigh carries the knee, shin and
+ * foot lower, and the pelvis rises so the feet still stand on the ground), so
+ * the limb frames of props3_humanoid_limbs follow. Widths scale a part's
+ * thickness (its x and z) about its own axis. */
+typedef struct Props3Proportions {
+    float upper_arm, forearm;    /* lengths: shoulder to elbow, elbow to wrist */
+    float thigh, shin;           /* lengths: hip to knee, knee to ankle */
+    float torso;                 /* length of the waist and chest together */
+    float head;                  /* the head, jaw and neck, all dimensions (neck's foot stays) */
+    float arm_width, leg_width;  /* thickness of both arm / both leg limbs */
+    float torso_width;           /* thickness of the waist and chest */
+    float shoulders;             /* the chest's width and the distance between the shoulders */
+    float hips;                  /* the pelvis's width and the distance between the hips */
+} Props3Proportions;
+
 /* A HUMANOID's look (props3_humanoid_default): about 40 boxes on a tree of
  * frames, the size of a pmove3 body; its pose is a separate argument. */
 typedef struct Props3Humanoid {
@@ -509,13 +539,15 @@ typedef struct Props3Humanoid {
     float glow;              /* a faint glow of its own on every part, so it reads in the dark */
     float hurt;              /* 0..1: a hit's flash */
     Paint skin, shirt, trousers, shoes, eyes;   /* shoes: the hair too */
+    Props3Proportions build;   /* zeroed (as the default): the standard figure */
 } Props3Humanoid;
 
 /* The engine's humanoid: 1.8 m, upright, a blue shirt, a faint glow, bright eyes. */
 Props3Humanoid props3_humanoid_default(void);
 /* Draws the humanoid standing on 'root' (at its feet, facing its z) in
  * 'pose' into 'd', every part flashed by 'hurt'. 'root', 'h' and 'pose' are
- * read only. A scale of 0 or less counts as 1. */
+ * read only. A scale of 0 or less counts as 1; so does
+ * any proportion of 0 or less (Props3Proportions). */
 void props3_humanoid(Depth3 *d, const Frame3 *root, const Props3Humanoid *h, const Props3Pose *pose);
 
 /* The humanoid's parts, as indices into a Props3Limbs (PROPS3_LIMBS: how

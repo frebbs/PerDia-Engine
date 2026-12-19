@@ -7,7 +7,7 @@
 - [About](#about) · [Example](#example)
 - Types: [`SlotListMode`](#slotlistmode), [`SlotListEvent`](#slotlistevent), [`SlotListRow`](#slotlistrow), [`SlotList`](#slotlist)
 - Constants: [`SLOT_LIST_MAX`](#slot_list_max-slot_list_line-slot_list_row_h-), [`SLOT_LIST_LINE`](#slot_list_max-slot_list_line-slot_list_row_h-), [`SLOT_LIST_ROW_H`](#slot_list_max-slot_list_line-slot_list_row_h-), [`SLOT_LIST_GAP`](#slot_list_max-slot_list_line-slot_list_row_h-), [`SLOT_LIST_INSET`](#slot_list_max-slot_list_line-slot_list_row_h-), [`SLOT_LIST_TEXT_X`](#slot_list_max-slot_list_line-slot_list_row_h-), [`SLOT_LIST_ANSWER_W`](#slot_list_max-slot_list_line-slot_list_row_h-), [`SLOT_LIST_ANSWER_H`](#slot_list_max-slot_list_line-slot_list_row_h-)
-- Functions: [`slot_list_row`](#slot_list_row), [`slot_list_open`](#slot_list_open), [`slot_list_place`](#slot_list_place), [`slot_list_row_box`](#slot_list_row_box-slot_list_confirm_box-slot_list_answer_box), [`slot_list_confirm_box`](#slot_list_row_box-slot_list_confirm_box-slot_list_answer_box), [`slot_list_answer_box`](#slot_list_row_box-slot_list_confirm_box-slot_list_answer_box), [`slot_list_refusal`](#slot_list_refusal), [`slot_list_tick`](#slot_list_tick), [`slot_list_draw`](#slot_list_draw)
+- Functions: [`slot_list_row`](#slot_list_row), [`slot_list_open`](#slot_list_open), [`slot_list_ask`](#slot_list_ask), [`slot_list_place`](#slot_list_place), [`slot_list_row_box`](#slot_list_row_box-slot_list_confirm_box-slot_list_answer_box), [`slot_list_confirm_box`](#slot_list_row_box-slot_list_confirm_box-slot_list_answer_box), [`slot_list_answer_box`](#slot_list_row_box-slot_list_confirm_box-slot_list_answer_box), [`slot_list_refusal`](#slot_list_refusal), [`slot_list_tick`](#slot_list_tick), [`slot_list_draw`](#slot_list_draw)
 - [Macros](#macros): `SLOT_LIST_REFUSAL_SECONDS`
 
 ## About
@@ -23,6 +23,11 @@ SLOT_LIST_LOAD   which story to GO ON WITH. A row the game refuses (an
                  empty slot, a damaged one, a finished story) is not
                  taken: its second line says why, for a moment, and the
                  "denied" sound is asked for.
+SLOT_LIST_ASK    no rows: only the question, with the game's own words
+                 (slot_list_ask): a plain yes/no, such as the title's
+                 "START A NEW GAME?". Always open, NO chosen to start
+                 with; YES is SLOT_LIST_CHOSEN (nothing in 'chosen'),
+                 NO, BACK, Esc and the right button are SLOT_LIST_BACK.
 ```
 
 Keys, pad and pointer: UP and DOWN (the stick, the d-pad) move the cursor, LEFT and RIGHT choose between NO and YES, confirm (Enter, pad A, the game's confirming actions or a click on a row) chooses, BACK, Esc or the right mouse button leaves (in the question: answers NO).
@@ -31,7 +36,7 @@ THE ROWS are plain data the GAME fills (SlotListRow): the slot's number, its sta
 
 PURE: slot_list_tick reads an Input and a time step and changes the SlotList, nothing else: no file, no clock, no sound. It RETURNS what happened (a SlotListEvent) and the caller plays the sound that goes with it (the engine's screen: app_ui_sound; a World showing the list itself: EVT_MENU_MOVE, _PICK, _DENIED and _BACK, core/events.h). Drawing is slot_list_draw (ui/slot_list_draw.c): in the theme's colours and face (ui/theme.h), inside a box the caller sets with slot_list_place. The engine's own screen for it is states/slots.c (STATE_SLOTS: a title row answers FRONT_ROUTE_SLOTS, the game's GAME_SLOTS_OPEN fills the list and GAME_SLOTS_CHOSEN starts play from the row chosen: ui/front_menu.h).
 
-Ownership: a SlotList is plain data with no pointer inside (about 1.7 KB): keep it in a screen's struct or a World, copy it with '='. Nothing is allocated; the words handed to slot_list_row are copied.
+Ownership: a SlotList is plain data with no pointer inside (about 1.9 KB): keep it in a screen's struct or a World, copy it with '='. Nothing is allocated; the words handed to slot_list_row are copied.
 
 ## Example
 
@@ -76,6 +81,7 @@ What the list is for.
 typedef enum SlotListMode {
     SLOT_LIST_NEW,    /* where to keep a new story: a used slot asks before it is written over */
     SLOT_LIST_LOAD,   /* which story to go on with: a refused row is not taken */
+    SLOT_LIST_ASK,    /* no rows, only a yes/no question in the game's words (slot_list_ask) */
 } SlotListMode;
 ```
 
@@ -88,9 +94,9 @@ typedef enum SlotListEvent {
     SLOT_LIST_NOTHING,
     SLOT_LIST_MOVED,    /* the cursor moved, or NO and YES swapped: a "move" sound */
     SLOT_LIST_ASKED,    /* a used slot was chosen in NEW: the question opened (a "move" sound) */
-    SLOT_LIST_CHOSEN,   /* a slot was chosen: SlotList.chosen and .overwrite say which and how ("select") */
+    SLOT_LIST_CHOSEN,   /* a slot was chosen: SlotList.chosen and .overwrite say which and how ("select"); in SLOT_LIST_ASK: YES (chosen is -1) */
     SLOT_LIST_DENIED,   /* a refused row was chosen in LOAD: its refusal shows ("denied") */
-    SLOT_LIST_BACK,     /* the list was left, nothing chosen ("back") */
+    SLOT_LIST_BACK,     /* the list was left, nothing chosen ("back"); in SLOT_LIST_ASK also NO */
 } SlotListEvent;
 ```
 
@@ -121,6 +127,8 @@ typedef struct SlotList {
     bool        overwrite;        /* after SLOT_LIST_CHOSEN: the row held something (the question was answered YES) */
     bool        confirm;          /* the question "OVERWRITE?" is open */
     int         confirm_cursor;   /* 0: NO (where it starts), 1: YES */
+    char        question[SLOT_LIST_LINE];   /* SLOT_LIST_ASK: the question's first line ("START A NEW GAME?") */
+    char        note[SLOT_LIST_LINE];       /* SLOT_LIST_ASK: the line under it ("THE SAVED LEVEL IS LOST"); may be "" */
     int         refused;          /* the row last refused (LOAD), or -1 */
     float       refused_age;      /* seconds since */
     int         nav_x, nav_y;     /* the direction held last tick: a push moves once */
@@ -143,6 +151,14 @@ Opens the list with 'count' rows (clamped to SLOT_LIST_MAX; copied from 'rows', 
 
 ```c
 void slot_list_open(SlotList *l, int mode, const SlotListRow *rows, int count, int cursor);
+```
+
+### `slot_list_ask`
+
+Opens the list as a plain question (SLOT_LIST_ASK): no rows, the question panel open at once with NO chosen, 'question' on its first line and 'note' under it (either may be NULL: ""; both copied, longer than SLOT_LIST_LINE - 1 cut). It is drawn in the same panel as the overwrite question, at the top of the placed area.
+
+```c
+void slot_list_ask(SlotList *l, const char *question, const char *note);
 ```
 
 ### `slot_list_place`

@@ -690,6 +690,7 @@ int main(void)
     UiTheme neon;
     ui_theme_neon(&neon);
     ui_theme_set(&neon);
+    app_today_set_fixed(20261204);   /* the day the tables were recorded (the Daily draws its date) */
     st_app.unattended = true;   /* no player file is written */
     save_defaults(&st_app.save);
     st_bindings();   /* the how-to pages' KEYS rows say what is bound */

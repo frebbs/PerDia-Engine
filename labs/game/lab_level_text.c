@@ -62,6 +62,7 @@
 #include "render3d/depth3d_lights.h"
 #include "render3d/orient3d.h"
 #include "systems/level3d_text.h"
+#include "systems/links3d_level.h"   /* LINKS3_LEVEL_RECORD: the engine's link line */
 #include "game/labs_gpu.h"
 
 typedef struct LabLevelText {
@@ -161,18 +162,17 @@ static const Level3Key LIGHT_KEYS[] = { LEVEL3_KEY_NUMBERS("flicker", KEY_FLICKE
 
 /* Records: lines that are not at a place.
  *     objective <its name> <reach|collect|use> <the target's name> [after <objective>] [optional] ["what the HUD says"]
- *     link <a thing's name> <opens|lights> <a thing's name or a group of lights> */
+ *     link <a thing's name> <event> <a thing's name or a group of lights> <act> [keys]
+ *   (the engine's link line: systems/links3d_level.h; this lab only checks its names) */
 enum { REC_OBJECTIVE, REC_LINK };
-enum { OBJ_ID, OBJ_VERB, OBJ_TARGET, OBJ_AFTER, OBJ_OPTIONAL, OBJ_TEXT, LINK_FROM, LINK_VERB, LINK_TO };
-enum { VERB_REACH, VERB_COLLECT, VERB_USE, VERB_OPENS, VERB_LIGHTS };
+enum { OBJ_ID, OBJ_VERB, OBJ_TARGET, OBJ_AFTER, OBJ_OPTIONAL, OBJ_TEXT };
+enum { VERB_REACH, VERB_COLLECT, VERB_USE };
 static const Level3Word OBJ_VERBS[] = { { "reach", VERB_REACH }, { "collect", VERB_COLLECT }, { "use", VERB_USE } };
-static const Level3Word LINK_VERBS[] = { { "opens", VERB_OPENS }, { "lights", VERB_LIGHTS } };
 static const Level3Key OBJ_FIELDS[] = { LEVEL3_KEY_NAME("its-name", OBJ_ID), LEVEL3_KEY_WORD("what-to-do", OBJ_VERB, OBJ_VERBS), LEVEL3_KEY_NAME("the-target", OBJ_TARGET) };
 static const Level3Key OBJ_KEYS[] = { LEVEL3_KEY_NAME("after", OBJ_AFTER), LEVEL3_KEY_FLAG("optional", OBJ_OPTIONAL), LEVEL3_KEY_TEXT("text", OBJ_TEXT) };
-static const Level3Key LINK_FIELDS[] = { LEVEL3_KEY_NAME("the-switch", LINK_FROM), LEVEL3_KEY_WORD("what-it-does", LINK_VERB, LINK_VERBS), LEVEL3_KEY_NAME("the-target", LINK_TO) };
 static const Level3RecordKind RECORDS[] = {
     { "objective", REC_OBJECTIVE, OBJ_FIELDS, (int)SDL_arraysize(OBJ_FIELDS), OBJ_KEYS, (int)SDL_arraysize(OBJ_KEYS) },
-    { "link", REC_LINK, LINK_FIELDS, (int)SDL_arraysize(LINK_FIELDS), NULL, 0 },
+    LINKS3_LEVEL_RECORD("link", REC_LINK),
 };
 
 enum { SET_TITLE, SET_SUN, SET_FOG, SET_COUNT };
@@ -204,7 +204,7 @@ static bool level_check(const Level3 *l, Level3Error *err, void *user)
     for (int i = 0; i < l->record_count; i++) {
         const Level3Record *r = &l->records[i];
         if (r->kind == REC_LINK) {
-            const char *from = level3_value_text(r->values, r->value_count, LINK_FROM), *to = level3_value_text(r->values, r->value_count, LINK_TO);
+            const char *from = level3_value_text(r->values, r->value_count, LINKS3_FIELD_SOURCE), *to = level3_value_text(r->values, r->value_count, LINKS3_FIELD_TARGET);
             bool lit = false;   /* 'to' is a thing's name, a light's, or a group of lights */
             for (int k = 0; k < l->light_count; k++) lit = lit || SDL_strcmp(level3_value_text(l->lights[k].values, l->lights[k].value_count, KEY_GROUP), to) == 0;
             if (level3_find_thing(l, from, 0) < 0) return level3_refuse(err, r->line, "'link': no thing is named '%s'", from);

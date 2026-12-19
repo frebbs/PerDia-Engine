@@ -220,12 +220,12 @@ static void draw_hud(const LabLook *s, Renderer *r, bool drawn)
 {
     renderer_rect(r, vec2((float)GAME_WIDTH * 0.5f, HUD_Y + HUD_STEP * 1.3f), (float)GAME_WIDTH, HUD_STEP * 4.6f,
                   (Color){ 0, 0, 0, 0.55f });
-    font_draw_text(r, drawn ? "LEFT TO RIGHT: GLOWING AT 0.5, 1, 2, 4, 8 AND 16 TIMES ITS COLOUR"
+    lab_text(r, drawn ? "LEFT TO RIGHT: GLOWING AT 0.5, 1, 2, 4, 8 AND 16 TIMES ITS COLOUR"
                             : "NO LIT PASS HERE (NO GPU): NOTHING 3D IS DRAWN",
                    vec2(HUD_X, HUD_Y), HUD_SIZE, FONT_ALIGN_LEFT, HUD_TEXT);
-    font_draw_text(r, TONE_WORDS[s->tone], vec2(HUD_X, HUD_Y + HUD_STEP), HUD_SIZE, FONT_ALIGN_LEFT, HUD_DIM);
-    font_draw_text(r, GLOWS[s->glow].words, vec2(HUD_X, HUD_Y + HUD_STEP * 2.0f), HUD_SIZE, FONT_ALIGN_LEFT, HUD_DIM);
-    font_draw_text(r, "FIRE: THE OTHER TONE MAP   ALT: THE NEXT GLOW   MOVE: TURN THE VIEW",
+    lab_text(r, TONE_WORDS[s->tone], vec2(HUD_X, HUD_Y + HUD_STEP), HUD_SIZE, FONT_ALIGN_LEFT, HUD_DIM);
+    lab_text(r, GLOWS[s->glow].words, vec2(HUD_X, HUD_Y + HUD_STEP * 2.0f), HUD_SIZE, FONT_ALIGN_LEFT, HUD_DIM);
+    lab_text(r, "FIRE: THE OTHER TONE MAP   ALT: THE NEXT GLOW   MOVE: TURN THE VIEW",
                    vec2(HUD_X, HUD_Y + HUD_STEP * 3.0f), HUD_SIZE, FONT_ALIGN_LEFT, HUD_DIM);
 }
 

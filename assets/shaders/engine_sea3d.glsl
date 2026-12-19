@@ -15,6 +15,15 @@
 // sky's reflection (the Fresnel share), the sun's glint, both on the
 // waves' normals per pixel (each wave fading out below eight pixels; the
 // slope the lost waves had widens the glint, as a real sea's seen from far).
+//
+// RAISED WATER (a lake): a face's vertices may carry a water level above the
+// sea's (Depth3Vertex.water, interpolated: v_material.w), and every point
+// below THAT level is under water the same way. The near mesh lies at the
+// sea's level only, so over raised water the surface is always drawn here,
+// and its waves and foam are placed where the eye's line of sight meets the
+// water's surface, not on the bed seen through it. Raised water is calm: its
+// waves keep sea_hand.w of their slope, and it has no surf and no crest foam;
+// its colours and clarity are its own (sea_lake_*: fresh water).
 
 layout(set = 3, binding = 2) uniform Sea {
     vec4 sea_foot;       // xyz: the sea level under the eye, w: the radius (0: no sea)
@@ -27,7 +36,10 @@ layout(set = 3, binding = 2) uniform Sea {
     vec4 sea_foam;       // rgb: foam, a: the shore foam's depth (metres)
     vec4 sea_sky_h;      // rgb: the sky's horizon by day (seen from high), a: the wet sand's height (metres)
     vec4 sea_sky_z;      // rgb: its zenith, a: the slope variance of ripples too small for any wave
-    vec4 sea_hand;       // x, y: metres from the eye where the near mesh fades out (0, 0: no mesh), z: gloss
+    vec4 sea_hand;       // x, y: metres from the eye where the near mesh fades out (0, 0: no mesh), z: gloss,
+                         // w: raised water's share of the waves' slope (depth3_sea_raised)
+    vec4 sea_lake_shallow; // raised water's: rgb where shallow, a: metres over which it turns deep
+    vec4 sea_lake_deep;    // rgb where deep, a: clarity (metres the bed is seen)
 };
 
 const float SEA_COVER       = 0.05;   // depth3d_sea.c's COVER: metres of water over which the sea's look comes in
@@ -35,6 +47,7 @@ const float SEA_PIXEL_WHOLE = 8.0;    // PIXEL_WHOLE: a wave is whole while this
 const float SEA_PIXEL_GONE  = 4.0;    // PIXEL_GONE: ... and gone at this many
 const float SEA_WET_DARK    = 0.55;   // wet sand's colour, a share of the dry
 const float SEA_GLINT_MAX   = 60.0;   // the glint's brightest, times the sun (HDR, for the bloom)
+const float SEA_RAISED      = 0.5;    // RAISED: metres above the sea over which raised water takes the whole surface
 
 bool sea_on() { return sea_foot.w > 0.0; }
 
@@ -48,9 +61,9 @@ float sea_altitude(vec3 p)
 }
 
 // The waves' normal over world 'xz' (depth3_sea_normal), seen with pixels
-// 'pixel' metres across; 'lost': the slope squared the faded waves had;
-// 'pinch': how squeezed a crest is (foam).
-vec3 sea_wave_normal(vec2 xz, float pixel, out float lost, out float pinch)
+// 'pixel' metres across, each wave's slope times 'calm'; 'lost': the slope
+// squared the faded waves had; 'pinch': how squeezed a crest is (foam).
+vec3 sea_wave_normal(vec2 xz, float pixel, float calm, out float lost, out float pinch)
 {
     vec3 n = vec3(0.0, 1.0, 0.0);
     lost = 0.0;
@@ -62,11 +75,11 @@ vec3 sea_wave_normal(vec2 xz, float pixel, out float lost, out float pinch)
         float k = sea_wave_a[i].z;
         float t = k * dot(sea_wave_a[i].xy, xz - sea_origin.xy) + sea_wave_a[i].w;
         float c = cos(t), s = sin(t);
-        n.xz -= sea_wave_a[i].xy * (k * sea_wave_b[i].x * c * f);
-        float squeeze = k * sea_wave_b[i].y * s * f;
+        n.xz -= sea_wave_a[i].xy * (k * sea_wave_b[i].x * c * f * calm);
+        float squeeze = k * sea_wave_b[i].y * s * f * calm;
         n.y -= squeeze;
         pinch += squeeze;
-        float slope = k * sea_wave_b[i].x;
+        float slope = k * sea_wave_b[i].x * calm;
         lost += (1.0 - f) * slope * slope;
     }
     return normalize(n);
@@ -110,13 +123,23 @@ float sea_foam_pattern(vec3 p, float depth, float t_now)
     return smoothstep(0.35, 0.75, breakup * 0.7 + surge * 0.5);
 }
 
-// A lit pixel's colour 'color' as seen with the sea: unchanged on dry land,
-// wet sand just above the sea, seen through the water below it ('to_eye' and
-// 'dist' as engine_depth3d.frag's; 'sun_in': its shadow map's share of the
-// sun, 0..1; 'pixel': metres a pixel there).
-vec3 sea_shade(vec3 color, vec3 to_eye, float dist, float sun_in, float pixel)
+// Where the line of sight from the eye ('to_eye' from the point) meets the
+// water's surface over a point 'depth' metres under it, the eye 'eye_alt'
+// metres above it (depth3_sea_surface_point): the point itself when the eye
+// is not above the water.
+vec3 sea_surface_point(vec3 to_eye, float depth, float eye_alt)
 {
-    float alt = sea_altitude(v_world);
+    return eye_alt > 0.0 ? v_world + to_eye * (depth / (eye_alt + depth)) : v_world;
+}
+
+// A lit pixel's colour 'color' as seen with the sea: unchanged on dry land,
+// wet sand just above the water, seen through the water below it ('to_eye'
+// and 'dist' as engine_depth3d.frag's; 'sun_in': its shadow map's share of
+// the sun, 0..1; 'pixel': metres a pixel there; 'water': the water's level
+// here above the sea's, 0 the sea itself).
+vec3 sea_shade(vec3 color, vec3 to_eye, float dist, float sun_in, float pixel, float water)
+{
+    float alt = sea_altitude(v_world) - water;
     if (alt >= sea_sky_h.a) return color;   // dry land
     float wet = 1.0 - smoothstep(0.0, sea_sky_h.a, alt);
     vec3 ground = color * mix(1.0, SEA_WET_DARK, wet);
@@ -125,6 +148,11 @@ vec3 sea_shade(vec3 color, vec3 to_eye, float dist, float sun_in, float pixel)
     vec3 up = normalize(v_world - (sea_foot.xyz - sea_up.xyz * sea_foot.w));
     float depth = -alt;
     float t_now = sea_origin.z;
+    vec3 top = sea_surface_point(to_eye, depth, sea_altitude(v_world + to_eye) - water);   // the surface seen here
+    float raised = smoothstep(0.0, SEA_RAISED, abs(water));   // depth3_sea_raised: 0 the sea, 1 a lake
+    float calm = mix(1.0, sea_hand.w, raised), surf = 1.0 - raised;
+    vec4 shallow = mix(sea_shallow, sea_lake_shallow, raised);   // depth3_sea_raised: the colours by the level
+    vec4 deep = mix(sea_deep, sea_lake_deep, raised);
 
     // The light in the water: the sky's and the sun's (through a planet's air: red when low, none by night).
     float sun_up = dot(up, sun_dir.xyz);
@@ -135,8 +163,8 @@ vec3 sea_shade(vec3 color, vec3 to_eye, float dist, float sun_in, float pixel)
     // Through the water: the seabed fades along the light's way down and back
     // up to the eye; the water's own colour (by its depth) takes its place.
     float mu = max(dot(v, up), 0.05);
-    float through = exp(-depth * (1.0 + 1.0 / mu) / sea_deep.a);
-    vec3 body = mix(sea_shallow.rgb, sea_deep.rgb, 1.0 - exp(-depth / sea_shallow.a));
+    float through = exp(-depth * (1.0 + 1.0 / mu) / deep.a);
+    vec3 body = mix(shallow.rgb, deep.rgb, 1.0 - exp(-depth / shallow.a));
     vec3 under = ground * through + body * water_light * (1.0 - through);
 
     // The shore's foam: in the last decimetres, surging in and broken up
@@ -145,16 +173,18 @@ vec3 sea_shade(vec3 color, vec3 to_eye, float dist, float sun_in, float pixel)
     float far = smoothstep(0.3, 3.0, pixel);
     float foam = 0.0;
     if (depth < sea_foam.a) {
-        float pattern = far < 1.0 ? mix(sea_foam_pattern(v_world, depth, t_now), 0.5, far) : 0.5;
-        foam = cover * (1.0 - smoothstep(0.0, sea_foam.a, depth)) * pattern;
+        float pattern = far < 1.0 ? mix(sea_foam_pattern(top, depth, t_now), 0.5, far) : 0.5;
+        foam = cover * (1.0 - smoothstep(0.0, sea_foam.a, depth)) * pattern * surf;
     }
 
-    // The surface, where the near mesh does not draw it (sea_hand: the hand-over).
+    // The surface, where the near mesh does not draw it (sea_hand: the hand-over;
+    // raised water has no mesh: depth3_sea_handover).
     float share = sea_hand.y > 0.0 ? smoothstep(sea_hand.x, sea_hand.y, dist) : 1.0;
+    share = max(share, raised);
     vec3 result = under;
     if (share > 0.0) {
         float lost, pinch;
-        vec3 w = sea_wave_normal(v_world.xz, pixel, lost, pinch);
+        vec3 w = sea_wave_normal(top.xz, pixel, calm, lost, pinch);
         vec3 n = normalize(up * w.y + vec3(w.x, 0.0, w.z));
         float facing = dot(n, v);
         if (facing < 0.02) n = normalize(n + v * (0.02 - facing));   // a far wave's back: tipped to the eye
@@ -166,10 +196,10 @@ vec3 sea_shade(vec3 color, vec3 to_eye, float dist, float sun_in, float pixel)
         vec3 glint = sunlight * sun_seen * sea_glint(n, v, variance);
         vec3 surface = sea_sky(r, up, sun_up) * fresnel + under * (1.0 - fresnel) + glint;
         if (pinch > 0.35) {   // foam on squeezed crests (more in a storm), broken up as the shore's
-            vec2 drift = v_world.xz * 0.9 + vec2(t_now * 0.21, t_now * 0.17);
+            vec2 drift = top.xz * 0.9 + vec2(t_now * 0.21, t_now * 0.17);
             float breakup = noise2(drift) * 0.6 + noise2(drift * 3.1) * 0.4;
             float crest = smoothstep(0.35, 0.95, pinch) * (0.4 + 0.6 * sea_origin.w) * smoothstep(0.3, 0.7, breakup);
-            foam = max(foam, crest * share);
+            foam = max(foam, crest * share * surf);
         }
         result = mix(under, surface, share * cover);
     }

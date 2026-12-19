@@ -53,7 +53,7 @@
  * glow above 0.5, see-through above a half) does not cast here either.
  *
  * OWNERSHIP AND LIFETIME: the caller owns the Depth3Mesh struct; the mesh
- * owns its GPU buffer and a CPU copy of its vertices (48 bytes each:
+ * owns its GPU buffer and a CPU copy of its vertices (52 bytes each:
  * kept so a collecting pass can draw it, and the tests can count it), both
  * freed by depth3_mesh_release. It borrows the pass's device: release it
  * before depth3_shutdown. A mesh must stay alive until the depth3_end of
@@ -164,6 +164,7 @@ typedef struct Depth3Mesh {
     float          radius;     /* ... its centre (the middle of the vertices' box) and radius */
     bool           anchored;   /* its patterns are placed in its own space, not the world's (depth3_mesh_set_anchored; false as made) */
     bool           gpu_written;   /* its vertices are written by a compute shader (depth3_mesh_init_gpu_written): never refilled */
+    Uint32         refills;    /* times depth3_mesh_refill filled it (a lamp's cached shadow of a copy is drawn again) */
 } Depth3Mesh;
 
 /* Where one copy of a mesh goes this frame, and how it is coloured (a

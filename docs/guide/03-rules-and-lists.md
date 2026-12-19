@@ -243,19 +243,31 @@ The older `GAME_ART_WANTED(world, in_menus, ...)` still works (`in_menus` is `ti
 `app_init` after the window opens and before the engine reads `save.cfg`, `scores.cfg`, `stats.cfg` and
 `achievements.cfg`. `save_folder` is the game's pref folder, ending in `/` (borrowed for the call), and `writable` says the
 game may write there. In an unattended run (a snapshot, a benchmark, `--check`: no player file is written) it is NULL and
-false, or when SDL has no folder NULL; one exception: an unattended run given a throwaway profile (`PERDIA_SAVE_DIR`, see
+false, or when SDL has no folder NULL; one exception: an unattended run given a throwaway profile (`PERDIA_SAVE_DIR`, a home folder: saves go in `<dir>/<org>/<app>/`; see
 `systems/kvfile.h`) is handed that profile's folder with `writable` false, so a game can read the saves a test put there (to
 picture its title with a CONTINUE row) and still write nothing. This is where a game
 brings over files from an older version of itself: the saves of the folder it used before it was renamed, or old best
 scores turned into `scores.cfg` lines. Files written there are read as the game's own a moment later. Copy, never move:
 a player who goes back to the old version keeps its files.
 
+**Sound at a point in the world.** `GAME_AUDIO_SCENE` names `bool my_audio_scene(const World *w, struct AudioScene *out)` (declare
+`struct AudioScene;` first), called once a fixed tick before the tick's events play. It fills the scene (`audio/audio3d.h`, zeroed
+first): the listener (position, forward, up, near and far distances: the camera), an optional occluder (`bool (*)(user, from, to)`:
+is a wall between?) and the level's reverb zones, and returns true; false (no camera now) leaves world sounds centred. An event
+placed with `.place = EVENT_PLACE_WORLD, .at = point` is then faded with distance, panned from its bearing, muffled behind a wall
+and sent to the room's reverb; one with `.place = EVENT_PLACE_SCREEN, .screen_x = x` pans by the screen. With no hook every sound
+is heard centred. Halls: `halls_audio_scene`; lab SOUND 3D.
+
 **Files between ticks.** `GAME_BETWEEN_TICKS` names `void my_between_ticks(World *w)`, called by the play screen and the attract demo after
 the World's ticks of every App tick (a drawn frame or not: `GAME_FRAME_INPUT` is only called when a frame is drawn, and is
-named for the mouse) and once more when the player leaves play for the title (the pause menu's QUIT TO TITLE, the game-over
-screen's menu key). It is where a game writes the file its rules asked for (the World only sets a flag: a save wanted),
-so a save is written at a steady point and the last state is kept before the World is thrown away. No rules here: the
-World's tick is over.
+named for the mouse). It is where a game writes the file its rules asked for (the World only sets a flag: a save wanted),
+so a save is written at a steady point. No rules here: the World's tick is over.
+
+**Leaving play.** `GAME_PLAY_LEFT` names `void my_play_left(World *w, GamePlayLeft why)` (`states/play_back.h`), called once per
+play when play ends, so the last state is kept before the World is thrown away: with `GAME_PLAY_LEFT_TITLE` when the player goes
+back to the title (the pause menu's QUIT TO TITLE, the game-over screen's menu key), and with `GAME_PLAY_LEFT_QUIT` when the program
+closes with play (or its pause menu) on screen: the window closed, a signal, or the game's own `app_quit`. A game that wrote
+its save in `GAME_BETWEEN_TICKS` on leaving names this hook as well. Lab: the labs count its calls (`labs_play_left`).
 
 **The Daily run's day.** The Daily's date (`app_today`) is UTC's by default, so the run turns over for everyone at the
 same moment and the screens say `UTC` beside the date. A game that shipped with local days writes
@@ -269,7 +281,7 @@ a `SlotData` (or fills one when it reaches a checkpoint): `slot_data_clear(&d, G
 `slot_data_set_text(d.label, sizeof d.label, "1.3 THE WARNING")` (the label's words; the scene and the checkpoint are ids, set with `slot_data_set_id`); `d.play_time` is the World's count of seconds. The files
 are the hooks' business, never the World's: in `GAME_STARTED_UP(folder)` call `save_slots_init(&g_slots, folder, "story",
 1, 3, GAME_PROGRESS_VERSION)` (the first slot's number, how many: the files are `story_1.cfg` to `story_3.cfg`) and `save_slots_scan(&g_slots)` (folder is NULL in an unattended run: nothing is then read or
-written); between frames, `d.saved_at` set from the clock (`SDL_GetCurrentTime`), `save_slots_save(&g_slots, slot, &d)`
+written; follow it with `save_slots_set_writable(&g_slots, writable)`, the hook's own `writable`, so that a folder handed to read only is never written or deleted from); between frames, `d.saved_at` set from the clock (`SDL_GetCurrentTime`), `save_slots_save(&g_slots, slot, &d)`
 (atomic) and `save_slots_load(&g_slots, slot, &d)`, which returns `SLOT_OK`, `SLOT_EMPTY`, `SLOT_DAMAGED` or `SLOT_TOO_NEW`
 (and changes `d` only on `SLOT_OK`). The slot list reads `g_slots.summary[i]` (status, label, act, scene, `slot_time_text`
 of the play time); Continue is `save_slots_continue(&g_slots, accept, user)` (the number of the newest sound slot `accept` says yes to, NULL for any, or -1;
@@ -294,7 +306,11 @@ NULL path in an unattended run does nothing) and `snap_load_file(path, buf, cap)
 all or nothing: on `SNAP_DAMAGED`, `SNAP_TOO_NEW` or `SNAP_MISMATCH` (another key, or a block added, removed,
 renamed or resized) no block byte has changed, so start the level from its beginning. Raise `GAME_WORLD_VERSION` when
 the bytes keep their size but change meaning. A mostly empty pool costs little (zero runs), and the bytes are this
-build's layout, not for another kind of machine. The lab `snapshot` shows it.
+build's layout, not for another kind of machine. A pool filled from the front gives its LIVE size:
+`snap_set_add_live(&set, "shots", w->shots, sizeof w->shots, (size_t)w->shot_count * sizeof w->shots[0])` writes
+only the slots in use, the bound counts only those (so the buffer follows what the world holds), and a decode puts
+them back and zeros the rest. A walking map saves its search state alone the same way (`nav3d_search_add`, in
+[walkers and their way](3d-walkers-nav.md)), and is built again from the level. The lab `snapshot` shows it.
 
 **Dialogue, choices and cut-scenes as text** (`systems/script.h`). Write the scenes in the script format
 ([docs/script_format.md](../script_format.md)): `say`, `choose` / `opt`, `wait`, `set` / `add`, `if` / `else` /

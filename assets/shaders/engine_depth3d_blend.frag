@@ -12,7 +12,9 @@
 //     (scene_map), and the quad fades out over its 'soft' metres in front
 //     of it, so no line shows where it cuts a floor or a wall;
 //   - its LIGHT. An ALPHA quad (smoke, dust, glass) is lit as the scene is,
-//     more simply: the ambient and sky light, the sun through one filtered
+//     more simply: the ambient and sky light (or the irradiance probes'
+//     light, read per pixel by the puff's ball normal, where a block is
+//     bound: render3d/depth3d_probes.h), the sun through one filtered
 //     reading of its shadow map (a puff is shaded as a ball, so its sunny
 //     side is brighter), the lamps if the quad asks; then fogged as
 //     everything else. A pane also mirrors the sky and the sun, more at a
@@ -40,10 +42,13 @@ layout(set = 2, binding = 1) uniform sampler2D scene_map;
 layout(location = 0) out vec4 out_color;
 
 // The shadow map, the lights, the block Scene, the fog (engine_lit3d.glsl).
-// The two storage buffers come after this shader's two samplers.
+// The three storage buffers come after this shader's two samplers: the
+// lights, their clusters, and the irradiance probes (engine_probe3d_read.glsl).
 #define LIT3D_LAMPS 2
 #define LIT3D_CLUSTERS 3
+#define LIT3D_PROBES 4
 #include "engine_lit3d.glsl"
+#include "engine_probe3d_read.glsl"
 
 // BlendUniforms in render3d/depth3d_blend_gpu.c: the fragment shader's second block.
 layout(set = 3, binding = 1) uniform Blend {
@@ -224,6 +229,7 @@ void main()
         n = normalize(T * uv.x + B * uv.y + N * (sqrt(1.0 - r2) + 0.25));
     }
     vec3 light = ambient.rgb + sky_up.rgb * clamp(n.y * 0.5 + 0.5, 0.0, 1.0);
+    light = probe_ambient(v_world, n, light);   // per pixel, by the ball's normal: the probes' light where a block holds it
     float sun_in = sun_reaches();
     // "Wrapped": smoke and thin glass are lit a little from behind too.
     light += sun_color.rgb * (clamp(dot(n, sun_dir.xyz) * 0.6 + 0.4, 0.0, 1.0) * sun_in);
@@ -239,6 +245,7 @@ void main()
         vec3 ray = reflect(-view, N);
         vec3 sky = fog_tint(ray);
         if (sky_kind.a > 0.5) sky = mix(sky, sky_kind.rgb, pow(clamp(ray.y, 0.0, 1.0), 0.55));
+        sky = probe_mirror(v_world, ray, sky);   // a pane in a room mirrors the room's light, not the sky
         mirrored = (sky + sun_color.rgb * (sun_in * highlight(N, sun_dir.xyz, view, 400.0))) * mirror;
         alpha += (1.0 - alpha) * fres * 0.7;
     }

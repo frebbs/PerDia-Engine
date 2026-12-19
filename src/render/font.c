@@ -47,7 +47,19 @@ typedef struct StyledPass {
     Color high, low;       /* the colours at the top and at the baseline, already at their brightness */
     bool  gradient;
     bool  round;           /* round ends (renderer_capsule) in place of square ones */
+    Vec2  pivot;           /* the point the whole string turns about (the caller's 'pos') */
+    float turn_cos, turn_sin;   /* the string's rotation, worked out once: cos and sin of FontStyle.rotation */
 } StyledPass;
+
+/* 'v' turned about the pass's pivot. With y growing DOWN a positive angle
+ * turns clockwise on the screen. A zero rotation (cos 1, sin 0) gives 'v'
+ * back exactly, so an unrotated string is drawn as it always was. */
+static Vec2 styled_turn(const StyledPass *p, Vec2 v)
+{
+    if (p->turn_sin == 0.0f && p->turn_cos == 1.0f) return v;   /* no rotation: not even a rounding changes it */
+    const float dx = v.x - p->pivot.x, dy = v.y - p->pivot.y;
+    return vec2(p->pivot.x + dx * p->turn_cos - dy * p->turn_sin, p->pivot.y + dx * p->turn_sin + dy * p->turn_cos);
+}
 
 /* One stroke from a to b (already placed, not yet leaned). With a gradient a
  * stroke that climbs is cut into pieces, each in the colour of its middle:
@@ -69,6 +81,8 @@ static void styled_stroke(Renderer *r, const StyledPass *p, Vec2 a, Vec2 b)
         }
         c.x += p->slant * (base - c.y);   /* the lean: more the higher above the baseline */
         d.x += p->slant * (base - d.y);
+        c = styled_turn(p, c);   /* last, so the lean turns with the letters */
+        d = styled_turn(p, d);
         if (p->round) renderer_capsule(r, c, d, p->thickness, color);
         else renderer_line(r, c, d, p->thickness, color);
     }
@@ -117,7 +131,8 @@ void font_draw_styled_span(Renderer *r, const char *text, int length, Vec2 pos, 
         x -= styled_span_width(text, length, size, st);
     }
     StyledPass p = { .top = pos.y, .size = size, .slant = st->slant, .round = st->round,
-                     .thickness = SDL_max(m->stroke_min, vecfont_unit(size) * m->stroke) * weight };
+                     .thickness = SDL_max(m->stroke_min, vecfont_unit(size) * m->stroke) * weight,
+                     .pivot = pos, .turn_cos = SDL_cosf(st->rotation), .turn_sin = SDL_sinf(st->rotation) };
     if (st->shadow.a > 0.0f) {   /* first, so the text lies over it; never brightened: a shadow does not glow */
         const bool given = st->shadow_offset.x != 0.0f || st->shadow_offset.y != 0.0f;
         const Vec2 off = given ? vec2_scale(st->shadow_offset, size) : vec2(0.07f * size, 0.07f * size);

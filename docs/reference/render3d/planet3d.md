@@ -15,15 +15,15 @@ A planet is a sphere of 'radius' metres whose surface a CALLER's function descri
 
 THE CUBE SPHERE. A cube's six faces, each square pushed out onto the sphere ("spherified": every point of the face moved to the direction it stands in, spread so the squares stay nearly equal in size). Each face is the root of a QUADTREE: a square patch splits into four, each of those into four, down to PLANET3_LEVELS levels. A patch is always the same grid of PLANET3_GRID x PLANET3_GRID quads, so a patch one level down is twice as fine over a quarter of the ground.
 
-WHICH PATCHES (planet3_update, each frame). From the six roots down: a patch splits while one of its quads would span more than 'target' pixels seen from the eye (its size over its distance, times the focal length), and only while it can be seen: in front of the horizon, and inside a cone round the view. A patch splits only when all four of its children are BUILT; until then it is drawn itself and its missing children are asked for. So the planet never has a hole, and a place refines a level at a time as its patches arrive. At most 'builds' new patches reach the GPU in one update: a patch costs about a thousand calls of the surface function, and a GPU copy of 58 KB.
+WHICH PATCHES (planet3_update, each frame). From the six roots down: a patch splits while one of its quads would span more than 'target' pixels seen from the eye (its size over its distance, times the focal length), and only while it can be seen: in front of the horizon, and inside a cone round the view. A patch splits only when all four of its children are BUILT; until then it is drawn itself and its missing children are asked for. So the planet never has a hole, and a place refines a level at a time as its patches arrive. At most 'builds' new patches reach the GPU in one update: a patch costs about a thousand calls of the surface function, and a GPU copy of 63 KB.
 
-THE POOL. Every patch built lives in a slot of a fixed pool of meshes, each made ONCE with room for one patch (depth3_mesh_init_room_indexed) and REFILLED when the slot is given to another patch (depth3_mesh_refill): no allocation after planet3_init. Every patch is the same grid, so all share ONE list of triangles as vertex numbers (a Depth3Indices): a patch holds each of its 1,221 vertices once (58 KB, on the GPU only), and the GPU shades each vertex once, not once for each of its six triangles. The six roots stay; any other slot not needed this frame may be given away, the one unused longest first. A full pool only stops the refining (the patches are drawn coarser).
+THE POOL. Every patch built lives in a slot of a fixed pool of meshes, each made ONCE with room for one patch (depth3_mesh_init_room_indexed) and REFILLED when the slot is given to another patch (depth3_mesh_refill): no allocation after planet3_init. Every patch is the same grid, so all share ONE list of triangles as vertex numbers (a Depth3Indices): a patch holds each of its 1,221 vertices once (63 KB, on the GPU only), and the GPU shades each vertex once, not once for each of its six triangles. The six roots stay; any other slot not needed this frame may be given away, the one unused longest first. A full pool only stops the refining (the patches are drawn coarser).
 
 THE JOBS. Building a patch is CPU work that must not stall a frame, so the planet hands it to the host's job queue (core/jobs.h, desc.jobs): one job a patch, PLANET3_JOBS of them at most in flight. The planet keeps its own fixed list of jobs (which slot of the queue each is in, its patch and its output buffer); each update takes the finished ones (jobs_state DONE, then jobs_release), hands at most view.builds of them to the GPU, cancels the waiting ones no longer asked for (jobs_cancel), and adds the patches now asked for. A full queue (other users fill it too) is normal: the rest are asked for again next update. The planet starts no thread: the queue's workers run the surface function, so it must be pure (it is given only its arguments and the const context). With no queue (NULL), or a queue of 0 workers (a job then runs inside jobs_add), the patches are built inside planet3_update, at most view.builds of them.
 
 WHAT IS THE SAME ON EVERY MACHINE. The surface is: every patch's vertices are a pure function of the desc and the patch, whoever builds it and whenever. WHICH patches are on the GPU at a given frame is not: with worker threads it depends on when they finish, so a fast machine shows a finer level a few frames sooner. That is detail of the picture, never world state: a world's rules must not read the planet's patches or stats. With no queue or a queue of 0 workers, everything is the same on every run and machine (the tests, a headless or collecting pass).
 
-GROUND DETAIL. A surface may name the kind of natural ground at each place (Planet3Sample.ground: render3d/depth3d_ground.h); the lit pass then draws grass, fields, sand, rock or snow per pixel near the eye, anchored to the planet: planet3_draw tells the pass where the planet is (depth3_ground_place), so the patterns stay put as the eye moves and the planet turns. planet_surface3d.h's surface names it.
+GROUND DETAIL. A surface may name the kind of natural ground at each place (Planet3Sample.ground: render3d/depth3d_ground.h); the lit pass then draws grass, fields, sand, rock or snow per pixel near the eye, anchored to the planet: planet3_draw tells the pass where the planet is (depth3_ground_place), so the patterns stay put as the eye moves and the planet turns; with several planets drawn, the one whose ground is nearest the eye holds the ground's frame (depth3_ground_choose). planet_surface3d.h's surface names it.
 
 GLOW: NIGHT LIGHTS. A surface may give each place a glow (Planet3Sample.glow): the vertex's emissive, drawn in the desc's glow colour (Planet3Desc.glow; the albedo's when 0). With the night flag in the desc's pattern (depth3_material_night, render3d/depth3d_air.h) it shows only where the sun is down: towns' lights on the night side.
 
@@ -33,7 +33,7 @@ PRECISION. A patch's vertices are floats round the patch's own centre (kept in d
 
 THE PLANET'S TURN. Its own frame (y through its north pole) may be turned in the world: Planet3Turn says where its x, y and z axes point. The eye the update is given is in the PLANET'S frame (planet3_eye_in_planet).
 
-OWNERSHIP. The Planet3 is the caller's (a static: it is about 450 KB); it owns its meshes and a work area (its jobs' outputs and scratch, about 3.3 MB), made by planet3_init and freed by planet3_release (before the Depth3 goes). The surface function's context and the job queue are BORROWED: both must outlive the planet (release the planet, THEN shut the queue down). planet3_update and planet3_draw allocate nothing. The planet, like the queue, is used from ONE thread (the queue's owner).
+OWNERSHIP. The Planet3 is the caller's (a static: it is about 450 KB); it owns its meshes and a work area (its jobs' outputs and scratch, about 3.6 MB), made by planet3_init and freed by planet3_release (before the Depth3 goes). The surface function's context and the job queue are BORROWED: both must outlive the planet (release the planet, THEN shut the queue down). planet3_update and planet3_draw allocate nothing. The planet, like the queue, is used from ONE thread (the queue's owner).
 
 HEADLESS. On a collecting pass (depth3_begin_collect) the meshes are CPU copies only, so the tests build, choose and draw patches with no GPU.
 
@@ -58,7 +58,7 @@ planet3_draw(&g_planet, d, dvec3_scale(eye, -1.0), &none);   // the centre (the 
 
 ### `PLANET3_GRID`, `PLANET3_LEVELS`, `PLANET3_SLOTS_MAX`, ...
 
-Quads along a patch's side; the deepest level (a root is level 0); the most slots a pool may have. A patch is PLANET3_GRID^2 quads and a skirt: PLANET3_PATCH_VERTICES vertices (the grid's points and the skirt's foot), 48 bytes each, on the GPU; PLANET3_PATCH_INDICES vertex numbers, shared. The grid alone, with no skirt, is the first PLANET3_GRID_VERTICES of the vertices and the first PLANET3_GRID_INDICES of the numbers. PLANET3_SIDE: the samples along a side while a patch is built (the grid's points and one more beyond each edge, for the edge's normals).
+Quads along a patch's side; the deepest level (a root is level 0); the most slots a pool may have. A patch is PLANET3_GRID^2 quads and a skirt: PLANET3_PATCH_VERTICES vertices (the grid's points and the skirt's foot), 52 bytes each, on the GPU; PLANET3_PATCH_INDICES vertex numbers, shared. The grid alone, with no skirt, is the first PLANET3_GRID_VERTICES of the vertices and the first PLANET3_GRID_INDICES of the numbers. PLANET3_SIDE: the samples along a side while a patch is built (the grid's points and one more beyond each edge, for the edge's normals).
 
 ```c
 enum {
@@ -77,7 +77,7 @@ enum {
 
 ### `Planet3Sample`
 
-What the surface is at one place: what the surface function writes. The planet fills it before each call (height 0, a mid grey, no glow, no kind of ground), so a surface writes only what it has.
+What the surface is at one place: what the surface function writes. The planet fills it before each call (height 0, a mid grey, no glow, no kind of ground, the sea's water level), so a surface writes only what it has.
 
 ```c
 typedef struct Planet3Sample {
@@ -85,6 +85,7 @@ typedef struct Planet3Sample {
     Color albedo;   /* the ground's own colour, 0..1 (a is unused) */
     float glow;     /* its own light, 0 = none: the vertex's emissive (Depth3Vertex.emissive), drawn in the desc's glow colour (or the albedo's when that is 0), unlit; with the night flag in the desc's pattern (depth3_material_night, render3d/depth3d_air.h) only where the sun is down: city lights on the night side. May exceed 1 (it blooms) */
     float ground;   /* the KIND of natural ground here, for its close-up detail (depth3_ground_code, render3d/depth3d_ground.h: grass, fields, sand, rock, snow, with a blend); 0: none, the colour alone. Carried in the vertex's see_through (still solid) */
+    float water;    /* the level of the water over this place, metres above the sea's level (a sea drawn at the planet's radius: the same zero as 'height'): 0 the sea itself; a LAKE's surface where it is higher. Every point of the faces below it is drawn under water by the sea's shading (Depth3Vertex.water, render3d/depth3d_sea.h: see "Raised water" there for what a place on land beside a lake must give) */
 } Planet3Sample;
 ```
 
@@ -106,7 +107,7 @@ typedef struct Planet3Desc {
     float          relief;    /* the most the surface rises above or sinks below the radius, metres */
     Planet3Surface surface;   /* the caller's surface */
     const void    *ctx;       /* BORROWED: passed to 'surface'; must outlive the planet */
-    int            slots;     /* the pool: 6 to PLANET3_SLOTS_MAX patches (each 58 KB on the GPU) */
+    int            slots;     /* the pool: 6 to PLANET3_SLOTS_MAX patches (each 63 KB on the GPU) */
     float          pattern;   /* the faces' material code (depth3_material_code; depth3_material_night for a glow by night only) */
     Color          glow;      /* the colour the surface's glow is drawn in (HDR, times each vertex's glow); 0, 0, 0: the albedo's own colour. a is unused */
     Jobs          *jobs;      /* BORROWED: the host's queue, shared with whatever else uses it; NULL: patches are built inside planet3_update. Must outlive the planet. */
@@ -262,7 +263,7 @@ DVec3 planet3_face_dir(int face, double u, double v);
 
 ### `Planet3Scratch`
 
-The memory one patch is built in: its samples round the patch's centre, their directions, normals, colours and glows (about 64 KB: too big for a worker's small stack, so the caller keeps it, one for each thread that builds at the same time). Its contents mean nothing between calls.
+The memory one patch is built in: its samples round the patch's centre, their directions, normals, colours and glows (about 69 KB: too big for a worker's small stack, so the caller keeps it, one for each thread that builds at the same time). Its contents mean nothing between calls.
 
 ```c
 typedef struct Planet3Scratch {
@@ -272,6 +273,7 @@ typedef struct Planet3Scratch {
     Color color[PLANET3_SIDE * PLANET3_SIDE];
     float glow[PLANET3_SIDE * PLANET3_SIDE];
     float ground[PLANET3_SIDE * PLANET3_SIDE];   /* Planet3Sample.ground */
+    float water[PLANET3_SIDE * PLANET3_SIDE];    /* Planet3Sample.water */
 } Planet3Scratch;
 ```
 

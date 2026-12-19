@@ -127,12 +127,17 @@ static void build_menu(LabStoryFrontend *s)
 
 /* The story's answer to one of its own rows, as its GAME_FRONT_CHOSEN hook
  * would give it: play, with '*opening' (its setup's field) saying what the
- * World opens first; or nothing, when there is no save to go on from. */
+ * World opens first; or nothing, when there is no save to go on from. NEW
+ * GAME with a save on the disk asks first (FRONT_ROUTE_ASK: the real hook
+ * would fill a FrontQuestion, whose YES takes an action answering PLAY). */
 static FrontRoute story_answer(int action, bool has_save, int *opening)
 {
     *opening = STORY_OPEN_NONE;
     switch (action) {
-    case STORY_NEW:      *opening = STORY_OPEN_NEW; return FRONT_ROUTE_PLAY;
+    case STORY_NEW:
+        if (has_save) return FRONT_ROUTE_ASK;   /* the saved story would be lost */
+        *opening = STORY_OPEN_NEW;
+        return FRONT_ROUTE_PLAY;
     case STORY_CHAPTERS: *opening = STORY_OPEN_CHAPTERS; return FRONT_ROUTE_PLAY;
     case STORY_CONTINUE:
         if (!has_save) return FRONT_ROUTE_NONE;
@@ -321,7 +326,7 @@ static void lab_story_frontend_check(void)
     story_tick(&s, ACTION_ALT, 0.0f);     /* a save appears: CONTINUE on top */
     CHECK(s.has_save && strcmp(s.menu.items[0].words, "CONTINUE") == 0);
     story_tick(&s, ACTION_FIRE, 0.0f);    /* the marker stayed on row 1: now NEW GAME again */
-    CHECK(s.route == FRONT_ROUTE_PLAY);
+    CHECK(s.route == FRONT_ROUTE_ASK);    /* with a save it asks first: the engine's yes/no screen */
     for (int i = 0; i < s.menu.count; i++) {   /* down to SETTINGS: an engine screen */
         if (s.menu.items[s.cursor].action == FRONT_ACTION_SETTINGS) break;
         story_tick(&s, ACTION_COUNT, 1.0f);

@@ -339,16 +339,16 @@ static void draw_hud(const LabFacet *s, Renderer *r, bool drawn)
     char line[160];   /* snprintf never writes past 'sizeof line' bytes */
     renderer_rect(r, vec2((float)GAME_WIDTH * 0.5f, HUD_Y + HUD_STEP * 1.3f), (float)GAME_WIDTH, HUD_STEP * 4.6f,
                   (Color){ 0, 0, 0, 0.55f });
-    font_draw_text(r, PRESETS[SDL_clamp(s->preset, 0, LAB_FACET_PRESETS - 1)].words, vec2(HUD_X, HUD_Y), HUD_SIZE, FONT_ALIGN_LEFT, HUD_TEXT);
-    font_draw_text(r, "RAISED PANELS - A LATHED PRISM - A STRAIGHT BUILD BENT ROUND AN ARC",
+    lab_text(r, PRESETS[SDL_clamp(s->preset, 0, LAB_FACET_PRESETS - 1)].words, vec2(HUD_X, HUD_Y), HUD_SIZE, FONT_ALIGN_LEFT, HUD_TEXT);
+    lab_text(r, "RAISED PANELS - A LATHED PRISM - A STRAIGHT BUILD BENT ROUND AN ARC",
                    vec2(HUD_X, HUD_Y + HUD_STEP), HUD_SIZE, FONT_ALIGN_LEFT, HUD_DIM);
     if (drawn && g_held == s->preset) {
         snprintf(line, sizeof line, "ONE MESH: %d VERTICES, %d TRIANGLES", g_count, g_count / 3);
     } else {
         snprintf(line, sizeof line, "%s", drawn ? "BUILDING THE MESH" : "NO LIT PASS HERE (NO GPU): NOTHING 3D IS DRAWN");
     }
-    font_draw_text(r, line, vec2(HUD_X, HUD_Y + HUD_STEP * 2.0f), HUD_SIZE, FONT_ALIGN_LEFT, HUD_DIM);
-    font_draw_text(r, "ALT: THE NEXT FINISH TABLE   MOVE: TURN ROUND THEM", vec2(HUD_X, HUD_Y + HUD_STEP * 3.0f),
+    lab_text(r, line, vec2(HUD_X, HUD_Y + HUD_STEP * 2.0f), HUD_SIZE, FONT_ALIGN_LEFT, HUD_DIM);
+    lab_text(r, "ALT: THE NEXT FINISH TABLE   MOVE: TURN ROUND THEM", vec2(HUD_X, HUD_Y + HUD_STEP * 3.0f),
                    HUD_SIZE, FONT_ALIGN_LEFT, HUD_DIM);
 }
 

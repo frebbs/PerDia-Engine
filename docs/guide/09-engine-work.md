@@ -22,6 +22,15 @@ every game (`perdia_shared`, sorted by `tools/engine_split.py` when CMake config
 for each game. A new test goes in `PERDIA_ENGINE_TESTS`, and also in `PERDIA_ENGINE_TESTS_PER_GAME` only when it reads a game's
 own lists, hooks or data (its actions, craft, achievements, a World it plays); the rest run once.
 
+**Describe a struct a World holds.** A new engine struct that a game's World keeps (a body, a lamp, a pickup: anything
+`GAME_WORLD_DESC` reaches) is described in the same branch: a table of its fields in `systems/describe3d.c` or one of its
+neighbours (`core/describe.h`: `DESC_FIELD`, `DESC_STRUCT`, `DESC_SLOTS`, ...), whose `DESC_TYPE` the World's own description
+names. A field added to a struct that is already described goes into its table too. `engine.describe_names`
+(`tools/check_describe.py`) compares each table's names with the fields the struct declares, in order, and fails for a field
+added and not described (as for `Depth3Lamp.shadow` when it was added); a pointer or a union is a `DESC_SKIP` with its reason,
+and a field set up at the start or rebuilt from others is marked `DESC_SETUP` or `DESC_CACHE`. The recipe for a game's own
+World is [testing](08-testing.md), "Dumps and why".
+
 **The contract may change; keep no shim.** When what a game supplies or what the engine calls should change, change it and
 delete the old way (no old function names, no flags that keep old behaviour). In the same branch: a "Must" entry in
 [CHANGELOG.md](../../CHANGELOG.md) saying exactly what a game has to change,
@@ -164,7 +173,7 @@ picture is made of the interface's pieces ([screens and HUD](05-screens-and-hud.
 **A host's options.** A host gets the options screen a person expects of a game or a simulator from the library:
 `core/host_settings.h` keeps a `HostSettings` (fullscreen, vsync ON / OFF / MAILBOX, the monitor, the scene at most
 1080p, bloom, a quality preset LOW to ULTRA, large text, reduced flashing) as `settings.cfg` in the program's own
-folder (`SDL_GetPrefPath(org, app)`, or under `PERDIA_SAVE_DIR`), and `host_settings_apply` puts it into force: the
+folder (`SDL_GetPrefPath(org, app)`, or under `PERDIA_SAVE_DIR/<org>/<app>/`: the variable is a home folder), and `host_settings_apply` puts it into force: the
 window (fullscreen, the monitor; never in an unattended run), the swapchain's present mode, the renderer's bloom,
 1080p cap and `RenderStyle`, the mixer's volumes and narration (below), and the `Ui`'s access options.
 `ui/ui_settings.h` gives four ready-made pages for a `UiScreen` (DISPLAY, GRAPHICS, SOUND, ACCESS) whose words are a `UiSettingsWords` table (NULL: the engine's English set; a
@@ -243,8 +252,25 @@ it). Sounds are mono samples handed over or loaded once (`host_audio_sound_add`,
 number (`host_audio_sound_play`). Sound made as the program runs comes from a LIVE SOURCE: `host_audio_live_add(&h->audio,
 pull, ctx, gain)` registers a callback the mixer pulls mono samples from **on the audio thread** (quick, no allocation,
 no log; what it shares with the update is an `SDL_AtomicInt` or a number written whole; the header has the rules). The
-volumes (master, narration, sounds) and narration on / off are `HostSettings`, put into force by `host_settings_apply`
-and changed on the SOUND page. The HOST AUDIO lab plays a clip over a live tone and a chime.
+volumes (master, narration, sounds, music) and narration on / off are `HostSettings`, put into force by `host_settings_apply`
+and changed on the SOUND page. Music is a fourth channel: `host_audio_music_play(&h->audio, &track, fade)` takes a `MixerTrack` (`audio/mixer.h`: an Ogg Vorbis file streamed as it plays, samples in memory, or a generator such as `music_synth.h`'s loop of notes, with loop points in the source's frames and an optional layer), crossfades to it over `fade` seconds, and `host_audio_music_stop`, `_pause`, `_playing` and `_paused` do the rest; the music is ducked while the voice speaks. Its level is `HostSettings.volume_music` (the MUSIC VOLUME slider), the fifth argument of `host_audio_set_volumes`. A host plays at most three copies of one sound started within 50 ms. The HOST AUDIO lab plays a clip over a live tone and a chime; the MUSIC lab crossfades two generated tracks.
+
+**The host kit** (0.136): the pieces a host's world is made of, each tested linked with `perdia` alone (no game) and each
+with a lab. The cameras: `orbitcam3_tick` turns an `OrbitCam3` from a `HostInput` (a drag, the arrow keys, the wheel) over
+RIGHT-HANDED axes (x right, y up, z towards the eye), and `BallCam3` (`render3d/ballcam3d.h`) flies over a ball in the
+ball's radii by pose, with flights between poses and the eye never under the surface; for a planet in metres use
+`planet_cam3d.h`. Names in the world: `ui/ui_names.h` takes the places and ranks of what to name, picks which names fit
+the picture, and a name may be a button (`ui_pin` is the piece for a single pin). Fast movers: `smear3d.h` draws a body
+that moves many of its widths a frame as a streak of points, into a point buffer; `material3d.h` bakes ten materials and
+`materials3_load` loads them as the lit pass's surfaces 1 to 10 (a program that uses them loads no surface set of its
+own); `glow3d.h` has the shared point, ball and rod meshes (one pass a program; released with the GPU). Sound:
+`audio/tone_note.h` is a live source for `host_audio_live_add`: a `TonePlayer` plays the `ToneNote` the update hands it
+each tick (pure tones with strikes, fades and glides, no lock). Narration: `narration_name.h` names a clip's file from
+its text (the FNV-1a hash), `transcript.h` reads its timed words and finds a phrase among them (cues), `voice_pace.h`
+puts a breath after each sentence. The clips themselves are made offline by `tools/narration_bake.py`: it reads a
+program's list of texts (`--program`), makes each clip with the speech model (on this machine or a remote worker),
+judges it and writes the Ogg files, the transcripts and a manifest under `--root`, in `--group`s. The labs: NAMES,
+SMEARS, ORBIT CAMERA, BALL CAMERA, MATERIALS, TONES, NARRATION.
 
 `HostDesc.frames` makes a run unattended (that many frames, an unfocusable window) and `snap_path` saves one of them
 as a `.bmp`. `rec_path` records a run of frames as `<rec_path>_00000.bmp` and on, on a FIXED clock: every frame is

@@ -6,6 +6,7 @@
 #include "game/game_info.h"   /* the game's optional hooks (GAME_...) are named there */
 
 #include "audio/audio.h"
+#include "audio/audio3d.h"   /* audio_play_at: an event at a world point */
 #include "core/config.h"
 #include "core/math.h"
 
@@ -62,8 +63,9 @@ bool sound_for_event(const GameEvent *e, SfxId *id, float *volume, float *pan)
      * false for silence. */
     if (!GAME_SOUND_FOR_EVENT(e, id, volume)) return silent(id, volume, pan);
 #endif
-    /* x 0..GAME_WIDTH -> pan -1..+1 */
-    *pan    = clampf(e->x / (float)GAME_WIDTH * 2.0f - 1.0f, -1.0f, 1.0f);
+    /* On the screen: x 0..GAME_WIDTH -> pan -1..+1. At a world point the
+     * mixer pans it from the listener (audio_play_at); nowhere: centred. */
+    *pan = e->place == EVENT_PLACE_SCREEN ? clampf(e->screen_x / (float)GAME_WIDTH * 2.0f - 1.0f, -1.0f, 1.0f) : 0.0f;
     return true;
 }
 
@@ -74,7 +76,12 @@ void sound_events_listener(void *ctx, const GameEvent *e)
     Audio *audio = ctx;
     SfxId id;
     float volume, pan;
-    if (sound_for_event(e, &id, &volume, &pan)) {
+    if (!sound_for_event(e, &id, &volume, &pan)) return;
+    if (e->place == EVENT_PLACE_WORLD) {
+        /* A compound literal: a nameless AudioSpot that lives until the end
+         * of this block; audio_play_at only reads it. */
+        audio_play_at(audio, id, &(AudioSpot){ .at = e->at, .volume = volume });
+    } else {
         audio_play(audio, id, volume, pan);
     }
 }

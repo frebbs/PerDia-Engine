@@ -388,12 +388,12 @@ static void draw_table(Renderer *r, const App *app, const Menu *m, ScreenBox box
     const float size = words_size(m), head = heads_size(m);
     const int selected = app->screens.controls.menu.selected;
     const UiTheme *look = ui_theme();
-    if (is_action_row(selected) && look->selector != UI_SELECT_CHEVRONS) {
+    if (is_action_row(selected) && (look->selector == UI_SELECT_HOLO || look->selector == UI_SELECT_BAR)) {
         /* The holographic look: a faint bar across the table, and the small triangle before it. */
         const float ym = menu_row_y(m, top, selected) + size * 0.5f, h = tune.holo_marker_size;
         renderer_rect(r, vec2(left + table * 0.5f, ym), table + 24.0f, size * 1.6f, color_with_alpha(look->line, look->line.a * tune.holo_bar_alpha));
         if (look->selector == UI_SELECT_HOLO) renderer_triangle(r, vec2(left - 24.0f - h * 1.2f, ym - h), vec2(left - 24.0f - h * 1.2f, ym + h), vec2(left - 24.0f, ym), SELECTED);
-    } else if (is_action_row(selected)) {
+    } else if (is_action_row(selected) && look->selector == UI_SELECT_CHEVRONS) {
         const float ym = menu_row_y(m, top, selected) + size * 0.5f, k = head;
         const float lx = left - 24.0f, rx = left + table + 24.0f;
         neon_line(r, vec2(lx - k, ym - k), vec2(lx, ym), tune.menu_chevron_width, SELECTED);
@@ -459,6 +459,7 @@ static void controls_draw(App *app, float alpha)
         .time    = app->ui_time,
         .draw_backdrop = screen_draw_lights,
         .draw_game     = screen_draw_game_part,
+        .draw_row      = screen_row_hook(),
         .draw_own      = controls_own,
         .user    = &draw,   /* the address of a local: valid until this function returns, which is after the draw */
     };

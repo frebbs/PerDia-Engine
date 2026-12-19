@@ -66,9 +66,9 @@
 
 /* The pool's fixed sizes (they size the arrays in a Units3). */
 enum {
-    UNITS3_MAX = 16,       /* units a Units3 holds */
+    UNITS3_MAX = 64,       /* units a Units3 holds (was 16 before 0.141) */
     UNITS3_KINDS = 8,      /* kinds (configs) a Units3 holds */
-    UNITS3_EVENTS = 64,    /* events kept a tick (more are counted in 'dropped') */
+    UNITS3_EVENTS = 128,   /* events kept a tick (more are counted in 'dropped') */
 };
 
 /* How a kind behaves (Unit3Config.mode): see the top of this file. */

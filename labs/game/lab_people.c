@@ -688,8 +688,8 @@ static void draw_hud(const LabPeople *s, Renderer *r, const Skin3Stats *st, bool
     } else {
         snprintf(line, sizeof line, "NO LIT PASS HERE (NO GPU): NOTHING 3D IS DRAWN   SAT DOWN %d  STOOD UP %d", s->sat_down, s->stood_up);
     }
-    font_draw_text(r, line, vec2(HUD_X, HUD_Y), HUD_SIZE, FONT_ALIGN_LEFT, HUD_TEXT);
-    font_draw_text(r, "LOOK / MOVE: TURN   WHEEL, W / S: ZOOM   ALT: A CROWD   FIRE: NEW COLOURS",
+    lab_text(r, line, vec2(HUD_X, HUD_Y), HUD_SIZE, FONT_ALIGN_LEFT, HUD_TEXT);
+    lab_text(r, "LOOK / MOVE: TURN   WHEEL, W / S: ZOOM   ALT: A CROWD   FIRE: NEW COLOURS",
                    vec2(HUD_X, HUD_Y + HUD_STEP), HUD_SIZE, FONT_ALIGN_LEFT, HUD_DIM);
 }
 

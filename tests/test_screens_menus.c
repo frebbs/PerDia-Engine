@@ -91,6 +91,9 @@ static int SE_rows(int rows[SE_ITEM_COUNT])
 #ifdef GAME_SETTINGS_NO_BACKGROUND
         if (item == SE_ITEM_BACKGROUND) continue;
 #endif
+#ifdef GAME_SETTINGS_NO_BLOOM
+        if (item == SE_ITEM_BLOOM) continue;
+#endif
 #ifdef GAME_SETTINGS_NO_CRT
         if (item == SE_ITEM_CRT) continue;
 #endif
@@ -605,7 +608,7 @@ static void launch_case(int k)
     st_app.screens.launch.menu.selected = k % 4;
     s->ship = k % SHIP_COUNT;
     s->difficulty = k % DIFFICULTY_COUNT;
-    s->mode = k == 7 ? (int)MODE_DAILY : (int)MODE_CLASSIC;   /* (the Daily case shows today's date: compared, not recorded) */
+    s->mode = k == 7 ? (int)MODE_DAILY : (int)MODE_CLASSIC;   /* (the Daily case draws the date: pinned to 2026-12-04, as recorded) */
     st_app.dev_unlock_all = k >= 4;
     st_art(k == 3 || k == 6);
 }
@@ -664,12 +667,16 @@ static void test_settings_rows(void)
     s.sprites = false;
     s.background = false;
     s.crt = true;
-    bool sprites = false, background = false, crt = true;   /* what save_settings_hold must leave */
+    s.bloom = false;
+    bool sprites = false, background = false, bloom = false, crt = true;   /* what save_settings_hold must leave */
 #ifdef GAME_SETTINGS_NO_GRAPHICS
     want--; held++; sprites = true;
 #endif
 #ifdef GAME_SETTINGS_NO_BACKGROUND
     want--; held++; background = true;
+#endif
+#ifdef GAME_SETTINGS_NO_BLOOM
+    want--; held++; bloom = true;
 #endif
 #ifdef GAME_SETTINGS_NO_CRT
     want--; held++; crt = false;
@@ -682,7 +689,7 @@ static void test_settings_rows(void)
     STATE_DEF_SETTINGS.enter(&st_app);
     CHECK(st_app.screens.settings.menu.count == n);
     CHECK(save_settings_hold(&s) == held);
-    CHECK(s.sprites == sprites && s.background == background && s.crt == crt);
+    CHECK(s.sprites == sprites && s.background == background && s.bloom == bloom && s.crt == crt);
 }
 
 int main(void)
@@ -695,6 +702,7 @@ int main(void)
     UiTheme neon;
     ui_theme_neon(&neon);
     ui_theme_set(&neon);
+    app_today_set_fixed(20261204);   /* the day the tables were recorded (the Daily draws its date) */
     st_app.unattended = true;   /* no player file is written */
     save_defaults(&st_app.save);
     st_bindings();

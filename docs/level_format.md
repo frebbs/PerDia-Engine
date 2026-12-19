@@ -47,7 +47,7 @@ spot    0 3.8 -4    aim 0 0 -4  radius 9  cone 25 40  name gen_light
 
 objective cell collect power_cell               "FIND THE POWER CELL"
 objective lift use     lift_terminal after cell "POWER THE LIFT"
-link      generator opens gate_a
+link      lift_terminal used gate_a open
 
 spawn   0 0 -24  yaw 0
 point   overlook  14 0 -6  yaw 270
@@ -254,6 +254,45 @@ static const Level3Words WORDS = { .materials = MATERIALS, .material_count = 3, 
 
 A table a game has no use for is `NULL` with a count of 0. The reader knows nothing about any of these words: what a
 `door` with a `slide` is, is the game's business (`doors3_add`, here).
+
+## Things that respond: lights, switches, lifts, areas and links
+Some of these lines are the engine's and some are a game's own; the code says which.
+- **`light` and `area` are the engine's statements** (table above). A light becomes a living lamp (`systems/lamps3d.h`) when the
+  game puts the engine's keys into its light table, `LAMPS3_LEVEL_LIGHT_KEYS` (`systems/links3d_level.h`), and calls
+  `lamps3_add_level` for each light in the file's order (light *i* is lamp *i*): `off` (it starts dark), `pattern
+  steady|flicker|pulse|strobe`, `rate <n>`, `depth <0..1>`, `fade <s>` (the time it takes to change state) and `group <word>`
+  (lamps that share a word are switched together). `light 0 3.5 -15 radius 10 name closet_lamp off fade 0.3 pattern flicker
+  rate 7 depth 0.35`. A named area becomes an `Areas3` box when the game adds the level's areas in the file's order (area *i* is
+  area *i*); a link's source or target may then name it.
+- **`switch` and `lift` are a game's own kinds** (a `Level3Kind` of its own, here halls', `halls/game/level_text.c`): the
+  engine's pools (`systems/switches3d.h`, `lifts3d.h`) are what the game builds from them. halls writes
+  `switch -7.8 1.2 -18 yaw 90 name closet_switch` (a lever on a wall; the flag `button` draws a button) and `lift 12.6 -0.25
+  22.9 size 2 0.3 2 rise 3 mode ride name lookout_lift` (a platform from its foot's middle and `size`, one stop `rise` metres
+  up, `mode called|ride|loop`). The names are what a link finds them by.
+- **`link` is the engine's record** (`systems/links3d_level.h`): the game names it with `LINKS3_LEVEL_RECORD("link", id)` in
+  its records table and, after a good read, calls `links3_from_level`, which resolves every name and adds a link for each line in
+  the file's order. The line is four fields, then keys in any order:
+
+  `link <source> <event> <target> <act> [repeat|toggles] [delay s] [every s] [wait s] [count n] [value n] [name word]`
+
+  Events: `used`, `on`, `off` (a switch); `entered`, `left` (an area); `opened`, `closed` (a door); `killed` (walkers); `taken`
+  (pickups); `arrived` (a lift); `start`, `every` (the source name `level`: the first tick, a timer); `signal` (a game's own).
+  Acts: `on`, `open`, `go`, `wake`, `fire`; `off`, `close`, `lock`, `home`, `hold`, `disarm`; `toggle`; `free`, `unlock`,
+  `release`, `arm`; `set`. A link fires once unless it says `repeat` or `toggles`. Names are looked up as `level`, another
+  link's `name`, the level's areas, its lights (by `name` or `group`), then the game's own callback (its doors, switches,
+  lifts, walkers, pickups). A name nothing knows, or an event or act its thing cannot take, is a mistake on that line.
+
+```
+light  -4 3.5 -8  radius 10  group store_lamps  off  fade 0.6
+switch -7.8 1.2 -18  yaw 90  name closet_switch
+area   store  -8 0 -12   8 4 2
+link store          entered  store_lamps  on                   # walking in lights the store
+link closet_switch  used     closet_door  open                 # a lever opens a door
+link closet_switch  used     closet_lamp  on   delay 0.4
+link level          start    closet_door  lock                 # shut at the start
+```
+
+The LINKS lab has every source and target kind; halls reads its own from `halls/data/halls.level`.
 
 ## How the game reads a level
 The game owns the arrays (static, as large as its levels need) and lends them to a `Level3`: a pointer, how many

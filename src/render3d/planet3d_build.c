@@ -105,6 +105,7 @@ static Depth3Vertex vertex(const Planet3Scratch *w, int s, Vec3 at, float patter
     v.emissive = w->glow[s];
     v.pattern = pattern;
     v.see_through = w->ground[s];   /* the kind of ground (depth3_ground_code): 0 or below, solid either way */
+    v.water = w->water[s];          /* the water's level over it (the sea's shading reads it) */
     return v;
 }
 
@@ -119,7 +120,8 @@ static void sample_patch(const Planet3Desc *desc, Planet3Scratch *w, int face, d
     for (int b = 0; b < SIDE; b++) {
         for (int a = 0; a < SIDE; a++) {
             const DVec3 dir = planet3_face_dir(face, u0 + step * (a - 1), v0 + step * (b - 1));
-            Planet3Sample got = { .height = 0.0f, .albedo = { 0.5f, 0.5f, 0.5f, 1.0f }, .glow = 0.0f, .ground = 0.0f };
+            Planet3Sample got = { .height = 0.0f, .albedo = { 0.5f, 0.5f, 0.5f, 1.0f }, .glow = 0.0f, .ground = 0.0f,
+                                  .water = 0.0f };
             desc->surface(desc->ctx, dir, quad, &got);
             const int s = b * SIDE + a;
             w->pos[s] = dvec3_relative(dvec3_scale(dir, desc->radius + (double)got.height), centre);
@@ -127,6 +129,7 @@ static void sample_patch(const Planet3Desc *desc, Planet3Scratch *w, int face, d
             w->color[s] = got.albedo;
             w->glow[s] = SDL_max(got.glow, 0.0f);
             w->ground[s] = SDL_min(got.ground, 0.0f);   /* a ground code is 0 or below: never a see-through */
+            w->water[s] = SDL_isnanf(got.water) ? 0.0f : got.water;   /* a NaN level would flood or dry a whole face */
         }
     }
     for (int b = 1; b < SIDE - 1; b++) {

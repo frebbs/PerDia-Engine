@@ -37,7 +37,7 @@ layout(set = 2, binding = 0) uniform sampler2D tex;
 // SDL_GPU convention for SPIR-V: fragment-shader uniforms live in set 3.
 // Two vec4s (std140: 32 bytes), matching the C struct pushed in render/layer.c.
 layout(set = 3, binding = 0) uniform UiUniforms {
-    vec4 mode;   // x: the run's kind (0..3); y, z: the clip's fade at its top and bottom, pixels; w unused
+    vec4 mode;   // x: the run's kind (0..4); y, z: the clip's fade at its top and bottom, pixels; w unused
     vec4 clip;   // the clip's box in the target's pixels: left, top, right, bottom (when y or z is above 0)
 };
 
@@ -51,7 +51,7 @@ float fade(float inside, float depth)
 void main()
 {
     vec4 color = vec4(v_color.rgb * v_color.a, v_color.a);   // premultiplied
-    if (mode.x < 0.5) {
+    if (mode.x < 0.5 || mode.x > 3.5) {   // PLAIN, and OWN_GLOW (4), which is plain outside the scene layer
         out_color = texture(tex, v_uv) * color;
     } else if (mode.x < 1.5) {
         float d = texture(tex, v_uv).a;

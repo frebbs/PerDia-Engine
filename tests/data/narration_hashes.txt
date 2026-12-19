@@ -1,0 +1,10 @@
+# Strings and their FNV-1a 64-bit hashes: "<16 hex digits> <the text to the line's end>".
+# Both narration_hash (src/audio/narration_name.c, by tests/test_narration_text.c) and
+# fnv1a64 (tools/narration_bake.py, by its check) must give these. The first three are the
+# published test vectors of FNV-1a (an empty text, "a", "foobar").
+cbf29ce484222325 
+af63dc4c8601ec8c a
+85944171f73967e8 foobar
+4d69990ff1f2d1d9 That is a resonance; the red ring is the 3:1.
+55357b33e4506e55 Press L to see MORE DETAIL: time = money, 1s + 2p
+cb72ceea73140d2f café → x

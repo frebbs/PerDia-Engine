@@ -5,13 +5,13 @@
 **Contents**
 
 - [About](#about) · [Example](#example)
-- Types: [`EventType`](#eventtype), [`GameEvent`](#gameevent), [`EventQueue`](#eventqueue), [`EventListener`](#eventlistener), [`EventBus`](#eventbus)
+- Types: [`EventType`](#eventtype), [`EventPlace`](#eventplace), [`GameEvent`](#gameevent), [`EventQueue`](#eventqueue), [`EventListener`](#eventlistener), [`EventBus`](#eventbus)
 - Constants: [`EVENT_QUEUE_MAX`](#event_queue_max), [`EVENT_BUS_MAX_LISTENERS`](#event_bus_max_listeners)
 - Functions: [`events_clear`](#events_clear), [`events_push`](#events_push), [`event_bus_init`](#event_bus_init), [`event_bus_subscribe`](#event_bus_subscribe), [`event_bus_dispatch`](#event_bus_dispatch), [`event_type_name`](#event_type_name-event_type_from_name), [`event_type_from_name`](#event_type_name-event_type_from_name)
 
 ## About
 
-The game rules (game/world.c) don't play sounds or unlock achievements. They only EMIT events: "a shot was fired at x = 812", "wave 3 was cleared without losing a life". Each event is a small struct, written into a fixed-size queue inside the World during one tick.
+The game rules (game/world.c) don't play sounds or unlock achievements. They only EMIT events: "a shot was fired from this point", "wave 3 was cleared without losing a life". Each event is a small struct, written into a fixed-size queue inside the World during one tick.
 
 After the tick, the App DISPATCHES the queue: every event is handed to every LISTENER that subscribed (the sound player, the achievement system). The rules never know who's listening, so new listeners (a stats screen, Steam achievements...) can be added without touching gameplay code.
 
@@ -25,11 +25,11 @@ No malloc anywhere: the queue and the listener list are fixed arrays. The queue 
 
 ## Example
 
-*(from sample/game/world.c and sample/tests/test_sample.c)*
+*(from halls/game/world.c and tests/test_achievements.c)*
 
 ```c
 events_clear(&w->events);            // at the top of world_update
-GameEvent e = { .type = type, .value = value, .x = x, .wave = w->wave };
+GameEvent e = { .type = type, .value = value, .place = EVENT_PLACE_WORLD, .at = at, .wave = w->wave };
 events_push(&w->events, &e);
 EventBus bus;
 event_bus_init(&bus);
@@ -68,6 +68,18 @@ typedef enum EventType {
 } EventType;
 ```
 
+### `EventPlace`
+
+WHERE an event happened, for its sound: said by the emitter, never guessed from the numbers. The zero value is EVENT_PLACE_NONE, so an event built with a '{ ... }' initialiser that names no place is heard centred, never by accident at the screen's left edge.
+
+```c
+typedef enum EventPlace {
+    EVENT_PLACE_NONE,     /* nowhere in particular: centred (a wave starting, the game over) */
+    EVENT_PLACE_SCREEN,   /* at 'screen_x' across the 0..GAME_WIDTH screen: a front screen, a 2D world */
+    EVENT_PLACE_WORLD,    /* at the world point 'at' (metres): the mixer pans and fades it from the listener (audio/audio3d.h), and keeps it there while the listener turns */
+} EventPlace;
+```
+
 ### `GameEvent`
 
 One event. Besides the type-specific 'value', every event carries a SNAPSHOT of the game at that moment (wave, lives, score, difficulty), so a listener never has to reach back into the World to make sense of it.
@@ -76,7 +88,9 @@ One event. Besides the type-specific 'value', every event carries a SNAPSHOT of 
 typedef struct GameEvent {
     EventType type;
     int   value;        /* meaning depends on 'type' (see above) */
-    float x;            /* where it happened, in game units (for stereo panning) */
+    EventPlace place;   /* which of the next two says where it happened (the sound's place) */
+    float screen_x;     /* EVENT_PLACE_SCREEN: across the screen, 0..GAME_WIDTH (left to right) */
+    Vec3  at;           /* EVENT_PLACE_WORLD: the point in the world, metres (x east, y up, z north) */
     int   wave;
     int   lives;        /* lives left AFTER the event */
     int   score;

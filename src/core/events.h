@@ -2,7 +2,7 @@
  * core/events.h: the EVENT BUS (gameplay says what happened, others react)
  *
  * The game rules (game/world.c) don't play sounds or unlock achievements.
- * They only EMIT events: "a shot was fired at x = 812", "wave 3 was
+ * They only EMIT events: "a shot was fired from this point", "wave 3 was
  * cleared without losing a life". Each event is a small struct, written into
  * a fixed-size queue inside the World during one tick.
  *
@@ -23,9 +23,9 @@
  * The queue lives inside the World (World.events) and is refilled every
  * tick; the bus lives inside the App (App.bus) and lasts the whole program.
  *
- * Example (from sample/game/world.c and sample/tests/test_sample.c):
+ * Example (from halls/game/world.c and tests/test_achievements.c):
  *     events_clear(&w->events);            // at the top of world_update
- *     GameEvent e = { .type = type, .value = value, .x = x, .wave = w->wave };
+ *     GameEvent e = { .type = type, .value = value, .place = EVENT_PLACE_WORLD, .at = at, .wave = w->wave };
  *     events_push(&w->events, &e);
  *     EventBus bus;
  *     event_bus_init(&bus);
@@ -35,6 +35,7 @@
 #pragma once
 
 #include <stdbool.h>
+#include "render3d/math3d.h"   /* Vec3: a world point (core, despite the folder) */
 
 /* Everything gameplay can report: first the events every arcade game has
  * (the engine's screens, stats and sounds rely on these), then the game's own.
@@ -68,13 +69,26 @@ typedef enum EventType {
     EVT_COUNT
 } EventType;
 
+/* WHERE an event happened, for its sound: said by the emitter, never
+ * guessed from the numbers. The zero value is EVENT_PLACE_NONE, so an
+ * event built with a '{ ... }' initialiser that names no place is heard
+ * centred, never by accident at the screen's left edge. */
+typedef enum EventPlace {
+    EVENT_PLACE_NONE,     /* nowhere in particular: centred (a wave starting, the game over) */
+    EVENT_PLACE_SCREEN,   /* at 'screen_x' across the 0..GAME_WIDTH screen: a front screen, a 2D world */
+    EVENT_PLACE_WORLD,    /* at the world point 'at' (metres): the mixer pans and fades it from the listener
+                             (audio/audio3d.h), and keeps it there while the listener turns */
+} EventPlace;
+
 /* One event. Besides the type-specific 'value', every event carries a
  * SNAPSHOT of the game at that moment (wave, lives, score, difficulty), so
  * a listener never has to reach back into the World to make sense of it. */
 typedef struct GameEvent {
     EventType type;
     int   value;        /* meaning depends on 'type' (see above) */
-    float x;            /* where it happened, in game units (for stereo panning) */
+    EventPlace place;   /* which of the next two says where it happened (the sound's place) */
+    float screen_x;     /* EVENT_PLACE_SCREEN: across the screen, 0..GAME_WIDTH (left to right) */
+    Vec3  at;           /* EVENT_PLACE_WORLD: the point in the world, metres (x east, y up, z north) */
     int   wave;
     int   lives;        /* lives left AFTER the event */
     int   score;

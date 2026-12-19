@@ -174,6 +174,45 @@ static void test_new(void)
     CHECK(back(&l) == SLOT_LIST_BACK);                     /* and BACK again leaves */
 }
 
+/* A plain question (SLOT_LIST_ASK): no rows, open at once, NO first, and NO leaves in one step. */
+static void test_ask(void)
+{
+    SlotList l;
+    slot_list_ask(&l, "START A NEW GAME?", "THE SAVED LEVEL IS LOST");
+    slot_list_place(&l, AREA);
+    CHECK(l.mode == SLOT_LIST_ASK && l.count == 0 && l.confirm && l.confirm_cursor == 0);
+    CHECK(strcmp(l.question, "START A NEW GAME?") == 0 && strcmp(l.note, "THE SAVED LEVEL IS LOST") == 0);
+    const ScreenBox q = slot_list_confirm_box(&l);
+    CHECK(q.w == AREA.w && q.y == AREA.y);   /* the panel is where the first row would be */
+    CHECK(confirm(&l) == SLOT_LIST_BACK);    /* NO is the default: one press leaves */
+    CHECK(back(&l) == SLOT_LIST_BACK);       /* Esc too, with nothing left open to close */
+    CHECK(mouse(&l, 5.0f, 5.0f, true, false, true) == SLOT_LIST_BACK);   /* the right button */
+
+    slot_list_ask(&l, NULL, NULL);
+    CHECK(l.question[0] == '\0' && l.note[0] == '\0');
+    slot_list_place(&l, AREA);
+    slot_list_ask(&l, "A QUESTION?", "");
+    slot_list_place(&l, AREA);
+    CHECK(push(&l, 1.0f, 0.0f) == SLOT_LIST_MOVED && l.confirm_cursor == 1);   /* RIGHT: YES */
+    CHECK(confirm(&l) == SLOT_LIST_CHOSEN && l.chosen == -1 && !l.overwrite);
+    CHECK(l.confirm);   /* still the whole screen: the state leaves it */
+
+    slot_list_ask(&l, "A QUESTION?", "");   /* a click on YES answers at once, on NO leaves */
+    slot_list_place(&l, AREA);
+    const ScreenBox yes = slot_list_answer_box(&l, 1), no = slot_list_answer_box(&l, 0);
+    CHECK(mouse(&l, 5.0f, 5.0f, true, true, false) == SLOT_LIST_NOTHING && l.confirm);
+    CHECK(mouse(&l, yes.x + 5.0f, yes.y + 5.0f, true, true, false) == SLOT_LIST_CHOSEN);
+    slot_list_ask(&l, "A QUESTION?", "");
+    slot_list_place(&l, AREA);
+    CHECK(mouse(&l, no.x + 5.0f, no.y + 5.0f, true, true, false) == SLOT_LIST_BACK);
+
+    char long_line[200];   /* longer than a line holds: cut, still ended */
+    memset(long_line, 'X', sizeof long_line - 1);
+    long_line[sizeof long_line - 1] = '\0';
+    slot_list_ask(&l, long_line, long_line);
+    CHECK(strlen(l.question) == SLOT_LIST_LINE - 1 && strlen(l.note) == SLOT_LIST_LINE - 1);
+}
+
 static void test_load(void)
 {
     SlotList l;
@@ -282,6 +321,26 @@ static void test_state(void)
     st_app.input.pressed[ACTION_BACK] = false;
     CHECK(state_top(&st_app.states) == STATE_COUNT);   /* popped: nothing below it in this test */
     CHECK(slot_list_tick(&s->list, &st_app.input, 0.0f) == SLOT_LIST_NOTHING);
+
+    /* A plain question: drawn with the game's words, and NO / Esc pop it in one step. */
+    front_question_set(&s->ask, "NEW GAME", "START A NEW GAME?", "THE SAVED LEVEL IS LOST", FRONT_ACTION_GAME + 3);
+    slot_list_ask(&s->list, s->ask.line, s->ask.note);
+    state_reset(&st_app, STATE_SLOTS);
+    CHECK(state_top(&st_app.states) == STATE_SLOTS && s->list.area.w == box.w);
+    STATE_DEF_SLOTS.draw(&st_app, 0.0f);
+    drawn = 0;
+    (void)renderer_collected(&st_app.renderer, &drawn);
+    CHECK(drawn > 0 && st_inside(st_bounds(0, drawn), 64.0f));
+    st_app.input.pressed[ACTION_BACK] = true;
+    STATE_DEF_SLOTS.update(&st_app, 1.0f / 60.0f);
+    st_app.input.pressed[ACTION_BACK] = false;
+    CHECK(state_top(&st_app.states) == STATE_COUNT);   /* one Esc: gone (the title is below it in a game) */
+    slot_list_ask(&s->list, s->ask.line, s->ask.note);
+    state_reset(&st_app, STATE_SLOTS);
+    st_app.input.pressed[ACTION_CONFIRM] = true;       /* NO is chosen to start with */
+    STATE_DEF_SLOTS.update(&st_app, 1.0f / 60.0f);
+    st_app.input.pressed[ACTION_CONFIRM] = false;
+    CHECK(state_top(&st_app.states) == STATE_COUNT);
 }
 
 int main(void)
@@ -291,6 +350,7 @@ int main(void)
     test_open();
     test_moving();
     test_new();
+    test_ask();
     test_load();
     test_pointer();
     test_draw();

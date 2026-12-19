@@ -38,10 +38,15 @@
 #include "render/renderer.h"
 #include "render/shake.h"
 #include "render3d/math3d.h"
+#include "systems/areas3d.h"
 #include "systems/doors3d.h"
 #include "systems/hazards3d.h"
+#include "systems/lamps3d.h"
+#include "systems/lifts3d.h"
+#include "systems/links3d.h"
 #include "systems/nav3d.h"
 #include "systems/pickups3d.h"
+#include "systems/switches3d.h"
 #include "systems/run.h"
 #include "systems/walker3d.h"
 #include "game/level.h"
@@ -69,8 +74,12 @@ typedef struct GameSetup {
 /* The pickups' kinds (systems/pickups3d.h's 'kind'). */
 typedef enum PickupKind { PICKUP_HEALTH, PICKUP_AMMO, PICKUP_KEY } PickupKind;
 
-/* The hit numbers of a trace (Trace3.hit): brushes, then doors, then barrels. */
-enum { HIT_DOORS = LEVEL_MAX_BRUSHES, HIT_BARRELS = LEVEL_MAX_BRUSHES + DOORS3_MAX };
+/* The hit numbers of a trace (Trace3.hit): brushes, then doors, then lifts, then barrels (last: every
+ * hit from HIT_BARRELS on is a barrel). */
+enum { HIT_DOORS = LEVEL_MAX_BRUSHES, HIT_LIFTS = HIT_DOORS + DOORS3_MAX, HIT_BARRELS = HIT_LIFTS + LIFTS3_MAX };
+
+/* Who a body is, for the areas (systems/areas3d.h's flags). */
+enum { BODY_PLAYER = 1, BODY_WALKER = 2 };
 
 /* What the HUD says for a while. */
 typedef enum HallsMessage { MSG_NONE, MSG_NEED_KEY, MSG_GOT_KEY, MSG_EXIT } HallsMessage;
@@ -83,6 +92,18 @@ typedef struct BlastFlash {
     Vec3  pos;
     float radius, age;
 } BlastFlash;
+
+enum { IMPACT_MAX = 8 };
+typedef enum ImpactKind { IMPACT_SURFACE, IMPACT_WALKER } ImpactKind;
+
+/* Where a shot landed, for the drawing's sparks, dust and blood (kept by the rules: deterministic, never read by them). */
+typedef struct ShotImpact {
+    bool       active;
+    ImpactKind kind;
+    Vec3       pos;
+    Vec3       dir;    /* the way the debris is thrown: the surface's normal, or back along the shot at a walker */
+    Uint64     tick;   /* the World's tick count when it landed */
+} ShotImpact;
 
 typedef struct Player {
     PmoveBody body;          /* where, how it moves, where it looks (physics/pmove3d.h) */
@@ -106,6 +127,7 @@ typedef struct World {
     WorldPhase phase;           /* engine */
     float      phase_time;      /* engine */
     float      time;
+    Uint64     ticks;           /* fixed ticks run since the start: the clock the drawing's particles step by */
 
     int        wave;            /* how many times through the halls, from 1; the score's entry (GAME_SCORE_RUN, world_score_run) */
     int        score;           /* the score's entry (GAME_SCORE_RUN: world_score_run) */
@@ -131,6 +153,13 @@ typedef struct World {
     Hazards3   hazards;
     Walkers3   walkers;
     Nav3d      nav;             /* the walkers' map, built with the level */
+    /* The level's living parts (data/halls.level, game/level_text.c): */
+    Lamps3     lamps;           /* its lights, on or off, steady or not */
+    Switches3  switches;
+    Lifts3     lifts;
+    Areas3     areas;
+    Links3     links;           /* what drives what */
+    Vec3       carry;           /* this tick's move of the lift the player stands on (lifts3_tick) */
     PmoveTuning move;           /* the bodies' numbers (pmove3_default_tuning, the engine's speed) */
 
     /* For the HUD and the drawing (written by the rules, never read by them). */
@@ -138,6 +167,9 @@ typedef struct World {
     float        message_age;
     Vec3         shot_from, shot_to;    /* the last shot's tracer */
     float        shot_age;
+    Uint64       shot_tick;             /* the tick of the last shot (0: none yet) */
+    ShotImpact   impacts[IMPACT_MAX];   /* the last shots' landings, a ring */
+    int          next_impact;
     BlastFlash   flashes[FLASH_MAX];
     int          next_flash;
 
@@ -147,7 +179,7 @@ typedef struct World {
 /* ---- engine ---------------------------------------------------------------------- */
 
 void  world_start(World *w, const GameSetup *setup);
-void  world_update(World *w, const Input *in, float dt);
+void  world_update(World *w, const Input *in, int players, float dt);   /* in[0 .. players-1]: one player, in[0] */
 void  world_draw(const World *w, Renderer *r, const Art *art, Uint64 ui_tick, float alpha);   /* world_draw.c */
 /* The score, for the engine's GAME_SCORE_RUN and GAME_SCORE_BEST hooks
  * (named in game/game_info.h): world_hiscore_counts says whether this run
@@ -179,5 +211,11 @@ float world_pitch(const World *w, float alpha);
 Walker3World world_walker_world(const World *w);
 /* Puts the player standing at 'feet' looking along 'yaw' (the dev scenes and the tests). */
 void world_place_player(World *w, Vec3 feet, float yaw);
+/* The walking map's questions (the level's brushes; the doors and lifts as barriers), for a relink. */
+Nav3dWorld world_nav_world(const World *w);
 /* Adds an event to this tick's queue (with the snapshot every event carries). */
 void world_emit(World *w, EventType type, int value, Vec3 at);
+/* The same for the player's own news (a life won or lost, a wave begun or
+ * cleared): no place, so it is heard centred, never faded or muffled by
+ * where something else happened. */
+void world_emit_centred(World *w, EventType type, int value);

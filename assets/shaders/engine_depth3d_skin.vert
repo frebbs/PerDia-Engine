@@ -26,7 +26,7 @@ layout(location = 10) in vec4 inst_ref;     // x: its pose's first row (-1: as m
 layout(location = 0) out vec3 v_world;
 layout(location = 1) out vec3 v_normal;
 layout(location = 2) out vec3 v_albedo;
-layout(location = 3) out vec3 v_material;
+layout(location = 3) out vec4 v_material;
 layout(location = 4) out vec3 v_shadow;
 layout(location = 5) out vec3 v_shadow_far;
 layout(location = 6) out vec3 v_glow;
@@ -70,7 +70,7 @@ void main()
     v_world = world;
     v_normal = n;
     v_albedo = colour * vec3(inst_x.w, inst_y.w, inst_z.w);
-    v_material = vec3(0.0, float(in_paint.y), clamp(inst_ref.z, 0.0, 1.0));
+    v_material = vec4(0.0, float(in_paint.y), clamp(inst_ref.z, 0.0, 1.0), 0.0);   // w: the water's level, the sea's own
     v_glow = vec3(0.0);
     v_pattern = vec4(world, 0.0);   // patterns placed by the world, as an unanchored mesh's
     v_pattern_normal = n;

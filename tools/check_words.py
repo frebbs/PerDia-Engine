@@ -45,8 +45,10 @@ SCREEN_ALLOWED = {
     ("src/ui/front_menu.c", "HIGH SCORES"): "front_route_name",
     ("src/ui/front_menu.c", "ACHIEVEMENTS"): "front_route_name",
     ("src/ui/front_menu.c", "SETTINGS"): "front_route_name",
+    ("src/ui/front_menu.c", "TITLE SCREEN"): "front_route_name",
     ("src/ui/front_menu.c", "QUIT"): "front_route_name",
     ("src/ui/front_menu.c", "SLOT LIST"): "front_route_name",
+    ("src/ui/front_menu.c", "ASK"): "front_route_name",
     ("src/core/project.c", "VER"): "the corner label's word by the project's kind, when the game gives no GAME_WORD_VERSION",
     ("src/core/project.c", "WORLD"): "the same, for a world",
 }

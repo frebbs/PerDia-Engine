@@ -158,6 +158,43 @@ double kepler_circular_speed(double radius, double mu);
  * (orbit_gravity) are this one sum. */
 DVec3 kepler_pull(DVec3 offset, double mu, double surface);
 
+/* ---- an orbit's axes, as astronomy gives the elements ----------------------- */
+
+/* An ellipse round its focus by its two AXES: the point at the eccentric
+ * anomaly E is  p (cos E - e) + q sin E,  where p is the semi-major axis a
+ * times P (the unit vector from the focus to the nearest point) and q is
+ * b = a sqrt(1 - e^2) times Q (P turned 90 degrees on in the orbit's plane,
+ * the way the body goes). A body's place from the clock is this with E from
+ * Kepler's equation (kepler_eccentric_anomaly); an orbit's line is it at
+ * evenly spaced E (render3d/kepler_lines3d.h); a GPU cloud of bodies keeps
+ * p and q in floats (render3d/kepler_cloud3d.h). A zeroed one is a point. */
+typedef struct KeplerAxes {
+    DVec3  p;     /* a P: to the nearest point, as long as the semi-major axis */
+    DVec3  q;     /* a sqrt(1 - e^2) Q: square to it, the way the body goes */
+    double e;     /* the eccentricity, 0 <= e < 1 */
+} KeplerAxes;
+
+/* The axes of an orbit given by astronomy's elements: the semi-major axis
+ * 'a' (any length unit), the eccentricity 'e', the inclination 'incl', the
+ * longitude of the ascending node 'node' and the argument of the nearest
+ * point 'peri' (radians), in astronomy's frame: the reference plane is
+ * x-y (the ecliptic), z its pole, the node measured from +x towards +y and
+ * a body with no tilt going round from +x towards +y. (kepler.h's own
+ * KeplerOrbit is in the engine's axes instead, y up; the two differ.)
+ *     P = ( cos node cos peri - sin node sin peri cos incl,
+ *           sin node cos peri + cos node sin peri cos incl,  sin peri sin incl )
+ *     Q = (-cos node sin peri - sin node cos peri cos incl,
+ *          -sin node sin peri + cos node cos peri cos incl,  cos peri sin incl )
+ * 'turn' (may be NULL: none) then turns both into the caller's axes, a
+ * rotation as a matrix of rows: out = turn x v. False, and '*out' zeroed,
+ * for an 'a' not above 0 or an 'e' outside 0 <= e < 1 (NaN included). */
+bool kepler_axes_from_elements(double a, double e, double incl, double node, double peri, const double turn[3][3],
+                               KeplerAxes *out);
+
+/* The point at the eccentric anomaly 'big_e' (radians) of an orbit by its
+ * axes, relative to its focus: p (cos E - e) + q sin E. */
+DVec3 kepler_axes_at(const KeplerAxes *ax, double big_e);
+
 /* ---- drawing -------------------------------------------------------------- */
 
 /* Draws the orbit as a closed ring of 'segments' straight pieces

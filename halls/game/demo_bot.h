@@ -11,5 +11,7 @@
 
 #include "game/world.h"
 
-/* Fills 'in' with this tick's controls for World 'w' ('in' must be the same struct every tick). */
-void demo_bot_input(const World *w, Input *in, Uint64 tick);
+/* Fills 'in' with this tick's controls of 'player' for World 'w' ('in' must
+ * be the same struct every tick). The engine's bot agent (players_bot,
+ * core/players.h) calls it; halls has one player, so 'player' is 0. */
+void demo_bot_input(const World *w, int player, Input *in, Uint64 tick);

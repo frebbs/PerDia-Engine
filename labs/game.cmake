@@ -84,6 +84,7 @@ set(PERDIA_GAME_GENERATED ${CMAKE_CURRENT_BINARY_DIR}/${PERDIA_GAME_ID}/generate
 # The UI SCREEN lab bakes four interface styles (ui/ui.h: ui_style_parse): the
 # three the engine ships as text, and one of the labs' own. The LEVEL TEXT lab
 # bakes its level (it reads the copy beside the program first, and watches it).
+# The ITEMS lab bakes its recipe file (systems/recipes.h).
 set(PERDIA_GAME_BAKE_TEXT
         data/bake_lab.txt lab_bake_text
         ../assets/styles/neon.style lab_style_neon
@@ -91,6 +92,7 @@ set(PERDIA_GAME_BAKE_TEXT
         data/dusk.style lab_style_dusk
         ../assets/styles/round.style lab_style_round
         data/lab_level.level lab_level_file
+        data/lab_items.recipes lab_items_recipes
 )
 
 # The labs' own shaders (labs/shaders/), compiled into <build>/labs/shaders/ like
@@ -106,6 +108,7 @@ set(PERDIA_GAME_SHADERS
         shaders/lab_neighbours_step.comp
         shaders/lab_gpu_written_sea.comp
         shaders/lab_gpu_written_floats.comp
+        shaders/lab_volume_light_orbital.comp
 )
 
 # The engine version these labs were last built with (CMakeLists.txt's VERSION).
@@ -125,5 +128,15 @@ endforeach()
 # Every lab, built and run (4 s): the quick tier skips it (ctest label "slow").
 set(PERDIA_GAME_SLOW_TESTS labs)
 
+# Views whose pictures are checked against approved ones (<id>.pictures, tests/picture_run.c). The approved
+# pictures are test fixtures, kept outside the game's folder with the engine's tests.
+set(PERDIA_GAME_PICTURES pictures.cfg)
+set(PERDIA_GAME_APPROVED ../tests/approved/labs)
+
 # The tidy target analyses the tests too (tests/*.c), not only game/.
 set(PERDIA_GAME_TIDY_TESTS ON)
+
+# `perdia_labs --labs` (game/dev.c) prints the labs headless, one a line: name, group,
+# title, tab-separated. The test checks it against the lab files and the groups above.
+add_test(NAME ${PERDIA_GAME_ID}.lab_list COMMAND ${Python3_EXECUTABLE} ${PERDIA_GAME_DIR}/tests/check_lab_list.py
+         $<TARGET_FILE:${PERDIA_GAME_EXE}> ${PERDIA_GAME_DIR})

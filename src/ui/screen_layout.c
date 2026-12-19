@@ -142,3 +142,13 @@ ScreenBox screen_part_box(const ScreenPart *part)
     const ScreenBox box = { at.x - part->width * 0.5f, at.y - part->height * 0.5f, part->width, part->height };
     return box;
 }
+
+bool screen_sounds_add(ScreenSounds *s, SfxId id, float volume, float pan)
+{
+    if (s->count < 0 || s->count >= SCREEN_SOUNDS_MAX || (int)id < 0 || id >= SFX_COUNT) return false;
+    ScreenSound *slot = &s->sound[s->count++];   /* the next free entry, inside the caller's struct */
+    slot->id     = id;
+    slot->volume = SDL_clamp(volume, 0.0f, 1.0f);
+    slot->pan    = SDL_clamp(pan, -1.0f, 1.0f);
+    return true;
+}

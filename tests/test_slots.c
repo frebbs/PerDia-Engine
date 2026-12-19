@@ -512,6 +512,29 @@ static void test_unattended(void)
     CHECK(save_slots_continue(&s, NULL, NULL) == -1);
 }
 
+/* A read-only set of slots reads the folder but writes and removes nothing. */
+static void test_read_only(void)
+{
+    char folder[1024];
+    REQUIRE(asset_path(folder, sizeof folder, "test_slots_folder"));
+    REQUIRE(SDL_CreateDirectory(folder));
+    SaveSlots s;
+    save_slots_init(&s, folder, "ro", 1, 2, GAME_VERSION);
+    SlotData d;
+    fill(&d);
+    CHECK(save_slots_save(&s, 1, &d));                 /* writable by default */
+    save_slots_set_writable(&s, false);
+    CHECK(!save_slots_save(&s, 2, &d));
+    char path[SAVE_SLOTS_PATH + 64];
+    snprintf(path, sizeof path, "%sro_2.cfg", s.folder);
+    CHECK(!SDL_GetPathInfo(path, NULL));               /* nothing was written */
+    CHECK(save_slots_scan(&s) == 1 && s.summary[1].status == SLOT_EMPTY);
+    CHECK(!save_slots_delete(&s, 1));
+    CHECK(save_slots_load(&s, 1, &d) == SLOT_OK);      /* still readable: the file is there */
+    save_slots_set_writable(&s, true);
+    CHECK(save_slots_delete(&s, 1));
+}
+
 int main(void)
 {
     printf("test_slots\n");
@@ -524,5 +547,6 @@ int main(void)
     test_files();
     test_first_number();
     test_unattended();
+    test_read_only();
     return test_finish();
 }

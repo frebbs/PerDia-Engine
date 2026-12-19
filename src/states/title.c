@@ -70,13 +70,13 @@ static void title_enter(App *app)
     app_play_music(app, MUSIC_MENU);
 }
 
-/* Does what row 'row' leads to (ui/front_menu.h, front_route). A game's
- * own row asks its GAME_FRONT_CHOSEN hook first, handing it the setup PLAY
- * would start with, for it to change. */
-static void title_choose(App *app, int row)
+/* Does what 'action' leads to (ui/front_menu.h, front_route). A game's
+ * own action asks its GAME_FRONT_CHOSEN hook first, handing it the setup PLAY
+ * would start with, for it to change. A row's action when it is chosen, and
+ * a question's yes_action when YES is answered (title_do_action, below). */
+static void title_choose_action(App *app, int action)
 {
     const FrontFlags flags = app_front_flags();
-    const int action = front_menu_action(&app->screens.title.front, row);
     GameSetup setup;   /* filled here, maybe changed by the game, copied by world_start */
     app_game_setup(app, &setup);
     const FrontRoute answer = action >= FRONT_ACTION_GAME ? app_front_chosen(action, &setup) : FRONT_ROUTE_NONE;
@@ -111,13 +111,35 @@ static void title_choose(App *app, int row)
         state_push(app, STATE_SLOTS);
         return;
     }
+    case FRONT_ROUTE_ASK: {
+        SlotsScreen *s = &app->screens.slots;
+        s->action = action;
+        if (!app_front_ask(action, &s->ask)) {   /* no GAME_FRONT_ASK, or no question: nothing to show */
+            app_ui_sound(app, SFX_DENIED);
+            return;
+        }
+        slot_list_ask(&s->list, s->ask.line, s->ask.note);
+        state_push(app, STATE_SLOTS);
+        return;
+    }
     case FRONT_ROUTE_QUIT:
         app_quit(app);
         return;
+    case FRONT_ROUTE_TITLE:        return;   /* already here */
     case FRONT_ROUTE_NONE:
     case FRONT_ROUTE_COUNT:
         return;
     }
+}
+
+static void title_choose(App *app, int row)
+{
+    title_choose_action(app, front_menu_action(&app->screens.title.front, row));
+}
+
+void title_do_action(App *app, int action)
+{
+    title_choose_action(app, action);
 }
 
 static void title_update(App *app, float dt)
@@ -244,6 +266,7 @@ static void title_draw(App *app, float alpha)
         .time    = app->ui_time,
         .draw_backdrop = screen_draw_title_loop,   /* the game's title loop under its lights */
         .draw_game     = screen_draw_game_part,    /* the game's GAME_SCREEN_DRAW hook */
+        .draw_row      = screen_row_hook(),
         .user    = &draw,   /* the address of a local: valid until this function returns, which is after the draw */
     };
     screen_layout_draw(r, &app->screens.title.layout, &content);

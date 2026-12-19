@@ -324,13 +324,13 @@ static void draw_hud(const LabForest *s, Renderer *r, bool drawn)
     renderer_rect(r, vec2((float)GAME_WIDTH * 0.5f, HUD_Y + HUD_STEP), (float)GAME_WIDTH, HUD_STEP * 3.4f, (Color){ 0, 0, 0, 0.5f });
     snprintf(line, sizeof line, "%s   %.1f M UP   %s   FRAME %.1f MS", s->dusk ? "DUSK" : "DAY", (double)height,
              s->wooded ? "A CLEARING IN A WOOD" : "NO WOOD FOUND: IN THE OPEN", (double)g_frame_ms);
-    font_draw_text(r, drawn ? line : "NO LIT PASS HERE (NO GPU): NOTHING 3D IS DRAWN", vec2(HUD_X, HUD_Y), HUD_SIZE, FONT_ALIGN_LEFT, HUD_TEXT);
+    lab_text(r, drawn ? line : "NO LIT PASS HERE (NO GPU): NOTHING 3D IS DRAWN", vec2(HUD_X, HUD_Y), HUD_SIZE, FONT_ALIGN_LEFT, HUD_TEXT);
     snprintf(line, sizeof line, "NEAR %d MID %d FULL %d THIN %d GRASS %d  CELLS %d/%d  JOBS %d  ROOMS %d+%d  STARVED %d",
              g_drawn.copies[FLORA3_NEAR], g_drawn.copies[FLORA3_MID], g_drawn.copies[FLORA3_FULL], g_drawn.copies[FLORA3_THIN], g_drawn.cover,
              st->ready[0] + st->ready[1] + st->ready[2] + st->ready[3], st->cells[0] + st->cells[1] + st->cells[2] + st->cells[3],
              st->jobs_pending, st->rooms_used[0], st->rooms_used[1], st->starved);
-    if (drawn) font_draw_text(r, line, vec2(HUD_X, HUD_Y + HUD_STEP), HUD_SIZE, FONT_ALIGN_LEFT, HUD_TEXT);
-    font_draw_text(r, "ALT: DAY / DUSK   FIRE: FLY DOWN AGAIN   LOOK: TURN", vec2(HUD_X, HUD_Y + HUD_STEP * 2.0f), HUD_SIZE, FONT_ALIGN_LEFT,
+    if (drawn) lab_text(r, line, vec2(HUD_X, HUD_Y + HUD_STEP), HUD_SIZE, FONT_ALIGN_LEFT, HUD_TEXT);
+    lab_text(r, "ALT: DAY / DUSK   FIRE: FLY DOWN AGAIN   LOOK: TURN", vec2(HUD_X, HUD_Y + HUD_STEP * 2.0f), HUD_SIZE, FONT_ALIGN_LEFT,
                    HUD_DIM);
 }
 

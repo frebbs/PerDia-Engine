@@ -15,8 +15,9 @@
 
 static const float RADIUS = 6.0f, AHEAD = 0.4f, TURN_STEP = 0.1f;   /* metres; radians round the circle; radians per tick */
 
-void demo_bot_input(const World *w, Input *in, Uint64 tick)
+void demo_bot_input(const World *w, int player, Input *in, Uint64 tick)
 {
+    (void)player;   /* one player */
     for (int a = 0; a < ACTION_COUNT; a++) {
         in->was_down[a] = in->down[a];
         in->down[a] = false;

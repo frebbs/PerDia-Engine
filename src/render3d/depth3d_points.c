@@ -50,6 +50,10 @@ bool depth3_points(Depth3 *d, const Depth3Points *set)
         d->points_dropped++;
         return false;
     }
+    if (set->strip >= 2 && depth3_points_segments(set) == 0) {   /* lines, but not a whole number of runs */
+        d->points_dropped++;
+        return false;
+    }
     struct Depth3PointsPass *p = d->points;
     Depth3Points copy = *set;   /* a copy: the caller's may go (its buffer is borrowed) */
     if (set->chunks != NULL) {
@@ -120,7 +124,8 @@ static void set4(float row[4], Vec3 xyz, float w)
     row[0] = xyz.x; row[1] = xyz.y; row[2] = xyz.z; row[3] = w;
 }
 
-void depth3_points_pack(const Depth3Points *set, const Basis3 *view, float fov_x, Uint32 width, Depth3PointsUniforms *out)
+void depth3_points_pack(const Depth3Points *set, const Basis3 *view, float fov_x, Uint32 width, Uint32 height,
+                        Depth3PointsUniforms *out)
 {
     SDL_memset(out, 0, sizeof *out);   /* sizeof *out: the struct's size, not the pointer's */
     /* '> 0' is false for a NaN too: the defaults then. */
@@ -137,6 +142,36 @@ void depth3_points_pack(const Depth3Points *set, const Basis3 *view, float fov_x
         out->chunk[2] = set->chunk_count;
         out->chunk[3] = set->first;   /* chunk[1], the set's first row, is the pass's to fill */
     }
+    out->screen[0] = (float)width * 0.5f;
+    out->screen[1] = (float)height * 0.5f;
+    const Uint32 pieces = depth3_points_segments(set);
+    if (pieces > 0) {
+        out->strip[0] = set->strip;
+        out->strip[1] = pieces / (set->count / set->strip);   /* pieces a run */
+        out->strip[2] = set->closed ? 1u : 0u;
+        out->strip[3] = set->first;
+    }
+}
+
+Uint32 depth3_points_segments(const Depth3Points *set)
+{
+    if (set->strip < 2 || set->count == 0 || set->count % set->strip != 0) return 0;
+    const Uint32 runs = set->count / set->strip;
+    return runs * (set->closed ? set->strip : set->strip - 1u);
+}
+
+bool depth3_points_segment(const Depth3Points *set, Uint32 s, Uint32 *a, Uint32 *b)
+{
+    *a = *b = 0;
+    if (s >= depth3_points_segments(set)) return false;
+    /* engine_lines3d.vert's sums, in the same whole numbers: which run, which
+     * piece of it, and its next point (the run's first again past its last). */
+    const Uint32 per_run = set->closed ? set->strip : set->strip - 1u;
+    const Uint32 run = s / per_run, j = s % per_run;
+    const Uint32 start = set->first + run * set->strip;
+    *a = start + j;
+    *b = start + (j + 1u == set->strip ? 0u : j + 1u);
+    return true;
 }
 
 Uint32 depth3_points_chunk_row(const Depth3Points *set, Uint32 row, Uint32 k)

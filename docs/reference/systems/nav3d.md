@@ -5,9 +5,10 @@
 **Contents**
 
 - [About](#about) · [Example](#example)
-- Types: [`Nav3dWhy`](#nav3dwhy), [`Nav3dReason`](#nav3dreason), [`Nav3dTrace`](#nav3dtrace), [`Nav3dWorld`](#nav3dworld), [`Nav3dConfig`](#nav3dconfig), [`NavNode3d`](#navnode3d), [`Nav3d`](#nav3d)
-- Constants: [`NAV3D_MAX_SIDE`](#nav3d_max_side-nav3d_max_columns-nav3d_max_layers-), [`NAV3D_MAX_COLUMNS`](#nav3d_max_side-nav3d_max_columns-nav3d_max_layers-), [`NAV3D_MAX_LAYERS`](#nav3d_max_side-nav3d_max_columns-nav3d_max_layers-), [`NAV3D_MAX_NODES`](#nav3d_max_side-nav3d_max_columns-nav3d_max_layers-), [`NAV3D_DIRS`](#nav3d_max_side-nav3d_max_columns-nav3d_max_layers-), [`NAV3D_FLOW_SLOTS`](#nav3d_max_side-nav3d_max_columns-nav3d_max_layers-), [`NAV3D_MAX_FLOORS`](#nav3d_max_side-nav3d_max_columns-nav3d_max_layers-), [`NAV3D_EDGE`](#nav3d_edge)
-- Functions: [`nav3d_config_default`](#nav3d_config_default), [`nav3d_dir_x`](#nav3d_dir_x), [`nav3d_dir_z`](#nav3d_dir_z), [`nav3d_opposite`](#nav3d_opposite), [`nav3d_link_target`](#nav3d_link_target), [`nav3d_step_cost`](#nav3d_step_cost), [`nav3d_build`](#nav3d_build), [`nav3d_build_begin`](#nav3d_build_begin-nav3d_build_step), [`nav3d_build_step`](#nav3d_build_begin-nav3d_build_step), [`nav3d_find`](#nav3d_find), [`nav3d_pos`](#nav3d_pos), [`nav3d_nearest`](#nav3d_nearest), [`nav3d_nearest_reachable`](#nav3d_nearest_reachable), [`nav3d_line`](#nav3d_line), [`nav3d_select`](#nav3d_select), [`nav3d_reach`](#nav3d_reach), [`nav3d_budget`](#nav3d_budget), [`nav3d_known`](#nav3d_known), [`nav3d_flow`](#nav3d_flow), [`nav3d_walk`](#nav3d_walk), [`nav3d_downhill`](#nav3d_downhill), [`nav3d_why_stand`](#nav3d_why_stand), [`nav3d_why_link`](#nav3d_why_link), [`nav3d_why_unreached`](#nav3d_why_unreached), [`nav3d_reason_text`](#nav3d_reason_text)
+- Types: [`Nav3dWhy`](#nav3dwhy), [`Nav3dReason`](#nav3dreason), [`Nav3dTrace`](#nav3dtrace), [`Nav3dWorld`](#nav3dworld), [`Nav3dConfig`](#nav3dconfig), [`NavNode3d`](#navnode3d), [`Nav3dSearchRow`](#nav3dsearchrow), [`Nav3dSearch`](#nav3dsearch), [`Nav3d`](#nav3d)
+- Constants: [`NAV3D_MAX_SIDE`](#nav3d_max_side-nav3d_max_columns-nav3d_max_layers-), [`NAV3D_MAX_COLUMNS`](#nav3d_max_side-nav3d_max_columns-nav3d_max_layers-), [`NAV3D_MAX_LAYERS`](#nav3d_max_side-nav3d_max_columns-nav3d_max_layers-), [`NAV3D_MAX_NODES`](#nav3d_max_side-nav3d_max_columns-nav3d_max_layers-), [`NAV3D_DIRS`](#nav3d_max_side-nav3d_max_columns-nav3d_max_layers-), [`NAV3D_FLOW_SLOTS`](#nav3d_max_side-nav3d_max_columns-nav3d_max_layers-), [`NAV3D_FIELDS`](#nav3d_max_side-nav3d_max_columns-nav3d_max_layers-), [`NAV3D_NEW_SEARCHES`](#nav3d_max_side-nav3d_max_columns-nav3d_max_layers-), [`NAV3D_MAX_FLOORS`](#nav3d_max_side-nav3d_max_columns-nav3d_max_layers-), [`NAV3D_EDGE`](#nav3d_edge)
+- Functions: [`nav3d_config_default`](#nav3d_config_default), [`nav3d_dir_x`](#nav3d_dir_x), [`nav3d_dir_z`](#nav3d_dir_z), [`nav3d_opposite`](#nav3d_opposite), [`nav3d_link_target`](#nav3d_link_target), [`nav3d_step_cost`](#nav3d_step_cost), [`nav3d_build`](#nav3d_build), [`nav3d_build_begin`](#nav3d_build_begin-nav3d_build_step), [`nav3d_build_step`](#nav3d_build_begin-nav3d_build_step), [`nav3d_build_map`](#nav3d_build_map-nav3d_build_map_begin), [`nav3d_build_map_begin`](#nav3d_build_map-nav3d_build_map_begin), [`nav3d_relink_box`](#nav3d_relink_box), [`nav3d_find`](#nav3d_find), [`nav3d_pos`](#nav3d_pos), [`nav3d_nearest`](#nav3d_nearest), [`nav3d_nearest_reachable`](#nav3d_nearest_reachable), [`nav3d_line`](#nav3d_line), [`nav3d_select`](#nav3d_select), [`nav3d_reach`](#nav3d_reach), [`nav3d_budget`](#nav3d_budget), [`nav3d_known`](#nav3d_known), [`nav3d_flow`](#nav3d_flow), [`nav3d_walk`](#nav3d_walk), [`nav3d_downhill`](#nav3d_downhill), [`nav3d_follow`](#nav3d_follow), [`nav3d_select_followed`](#nav3d_select_followed), [`nav3d_map_key`](#nav3d_map_key), [`nav3d_search_reset`](#nav3d_search_reset), [`nav3d_search_live`](#nav3d_search_live), [`nav3d_search_add`](#nav3d_search_add), [`nav3d_search_restored`](#nav3d_search_restored), [`nav3d_search_copy`](#nav3d_search_copy), [`nav3d_why_stand`](#nav3d_why_stand), [`nav3d_why_link`](#nav3d_why_link), [`nav3d_why_unreached`](#nav3d_why_unreached), [`nav3d_reason_text`](#nav3d_reason_text)
+- Variables: [`nav3d_why_rule`](#nav3d_why_rule)
 - [Macros](#macros): `NAV3D_FAR`
 
 ## About
@@ -25,7 +26,9 @@ Monsters that walk to the player round walls, up stairs and off ledges need a ma
   body can walk from one to the other: a step up of at most step_height
   (stairs, ramps), or a drop of at most max_drop (off a ledge: a drop is
   one way), with nothing in the way (the box swept from one to the other);
-- no link through a BARRIER box the game names (a locked door);
+- no link through a BARRIER box the game names (a locked door); when a
+  barrier comes or goes (the door is unlocked, or shuts for good), the
+  links round it alone are made again (nav3d_relink_box), not the map;
 - an EDGE flag on a node that cannot walk level to all 8 round it: the
   foot of a wall, the rim of a pit, the side of a bridge. A step from an
   edge costs more (edge_cost), so paths keep to the middle of a bridge.
@@ -33,13 +36,17 @@ Monsters that walk to the player round walls, up stairs and off ledges need a ma
 
 THE WAY: a FLOW FIELD. Dijkstra's search, run backwards from a target node, gives every node the length of the shortest walk from it to the target. A monster anywhere then only steps to the neighbour whose walk is shortest (nav3d_downhill), and every monster shares one search. NAV3D_FLOW_SLOTS fields are KEPT, each with its own target, and each search goes only as far as it is needed (nav3d_reach) and goes on later from where it stopped, with a budget of nodes per tick (nav3d_budget).
 
+THE FOLLOWED TARGET: a target that MOVES (the player) is on a new node several times a second, and a new search for each node would be thrown away before it came as far as the monsters (a crowd of chasers each holding the node it last asked for stood still). So one moving target per map has two fields of its own (nav3d_follow, called once a tick with the target's node): the monsters READ the newest whole one, while the other is SEARCHED, under the budget, towards where the target is now; once whole it is read instead, and the next search begins. A monster the new search has already reached (the near ones: the search goes nearest first) reads the new one at once (nav3d_select_followed). The cost is bounded (the budget) and nothing is thrown away; a far monster follows a field at most one whole search old, which still leads to where the target just was.
+
 Building can be spread over several ticks (nav3d_build_begin and nav3d_build_step): until it is whole the map answers as an empty one.
+
+THE MAP AND THE SEARCH STATE. A Nav3d is two parts: the MAP (the grid, the nodes, the links), which the same world always builds the same, and the SEARCH STATE (Nav3d.search: the flow fields, their queues, the kept and followed targets), which is how far the walkers' searches have got. A mid-level save keeps the search state alone (nav3d_search_add: only its rows for the map's nodes, about 48 bytes a node); a load decodes it, then builds the map again from the level with nav3d_build_map (which, unlike nav3d_build, keeps the search state), and nav3d_search_restored checks the state was saved with this very map (nav3d_map_key) and empties it if not, so a state is never read against another map's nodes. Decided 2026-12-18: before, the two were one block and a save held the whole 4.3 MB.
 
 WHY NOT: a map is silent about what it leaves out: a doorway too low for the body and a stair too steep are only seen when something cannot be walked to. For a level tool (or a level's test) nav3d_why_unreached says where the map stops short of a place and why, with the measure ("the headroom is too low (1.50 m, a body needs 1.82 m)"); nav3d_why_stand and nav3d_why_link ask about one column and one step. They ask the world again with the build's own rules and change none.
 
-Ownership: a Nav3d is plain data (fixed arrays, no pointers, no malloc: about 4.3 MB, so it lives in a static World or is 'static' itself, never on the stack). Building it is pure: the same world and config always give the same map. Node and column numbers are 16-bit (Uint16) to keep it small. The Nav3dWorld (the game's answers, with its user pointer) is passed to each build call and never kept: nothing in a Nav3d points anywhere.
+Ownership: a Nav3d is plain data (fixed arrays, no pointers, no malloc: about 4.3 MB, of which the search state is about 3.1 MB and the map about 1.2 MB, so it lives in a static World or is 'static' itself, never on the stack). Building it is pure: the same world and config always give the same map. Node and column numbers are 16-bit (Uint16) to keep it small. The Nav3dWorld (the game's answers, with its user pointer) is passed to each build call and never kept: nothing in a Nav3d points anywhere.
 
-Used by halls/ (its walkers find the player round the halls' walls and a keyed door) through systems/walker3d.h, which asks the map for the way; a game with its own monsters calls the finding and flow functions itself. The pattern: a config struct with an engine default (nav3d_config_default) that the game edits, a build from the game's answers, then queries. The map is rebuilt whole when the level changes; the flow fields are kept until the next build.
+Used by halls/ (its walkers find the player round the halls' walls and a keyed door) through systems/walker3d.h, which asks the map for the way; a game with its own monsters calls the finding and flow functions itself. The pattern: a config struct with an engine default (nav3d_config_default) that the game edits, a build from the game's answers, then queries. The map is rebuilt whole when the level changes; a barrier that comes or goes relinks the columns round it (nav3d_relink_box). The flow fields are kept until the next build, or until a relink changes a link one of them used.
 
 ## Example
 
@@ -72,7 +79,9 @@ enum {
     NAV3D_MAX_LAYERS = 4,                              /* nodes in one column at most (2 bits each in a link) */
     NAV3D_MAX_NODES = 65535,
     NAV3D_DIRS = 8,                                    /* the columns round a column: E, NE, N, NW, W, SW, S, SE */
-    NAV3D_FLOW_SLOTS = 6,                              /* flow fields kept at once (see Nav3d.flows) */
+    NAV3D_FLOW_SLOTS = 4,                              /* flow fields kept at once for nav3d_select (see Nav3dSearch) */
+    NAV3D_FIELDS = NAV3D_FLOW_SLOTS + 2,               /* ... and the followed target's two (nav3d_follow) */
+    NAV3D_NEW_SEARCHES = 1,                            /* new searches nav3d_select may begin a tick, under a budget */
     NAV3D_MAX_FLOORS = 16,                             /* floors a column may offer (Nav3dWorld.floors) */
 };
 ```
@@ -199,9 +208,46 @@ typedef struct NavNode3d {
 } NavNode3d;
 ```
 
+### `Nav3dSearchRow`
+
+The search state of one index i (0 .. node_count - 1), for every field s: the field's walk at NODE i, the node at place i of the field's queue, and where NODE i sits in that queue. One row an index (not one array a field) so that the state of a map of N nodes is the first N rows: a front part, saved alone (nav3d_search_add). 4 x 6 + 2 x 6 + 2 x 6 = 48 bytes.
+
+```c
+typedef struct Nav3dSearchRow {
+    float  walk[NAV3D_FIELDS];       /* metres of walk from node i to field s's target */
+    Uint16 heap[NAV3D_FIELDS];       /* field s's queue, a binary heap of node numbers, nearest first: its place i */
+    Uint16 heap_pos[NAV3D_FIELDS];   /* where node i is in field s's queue (0xFFFF: not there) */
+} Nav3dSearchRow;
+```
+
+### `Nav3dSearch`
+
+THE SEARCH STATE: everything the flow fields' searches hold between ticks, apart from the map they search. It depends on the map (node numbers) and on how far each search has got, so it is the part of a Nav3d a mid-level save keeps; the map is built again from the level (or kept). Only rows 0 .. node_count - 1 hold anything (nav3d_search_live). Read and written only by systems/nav3d_flow.c and the functions below.
+
+```c
+typedef struct Nav3dSearch {
+    Uint64  map_key;                         /* the map it was saved with (nav3d_search_add; nav3d_map_key) */
+    int     rows;                            /* the rows saved with it: the map's node_count then */
+    /* The flow fields. The first NAV3D_FLOW_SLOTS are KEPT, each leading to its own target node, so walkers with different goals share the searches already made; a new target takes the slot used longest ago. The last two are the followed target's (nav3d_follow), never lent to another. */
+    int     flow_target;                     /* the CURRENT field's target, -1 none yet */
+    int     flow_slot;                       /* which field it is */
+    int     flow_targets[NAV3D_FIELDS];      /* each field's target, -1 empty */
+    Uint32  flow_used[NAV3D_FLOW_SLOTS];     /* when each kept slot was last asked for (a counter) */
+    Uint32  flow_clock;                      /* that counter */
+    int     follow_front;                    /* the followed target's field read now (whole, or the first), -1 none */
+    int     follow_back;                     /* ... and the one being searched towards its newer node, -1 none */
+    int     heap_count[NAV3D_FIELDS];        /* each field's queue: its length (a search goes on later from where it stopped) */
+    int     search_budget;                   /* nodes nav3d_reach may still take out; -1: no limit */
+    int     new_searches;                    /* searches nav3d_select began since the last nav3d_budget */
+    Nav3dSearchRow row[NAV3D_MAX_NODES];     /* the per-node state; rows 0 .. node_count - 1 are live */
+} Nav3dSearch;
+```
+
 ### `Nav3d`
 
 The whole map and its flow fields: fixed arrays only, filled by the build and read by the queries. Owned by the caller (static: it is large); every function takes it by pointer, and the read-only ones take it const.
+
+TWO PARTS. The MAP (every field before 'search': the grid, the nodes and links, and a query's own queue, scratch and seen, which is empty between calls) is a pure function of the world and the config: a game builds it again from the level. The SEARCH STATE ('search') is what the walkers' searches hold between ticks: nav3d_search_add saves it alone, nav3d_search_restored checks it against the map after a load, nav3d_search_reset empties it and nav3d_search_copy copies it.
 
 ```c
 typedef struct Nav3d {
@@ -218,20 +264,9 @@ typedef struct Nav3d {
     int         dropped;                     /* nodes refused (a full array or column): should stay 0 */
     int         build_step;                  /* a build spread over ticks: the blocks done so far ... */
     int         build_steps;                 /* ... of these (nav3d_build_step) */
-    /* The flow fields. Several are KEPT, each leading to its own target node, so walkers with different goals share the searches already made. A new target takes the slot used longest ago. */
-    int     flow_target;                     /* the CURRENT field's target, -1 none yet */
-    int     flow_slot;                       /* which of flows[] it is */
-    int     flow_targets[NAV3D_FLOW_SLOTS];  /* each slot's target, -1 empty */
-    Uint32  flow_used[NAV3D_FLOW_SLOTS];     /* when each slot was last asked for (a counter) */
-    Uint32  flow_clock;                      /* that counter */
-    float   flows[NAV3D_FLOW_SLOTS][NAV3D_MAX_NODES];   /* metres of walk from each node to the slot's target */
-    /* Each slot's search goes on later from where it stopped: its own queue. */
-    Uint16  heap[NAV3D_FLOW_SLOTS][NAV3D_MAX_NODES];      /* a binary heap of node numbers, nearest first */
-    Uint16  heap_pos[NAV3D_FLOW_SLOTS][NAV3D_MAX_NODES];  /* where each node is in it (0xFFFF: not there) */
-    int     heap_count[NAV3D_FLOW_SLOTS];
-    int     search_budget;                   /* nodes nav3d_reach may still take out; -1: no limit */
-    Uint16  scratch[NAV3D_MAX_NODES];        /* nav3d_nearest_reachable's own queue */
-    Uint8   seen[NAV3D_MAX_NODES];           /* and what it has met */
+    Uint16      scratch[NAV3D_MAX_NODES];    /* nav3d_nearest_reachable's own queue (empty between calls) */
+    Uint8       seen[NAV3D_MAX_NODES];       /* and what it has met (all 0 between calls) */
+    Nav3dSearch search;                      /* the search state: see above */
 } Nav3d;
 ```
 
@@ -306,6 +341,23 @@ void nav3d_build_begin(Nav3d *n, const Nav3dConfig *cfg);
 bool nav3d_build_step(Nav3d *n, const Nav3dWorld *w, int blocks);
 ```
 
+### `nav3d_build_map`, `nav3d_build_map_begin`
+
+The MAP alone, for a load: as nav3d_build and nav3d_build_begin (the same map, node for node), but the search state (n->search) is left exactly as it is, so a state just decoded into it survives the build; call nav3d_search_restored once the map is whole. Spread over ticks: nav3d_build_map_begin, then nav3d_build_step. While the map is not whole nothing reads the search state (the map answers as an empty one).
+
+```c
+void nav3d_build_map(Nav3d *n, const Nav3dConfig *cfg, const Nav3dWorld *w);
+void nav3d_build_map_begin(Nav3d *n, const Nav3dConfig *cfg);
+```
+
+### `nav3d_relink_box`
+
+RELINKS the columns round the box lo..hi (metres, a box in the world) on a built map: the links of every pair of columns a walk through the box could join are made again from the world's answers now (traces and barriers), and the edge flags beside them, with the same rules and in the same order as nav3d_build, so the map is the one a whole build would give, link for link and byte for byte. For a barrier that comes or goes (a locked door unlocked; Nav3dWorld.barrier answers the new way first): give its box. A solid that moves within the box (a door's slab, traced) is relinked too. What it does NOT change is the nodes: the floors under the columns and where a body can stand must be the same as at the build (a floor that comes or goes, a lift: build again). Every barrier that changed since the build (or the last relink) must lie in the boxes relinked. A flow field that had met the columns is made new (a kept one is searched again when next selected, the followed target's at once); the others are kept, and still right. The cost is the box's columns (and two round it), not the map's: no allocation; the world's region hook (if any) is told the area first. An unbuilt map (or one whose spread build is under way) is left alone: its build reads the barriers when it ends. 'w' is only read.
+
+```c
+void nav3d_relink_box(Nav3d *n, const Nav3dWorld *w, Vec3 lo, Vec3 hi);
+```
+
 **Finding nodes**
 
 ### `nav3d_find`
@@ -352,7 +404,7 @@ bool nav3d_line(const Nav3d *n, int from_node, Vec3 from, Vec3 to, int to_node);
 
 ### `nav3d_select`
 
-Makes the CURRENT field the one leading to 'target': a kept one if there is one, else a new one in the slot used longest ago, its search only begun.
+Makes the CURRENT field the one leading to 'target': a kept one if there is one, else a new one in the slot used longest ago, its search only begun. Beginning one clears a whole field (every node), a cost the node budget does not count, so under a budget (nav3d_budget of 0 or more) at most NAV3D_NEW_SEARCHES begin a tick: past that there is NO current field this tick (nav3d_known is false, the walk NAV3D_FAR; a walker waits a tick).
 
 ```c
 void nav3d_select(Nav3d *n, int target);
@@ -368,7 +420,7 @@ void nav3d_reach(Nav3d *n, int node);
 
 ### `nav3d_budget`
 
-Limits how many nodes the nav3d_reach calls from now on may take out, in all (-1: no limit, as after a build). A game sets it each tick, so a search across a big map is spread over a few ticks; nav3d_flow ignores it.
+Limits how many nodes the nav3d_reach calls from now on may take out, in all (-1: no limit, as after a build), and lets nav3d_select begin NAV3D_NEW_SEARCHES new searches again. A game sets it each tick, so a search across a big map is spread over a few ticks; nav3d_flow ignores it.
 
 ```c
 void nav3d_budget(Nav3d *n, int nodes);
@@ -406,6 +458,70 @@ The flow's next node from 'node': the linked neighbour with the shortest walk to
 int nav3d_downhill(const Nav3d *n, int node);
 ```
 
+### `nav3d_follow`
+
+THE FOLLOWED TARGET (see the file's comment): 'target' is the node the moving target stands on now; call it once a tick (a second call in a tick with the same node does no harm). The first call begins its field; after that, when the target is on another node and no search is under way, a search towards that node begins in the other field; each call goes on with the search under way (the budget: nav3d_budget, spent before the walkers' nav3d_reach), and once it is whole it is the field read. One followed target per map. A target off the map (-1) changes nothing.
+
+```c
+void nav3d_follow(Nav3d *n, int target);
+```
+
+### `nav3d_select_followed`
+
+Makes the CURRENT field the followed target's, for a walker on 'node': the newer search if it has already reached 'node', else the one read. Then nav3d_reach, nav3d_known, nav3d_walk and nav3d_downhill answer for it as for a selected one. Before any nav3d_follow there is none (the walk is NAV3D_FAR, not known).
+
+```c
+void nav3d_select_followed(Nav3d *n, int node);
+```
+
+### `nav3d_map_key`
+
+A stable 64-bit key of the MAP (its numbers, its grid, every node and link; not the search state): two maps with the same key are the same map, node for node. The same on every run of the same build. 0 for an unbuilt map.
+
+```c
+Uint64 nav3d_map_key(const Nav3d *n);
+```
+
+### `nav3d_search_reset`
+
+Empties the search state (every field, the kept and followed targets, the budget), as a build does, and keeps the map.
+
+```c
+void nav3d_search_reset(Nav3d *n);
+```
+
+### `nav3d_search_live`
+
+The bytes at the front of n->search that hold its state now: the fixed part and the rows of the map's node_count nodes.
+
+```c
+size_t nav3d_search_live(const Nav3d *n);
+```
+
+### `nav3d_search_add`
+
+Adds the search state to a snapshot set as block 'name', with its live size (snap_set_add_live): only the rows of the map's nodes are written. First stamps it with the map (nav3d_map_key and the node count), so a load can tell. Use the same call to build the set a decode reads into. False as snap_set_add.
+
+```c
+bool nav3d_search_add(Nav3d *n, SnapSet *set, const char *name);
+```
+
+### `nav3d_search_restored`
+
+After a snapshot was decoded into n->search, and the map was built again for the world as loaded with nav3d_build_map (nav3d_build would empty the state) or kept: true if the search state was saved with this very map (the same key and node count) and every number in it is in range, so the searches go on exactly as they would have. Otherwise the search state is emptied (nav3d_search_reset: the walkers search again), false. Never reads past the map's nodes.
+
+```c
+bool nav3d_search_restored(Nav3d *n);
+```
+
+### `nav3d_search_copy`
+
+Copies the search state of 'src' into 'dst', whole, when the two are the same map (nav3d_map_key): true. Otherwise dst's search state is emptied: false. The maps are untouched. For a checkpoint kept in memory beside a Nav3d (about 3.1 MB copied).
+
+```c
+bool nav3d_search_copy(Nav3d *dst, const Nav3d *src);
+```
+
 **Why not**
 
 ### `nav3d_why_stand`
@@ -426,10 +542,18 @@ Nav3dWhy nav3d_why_link(const Nav3d *n, const Nav3dWorld *w, int node, int d, Na
 
 ### `nav3d_why_unreached`
 
-True if 'to' (a body's feet) can be walked to from 'from'. False: '\*out' says where the map stops short of it and why: of all the steps the map refuses from the nodes that CAN be reached, the one that would end nearest 'to' (a doorway too low for the body, a stair too steep). Uses the map's own queue (Nav3d.scratch), as nav3d_nearest_reachable.
+True if 'to' (a body's feet) can be walked to from 'from'. False: '\*out' says where the map stops short of it and why: of all the steps the map refuses from the nodes that CAN be reached, the one that would end nearest 'to' (a doorway too low for the body, a stair too steep). Uses the map's own queue (Nav3d.scratch), as nav3d_nearest_reachable. The answer is noted in the attached why log too (core/why.h, nav3d_why_rule: who is 'from', the choice REACHED or STOPS_SHORT, the reason a Nav3dWhy, the numbers 'have', 'need' and the node it stops at), so a tool that asks after a walker's NO_WAY (walker3_path_rule) finds its answer beside it.
 
 ```c
 bool nav3d_why_unreached(Nav3d *n, const Nav3dWorld *w, int from, Vec3 to, Nav3dReason *out);
+```
+
+### `nav3d_why_rule`
+
+The rule nav3d_why_unreached notes under: its choices (0 REACHED, 1 STOPS_SHORT) and its reasons, the Nav3dWhy values by name.
+
+```c
+extern const WhyRule nav3d_why_rule;
 ```
 
 ### `nav3d_reason_text`

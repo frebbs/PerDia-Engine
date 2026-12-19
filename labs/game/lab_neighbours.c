@@ -421,14 +421,14 @@ static void draw_check_line(Renderer *r, float y)
     for (int h = 0; h < 2; h++) all = all && g.ran[SCANS + h] && g.grid_check[h].passed;
     SDL_snprintf(text, sizeof text, "GPU VS CPU: 3 SCANS, A UNIFORM AND A HASHED GRID OF 100,000 (%llu PAIRS): %s",
                  (unsigned long long)(g.grid_check[0].pairs + g.grid_check[1].pairs), all ? "ALL THE SAME" : "DIFFERENT");
-    font_draw_text(r, text, vec2(HUD_X, y), HUD_SIZE, FONT_ALIGN_LEFT, all ? GOOD : BAD);
+    lab_text(r, text, vec2(HUD_X, y), HUD_SIZE, FONT_ALIGN_LEFT, all ? GOOD : BAD);
 }
 
 /* The timings' line (after ALT). */
 static void draw_timing_line(const LabNeighbours *s, Renderer *r, float y)
 {
     if (s->timings == 0 || g.timed == 0) {
-        font_draw_text(r, "ALT: TIME 256K, 1M AND 4M PARTICLES (THE FRAME WAITS)", vec2(HUD_X, y), HUD_SIZE,
+        lab_text(r, "ALT: TIME 256K, 1M AND 4M PARTICLES (THE FRAME WAITS)", vec2(HUD_X, y), HUD_SIZE,
                        FONT_ALIGN_LEFT, HUD_DIM);
         return;
     }
@@ -440,7 +440,7 @@ static void draw_timing_line(const LabNeighbours *s, Renderer *r, float y)
                              g.timing[i][0].build_ms, g.timing[i][0].search_ms, g.timing[i][1].build_ms,
                              g.timing[i][1].search_ms);
     }
-    font_draw_text(r, text, vec2(HUD_X, y), HUD_SIZE * 0.8f, FONT_ALIGN_LEFT, HUD_TEXT);
+    lab_text(r, text, vec2(HUD_X, y), HUD_SIZE * 0.8f, FONT_ALIGN_LEFT, HUD_TEXT);
 }
 
 static void draw_hud(const LabNeighbours *s, Renderer *r, bool live)
@@ -450,15 +450,15 @@ static void draw_hud(const LabNeighbours *s, Renderer *r, bool live)
     char first[200];
     SDL_snprintf(first, sizeof first, "%d SPHERES. A %u X %u X %u GRID BUILT ON THE GPU %d TIMES A SECOND. "
                  "BLUE ALONE, RED CROWDED", PARTICLES, GRID.dims[0], GRID.dims[1], GRID.dims[2], STEP_RATE);
-    font_draw_text(r, first, vec2(HUD_X, HUD_Y), HUD_SIZE, FONT_ALIGN_LEFT, HUD_TEXT);
+    lab_text(r, first, vec2(HUD_X, HUD_Y), HUD_SIZE, FONT_ALIGN_LEFT, HUD_TEXT);
     if (live) {
         draw_check_line(r, HUD_Y + HUD_STEP);
         draw_timing_line(s, r, HUD_Y + 2.0f * HUD_STEP);
     } else {
-        font_draw_text(r, "NO GPU HERE: NOTHING TO STEP, CHECK OR TIME", vec2(HUD_X, HUD_Y + HUD_STEP), HUD_SIZE,
+        lab_text(r, "NO GPU HERE: NOTHING TO STEP, CHECK OR TIME", vec2(HUD_X, HUD_Y + HUD_STEP), HUD_SIZE,
                        FONT_ALIGN_LEFT, HUD_DIM);
     }
-    font_draw_text(r, "FIRE: SPLASH   LEFT/RIGHT: TILT   UP: THE DAM AGAIN   ALT: TIME", vec2(HUD_X, HUD_Y + 3.0f * HUD_STEP),
+    lab_text(r, "FIRE: SPLASH   LEFT/RIGHT: TILT   UP: THE DAM AGAIN   ALT: TIME", vec2(HUD_X, HUD_Y + 3.0f * HUD_STEP),
                    HUD_SIZE, FONT_ALIGN_LEFT, HUD_DIM);
 }
 

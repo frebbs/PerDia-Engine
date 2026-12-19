@@ -56,12 +56,12 @@ DialogueConfig dialogue_config_default(void)
 /* ---- Small helpers ------------------------------------------------------ */
 
 /* Pushes one of the game's events (EVT_COUNT: the game wants none). Only
- * type, value and x are filled; a '{ ... }' initialiser zeroes the rest.
+ * type and value are filled (no place: heard centred); a '{ ... }' initialiser zeroes the rest.
  * 'events' may be NULL (a caller that wants none). */
 static void emit(EventQueue *events, EventType type, int value)
 {
     if (events == NULL || type == EVT_COUNT) return;
-    GameEvent e = { .type = type, .value = value, .x = (float)GAME_WIDTH * 0.5f };
+    GameEvent e = { .type = type, .value = value };   /* EVENT_PLACE_NONE: centred */
     events_push(events, &e);
 }
 

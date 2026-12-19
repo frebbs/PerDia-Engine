@@ -13,6 +13,9 @@
  *     | SLOT 2    EMPTY                                          |
  *       OVERWRITE SLOT 1?   WHAT IS STORED THERE IS LOST    NO  YES
  *
+ * A list opened as a plain question (SLOT_LIST_ASK) has no rows: only that
+ * panel, with the game's own two lines.
+ *
  * It only reads the SlotList. Every place comes from slot_list.h's measures
  * and the box the caller placed it in.
  * ============================================================================= */
@@ -91,10 +94,12 @@ static void draw_confirm(Renderer *r, const SlotList *l)
     band(r, b, color_with_alpha(t->panel, 0.92f));
     outline(r, b, t->line_width, color_with_alpha(t->warning, 0.9f));
     char text[SLOT_LIST_LINE + 32];
-    (void)snprintf(text, sizeof text, "%s %s %d?", GAME_WORD_SLOT_OVERWRITE, GAME_WORD_SLOT, l->rows[l->cursor].number);
+    const bool ask = l->mode == SLOT_LIST_ASK;
+    if (ask) (void)snprintf(text, sizeof text, "%s", l->question);
+    else (void)snprintf(text, sizeof text, "%s %s %d?", GAME_WORD_SLOT_OVERWRITE, GAME_WORD_SLOT, l->rows[l->cursor].number);
     const float gap = (float)SMALL * 0.9f, top = b.y + (b.h - (float)SIZE - gap - (float)SMALL) * 0.5f, x = b.x + (float)SLOT_LIST_INSET;
     screen_text(r, text, vec2(x, top), (float)SIZE, FONT_ALIGN_LEFT, t->warning);
-    screen_text(r, GAME_WORD_SLOT_OVERWRITE_NOTE, vec2(x, top + (float)SIZE + gap), (float)SMALL, FONT_ALIGN_LEFT, t->hint);
+    screen_text(r, ask ? l->note : GAME_WORD_SLOT_OVERWRITE_NOTE, vec2(x, top + (float)SIZE + gap), (float)SMALL, FONT_ALIGN_LEFT, t->hint);
     const char *const answers[2] = { GAME_WORD_SLOT_NO, GAME_WORD_SLOT_YES };
     for (int a = 0; a < 2; a++) {
         const ScreenBox ab = slot_list_answer_box(l, a);

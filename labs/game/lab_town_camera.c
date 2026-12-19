@@ -382,10 +382,10 @@ static void draw_hud(const LabTownCamera *s, const PlanetCam3 *c, Renderer *r, b
     snprintf(line, sizeof line, "DISTANCE %.0f M   EYE %.1f M UP   UNDER IT %.1f M   CLEAR BY %.1f M (LEAST %.1f)   TILT %.0f%s",
              c->distance, eye_up, roof, eye_up - roof, s->least_clear, c->tilt * 180.0 / SDL_PI_D,
              drawn ? (g_made ? "" : "   NO TOWN (SEE THE LOG)") : "   NO LIT PASS HERE (NO GPU)");
-    font_draw_text(r, line, vec2(HUD_X, HUD_Y), HUD_SIZE, FONT_ALIGN_LEFT, HUD_TEXT);
-    font_draw_text(r, "LEFT DRAG: GRAB (A BUILDING TOO)   WHEEL: ZOOM TO THE POINTER (A ROOF TOO)   RIGHT DRAG: TURN AND TILT",
+    lab_text(r, line, vec2(HUD_X, HUD_Y), HUD_SIZE, FONT_ALIGN_LEFT, HUD_TEXT);
+    lab_text(r, "LEFT DRAG: GRAB (A BUILDING TOO)   WHEEL: ZOOM TO THE POINTER (A ROOF TOO)   RIGHT DRAG: TURN AND TILT",
                    vec2(HUD_X, HUD_Y + HUD_STEP), HUD_SIZE, FONT_ALIGN_LEFT, HUD_DIM);
-    font_draw_text(r, "W A S D: PAN   LEFT, RIGHT: TURN   UP, DOWN: ZOOM   ALT: DAY / NIGHT", vec2(HUD_X, HUD_Y + HUD_STEP * 2.0f), HUD_SIZE,
+    lab_text(r, "W A S D: PAN   LEFT, RIGHT: TURN   UP, DOWN: ZOOM   ALT: DAY / NIGHT", vec2(HUD_X, HUD_Y + HUD_STEP * 2.0f), HUD_SIZE,
                    FONT_ALIGN_LEFT, HUD_DIM);
 }
 

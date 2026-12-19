@@ -235,12 +235,12 @@ static void draw_hud(const LabIsosurface *s, Renderer *r, bool drawn)
     char line[96];
     renderer_rect(r, vec2((float)GAME_WIDTH * 0.5f, HUD_Y + HUD_STEP * 0.8f), (float)GAME_WIDTH, HUD_STEP * 3.6f,
                   (Color){ 0, 0, 0, 0.55f });
-    font_draw_text(r, drawn ? "THE SKIN WHERE A FIELD EQUALS A LEVEL, LIT AS A SOLID (BLUE: ABOVE 0, ORANGE: BELOW)"
+    lab_text(r, drawn ? "THE SKIN WHERE A FIELD EQUALS A LEVEL, LIT AS A SOLID (BLUE: ABOVE 0, ORANGE: BELOW)"
                             : "NO LIT PASS HERE (NO GPU): NOTHING 3D IS DRAWN",
                    vec2(HUD_X, HUD_Y), HUD_SIZE, FONT_ALIGN_LEFT, HUD_TEXT);
     snprintf(line, sizeof line, "LEVEL: %s   FINISH: %s", LEVEL_WORDS[s->level], FINISH_WORDS[s->finish]);
-    font_draw_text(r, line, vec2(HUD_X, HUD_Y + HUD_STEP), HUD_SIZE, FONT_ALIGN_LEFT, HUD_DIM);
-    font_draw_text(r, "FIRE: THE NEXT LEVEL   ALT: THE NEXT FINISH   MOVE: CIRCLE FASTER",
+    lab_text(r, line, vec2(HUD_X, HUD_Y + HUD_STEP), HUD_SIZE, FONT_ALIGN_LEFT, HUD_DIM);
+    lab_text(r, "FIRE: THE NEXT LEVEL   ALT: THE NEXT FINISH   MOVE: CIRCLE FASTER",
                    vec2(HUD_X, HUD_Y + HUD_STEP * 2.0f), HUD_SIZE, FONT_ALIGN_LEFT, HUD_DIM);
 }
 

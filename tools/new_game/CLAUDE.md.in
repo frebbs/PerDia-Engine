@@ -13,7 +13,7 @@ tests and runs from the start.
 
 This repository holds the GAME only: `game/` (its code and lists), `data/` (tuning, achievements), `tests/`, later
 `assets/` and `tools/`. The engine (window, renderer, sound, menus, save files, the test runner) is its own repository,
-expected at `@ENGINE_DIR@` (or named with `-DPERDIA_ENGINE_DIR=`). CLion opens this folder's `CMakeLists.txt` directly.
+expected at `@ENGINE_DIR@` (or named with `-DPERDIA_ENGINE_DIR=`). CLion opens this folder's `CMakeLists.txt` directly.@SCIENCE_CLAUDE@
 
 ## The engine: read before writing
 - `@ENGINE_DIR@/docs/MAKING_A_GAME.md`: **the guide.** The files a game has, and a recipe for every engine feature.

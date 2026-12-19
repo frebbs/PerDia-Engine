@@ -5,8 +5,9 @@
  * blocks, the zero-run encoding's cost on an empty pool and its bound on
  * random data, set refusals, and every kind of damage (a flipped byte in each
  * region, every truncation, an extra byte, another key, another version,
- * another layout, a hostile run length), each of which must leave the blocks
- * exactly as they were. The file half is tested in a folder of its own beside
+ * another layout, an older format, a hostile run length), each of which
+ * must leave the blocks exactly as they were; a block saved by its live
+ * size (systems/snapshot.h, "LIVE SIZE"). The file half is tested in a folder of its own beside
  * the test program, and once with no path, as an unattended run has.
  * ============================================================================= */
 
@@ -279,7 +280,71 @@ static void test_key_version_layout(void)
     newer[4] = SNAP_FORMAT + 1;
     fix_header_crc(newer);
     CHECK(decode_untouched(&s, newer, n, &same) == SNAP_TOO_NEW && same);
+    /* An OLDER format (1, before a block had a live size): another layout, refused. */
+    memcpy(newer, g_bytes, n);
+    newer[4] = SNAP_FORMAT - 1;
+    fix_header_crc(newer);
+    CHECK(decode_untouched(&s, newer, n, &same) == SNAP_MISMATCH && same);
     CHECK(decode_untouched(&s, g_bytes, n, &same) == SNAP_OK);   /* and the hand CRC was right: unflipped bytes pass */
+}
+
+/* A pool filled from the front, saved by its live size: only the slots in
+ * use are written and counted by the bound, and a decode puts them back and
+ * zeros the rest, whatever the pool held, and whatever live size the set
+ * that decodes it has. */
+static void test_live(void)
+{
+    enum { SLOTS = 1000 };
+    static Thing pool[SLOTS], back[SLOTS];
+    int count = 3;
+    for (int i = 0; i < SLOTS; i++) pool[i] = (Thing){ i + 1, (float)i, -1.0f, "slot" };   /* every slot non-zero */
+    SnapSet s;
+    snap_set_begin(&s, 1, 5);
+    CHECK(snap_set_add(&s, "count", &count, sizeof count));
+    CHECK(snap_set_add_live(&s, "pool", pool, sizeof pool, (size_t)count * sizeof pool[0]));
+    const size_t bound = snap_set_bound(&s);
+    CHECK(bound < 3 * sizeof pool[0] * 2 + 200);   /* three slots' worth, not a thousand */
+    const size_t n = snap_encode(&s, g_bytes, sizeof g_bytes);
+    CHECK(n > 0 && n <= bound);
+
+    /* Decoded into a pool full of something else, and a set whose own live
+     * size is another (it is the encoder's): three slots back, zeros after. */
+    int count_back = 0;
+    SDL_memset(back, 0x6B, sizeof back);
+    SnapSet t;
+    snap_set_begin(&t, 1, 5);
+    CHECK(snap_set_add(&t, "count", &count_back, sizeof count_back));
+    CHECK(snap_set_add_live(&t, "pool", back, sizeof back, 0));
+    CHECK(snap_decode(&t, g_bytes, n) == SNAP_OK && count_back == 3);
+    CHECK(same_bytes(back, pool, 3 * sizeof pool[0]));
+    bool zeros = true;
+    for (size_t i = 3 * sizeof pool[0]; i < sizeof back; i++) zeros = zeros && ((const Uint8 *)back)[i] == 0;
+    CHECK(zeros);
+    /* The same bytes decode into a set that says the whole pool is live. */
+    snap_set_begin(&t, 1, 5);
+    CHECK(snap_set_add(&t, "count", &count_back, sizeof count_back));
+    CHECK(snap_set_add(&t, "pool", back, sizeof back));
+    CHECK(snap_decode(&t, g_bytes, n) == SNAP_OK);
+    /* Its layout is still the whole size: a pool of another size is refused. */
+    snap_set_begin(&t, 1, 5);
+    CHECK(snap_set_add(&t, "count", &count_back, sizeof count_back));
+    CHECK(snap_set_add_live(&t, "pool", back, sizeof back - sizeof back[0], 0));
+    CHECK(snap_decode(&t, g_bytes, n) == SNAP_MISMATCH);
+
+    /* Nothing live: the block comes back all zeros. */
+    snap_set_begin(&s, 1, 5);
+    CHECK(snap_set_add_live(&s, "pool", pool, sizeof pool, 0));
+    const size_t empty = snap_encode(&s, g_bytes, sizeof g_bytes);
+    CHECK(empty > 0 && empty <= snap_set_bound(&s));
+    SDL_memset(back, 0x6B, sizeof back);
+    snap_set_begin(&t, 1, 5);
+    CHECK(snap_set_add(&t, "pool", back, sizeof back));
+    CHECK(snap_decode(&t, g_bytes, empty) == SNAP_OK && back[0].id == 0 && back[SLOTS - 1].id == 0);
+
+    /* More live than the block: refused, the set unchanged. */
+    snap_set_begin(&s, 1, 5);
+    CHECK(!snap_set_add_live(&s, "pool", pool, sizeof pool, sizeof pool + 1) && s.count == 0);
+    CHECK(snap_set_add_live(&s, "pool", pool, sizeof pool, sizeof pool) && s.count == 1);   /* all of it: fine */
 }
 
 /* A hostile stream: a zero-run count that would write far past its block, a
@@ -294,8 +359,8 @@ static void test_hostile(void)
     Uint8 good[256];
     const size_t n = snap_encode(&s, good, sizeof good);
     REQUIRE(n > 0);
-    /* good: header 32, name len 1, 'd', size 4, enc_len 4, data (1 2 3 0 13), crc 4 */
-    const size_t enc_at = 32 + 1 + 1 + 4 + 4;
+    /* good: header 32, name len 1, 'd', size 4, live 4, enc_len 4, data (1 2 3 0 13), crc 4 */
+    const size_t enc_at = 32 + 1 + 1 + 4 + 4 + 4;
     CHECK(good[enc_at] == 1 && good[enc_at + 3] == 0 && good[enc_at + 4] == 13);
 
     /* Each attack replaces the encoded bytes (and so the encoded length and the
@@ -392,6 +457,7 @@ int main(void)
     test_set_refusals();
     test_damage();
     test_key_version_layout();
+    test_live();
     test_hostile();
     test_keys();
     test_files();

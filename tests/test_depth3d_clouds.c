@@ -316,7 +316,7 @@ static void test_matches_the_shader(void)
 
 static void test_uniforms(void)
 {
-    CHECK(sizeof(Depth3FragmentUniforms) == 1920u);
+    CHECK(sizeof(Depth3FragmentUniforms) == 1936u);   /* the cloud deck's eight rows, then the probes' one (depth3d_probes.h) */
     CHECK(offsetof(Depth3FragmentUniforms, clouds_shape) == 112u * 16u);
     CHECK(offsetof(Depth3FragmentUniforms, clouds_axis_z) == 119u * 16u);
     static Depth3Scene scene;   /* large (its lights): static */

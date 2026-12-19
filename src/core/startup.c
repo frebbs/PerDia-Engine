@@ -137,11 +137,28 @@ StartupCommand startup_parse_args(int argc, char **argv)
             if (i + 1 < argc && SDL_atoi(argv[i + 1]) > 0) g_check_frames = SDL_atoi(argv[++i]);
             continue;
         }
+        /* The headless tools: the first of their words on the line decides
+         * which, and the rest of the line is that tool's to read. */
+        if (SDL_strcmp(arg, "--playtest") == 0 || SDL_strcmp(arg, "--replay") == 0) return STARTUP_PLAYTEST;   /* the rest is playtest_main's */
+        if (SDL_strcmp(arg, "--dump") == 0 || SDL_strcmp(arg, "--why") == 0 || SDL_strcmp(arg, "--diff") == 0 || SDL_strcmp(arg, "--ticks") == 0) {
+            return STARTUP_WORLD_OPEN;   /* the rest is world_open_main's */
+        }
+#ifdef GAME_HEADLESS_WORD
+        if (SDL_strcmp(arg, GAME_HEADLESS_WORD) == 0) return STARTUP_GAME_TOOL;   /* the rest is the game's own */
+#endif
         const bool help = SDL_strcmp(arg, "--help") == 0 || SDL_strcmp(arg, "-h") == 0;
         if (!help) fprintf(stderr, "Unknown argument: %s\n", arg);
         printf("%s %s\n"
                "  --version    print the version and quit\n"
                "  --check [N]  start, draw N frames (120), quit: exit code 0 means it runs here\n"
+               "  --playtest   headless runs by an agent with a goal (--playtest --help: its options)\n"
+               "  --replay F   play the tape F headless and compare its fingerprint\n"
+               "  --dump DIR --at T1,T2   play headless; the World's dump and its decisions at those ticks\n"
+               "  --why RULE WHO TICK, --diff A B, --ticks N   why one decided, two dumps compared, a run's print\n"
+               "               (core/world_open.h)\n"
+#ifdef GAME_HEADLESS_HELP
+               GAME_HEADLESS_HELP
+#endif
                "  --help       this text\n", GAME_WINDOW_NAME, PERDIA_GAME_VERSION);
         return help ? STARTUP_EXIT_OK : STARTUP_EXIT_USAGE;
     }

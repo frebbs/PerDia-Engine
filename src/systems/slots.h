@@ -75,7 +75,9 @@
  * game's GAME_STARTED_UP hook (core/app.h): the save folder, or NULL in an
  * unattended run (a snapshot, a benchmark, a --check). With NULL every read
  * and write fails quietly and every slot is empty, so such a run never
- * touches the player's files. Writes are atomic (kv_write_file: a ".tmp"
+ * touches the player's files. A folder that may be READ but not written
+ * (the 'writable' the hook is also handed: false in an unattended run given a
+ * throwaway profile) is told to the slots by save_slots_set_writable. Writes are atomic (kv_write_file: a ".tmp"
  * renamed over the old file, systems/kvfile.h); reads go into a buffer on
  * the stack, so nothing is allocated.
  *
@@ -186,6 +188,7 @@ typedef struct SaveSlots {
     int         count;                     /* slots in use, 1 .. SAVE_SLOTS_MAX */
     SlotSummaryKeys keys;                  /* the numbers the summaries carry (save_slots_summary_keys) */
     int         game_version;              /* the newest version this build reads */
+    bool        read_only;                 /* true: save and delete do nothing and return false (save_slots_set_writable) */
     SlotSummary summary[SAVE_SLOTS_MAX];   /* one per slot, from the last scan, save or delete */
 } SaveSlots;
 
@@ -293,6 +296,15 @@ void slot_time_text(double seconds, char *out, size_t size);
  * SLOT_EMPTY: call save_slots_scan to read the folder. */
 void save_slots_init(SaveSlots *s, const char *folder, const char *prefix, int first, int count, int game_version);
 
+/* Tells the slots whether they may write: pass the 'writable' the
+ * GAME_STARTED_UP hook was handed. With 'writable' false the folder is still
+ * read (scan, load, continue work), but save_slots_save and save_slots_delete
+ * touch nothing and return false, so a game needs no guard of its own in an
+ * unattended run that was given a profile to read. A fresh SaveSlots is
+ * writable (when it has a folder). May be called any time after
+ * save_slots_init; calling save_slots_init again resets it. */
+void save_slots_set_writable(SaveSlots *s, bool writable);
+
 /* Says which two named values of a slot the summaries carry (a name that is
  * NULL, "" or not a sound name asks for none): set it BEFORE save_slots_scan
  * (the summaries are not changed here). */
@@ -304,8 +316,8 @@ void save_slots_summary_keys(SaveSlots *s, const char *first_name, const char *s
 int save_slots_scan(SaveSlots *s);
 
 /* Writes '*d' to slot number 'slot' atomically and notes its summary. False (and
- * logged unless unattended) if the run is unattended, the slot is out of
- * range, the data does not encode, or the write failed. */
+ * logged unless unattended) if the run is unattended, the slots are read-only
+ * (save_slots_set_writable), the slot is out of range, the data does not encode, or the write failed. */
 bool save_slots_save(SaveSlots *s, int slot, const SlotData *d);
 
 /* Reads slot 'slot' into '*out'. Returns what it found (and notes it in the
@@ -313,8 +325,8 @@ bool save_slots_save(SaveSlots *s, int slot, const SlotData *d);
 SlotStatus save_slots_load(SaveSlots *s, int slot, SlotData *out);
 
 /* Removes slot 'slot's file; its summary becomes SLOT_EMPTY. True if there
- * is no file now (a slot already empty is fine); false if unattended, out
- * of range, or the file could not be removed. */
+ * is no file now (a slot already empty is fine); false if unattended,
+ * read-only (save_slots_set_writable), out of range, or the file could not be removed. */
 bool save_slots_delete(SaveSlots *s, int slot);
 
 /* The NUMBER of the slot "Continue" opens, from the summaries: slot_latest

@@ -7,7 +7,7 @@
 - [About](#about) · [Example](#example)
 - Types: [`SnapStatus`](#snapstatus), [`SnapBlock`](#snapblock), [`SnapSet`](#snapset)
 - Constants: [`SNAP_BLOCKS_MAX`](#snap_blocks_max-snap_name_len-snap_format), [`SNAP_NAME_LEN`](#snap_blocks_max-snap_name_len-snap_format), [`SNAP_FORMAT`](#snap_blocks_max-snap_name_len-snap_format)
-- Functions: [`snap_set_begin`](#snap_set_begin), [`snap_set_add`](#snap_set_add), [`snap_set_bound`](#snap_set_bound), [`snap_encode`](#snap_encode), [`snap_decode`](#snap_decode), [`snap_key`](#snap_key-snap_key_add), [`snap_key_add`](#snap_key-snap_key_add), [`snap_save_file`](#snap_save_file), [`snap_load_file`](#snap_load_file), [`snap_delete_file`](#snap_delete_file)
+- Functions: [`snap_set_begin`](#snap_set_begin), [`snap_set_add`](#snap_set_add), [`snap_set_add_live`](#snap_set_add_live), [`snap_set_bound`](#snap_set_bound), [`snap_encode`](#snap_encode), [`snap_decode`](#snap_decode), [`snap_key`](#snap_key-snap_key_add), [`snap_key_add`](#snap_key-snap_key_add), [`snap_save_file`](#snap_save_file), [`snap_load_file`](#snap_load_file), [`snap_delete_file`](#snap_delete_file)
 
 ## About
 
@@ -27,6 +27,7 @@ HOW A GAME USES IT. The game REGISTERS the blocks of plain data that make up its
 ```text
 PURE (no file, no clock, no malloc: a World may call these):
   snap_set_begin / snap_set_add   build the set
+  snap_set_add_live               a block of which only a front part is live
   snap_set_bound                  the most bytes snap_encode can write
   snap_encode                     the blocks to bytes
   snap_decode                     bytes back into the blocks, or refused
@@ -44,11 +45,14 @@ THE BYTES (little-endian numbers; the data of a block as this machine holds it):
 ```text
 header   magic "PDSN", format, game version, key (8 bytes), block
          count, total length, and a CRC-32 of those bytes
-blocks   each: name length (1), name, raw size (4), encoded length
-         (4), the encoded data, and the CRC-32 of the RAW bytes
+blocks   each: name length (1), name, raw size (4), live size (4),
+         encoded length (4), the encoded data, and the CRC-32 of the
+         live bytes
 ```
 
 The data is ZERO-RUN encoded: a byte that is not 0 is written as it is, a run of zero bytes as a 0 followed by the run's length (a count of 7 bits per byte, so a run of 200,000 zeros costs 4 bytes). A pool that is mostly empty therefore costs little. The worst case (a zero between every other byte) is one and a half times the raw size; snap_set_bound says exactly.
+
+LIVE SIZE. A pool filled from the front (a count of slots in use, the first 'count' of them) holds its state in its first bytes; the rest is never read. snap_set_add_live gives such a block its LIVE size, the bytes that matter now: only those are encoded, the bound counts only those, and decoding writes them and sets the rest of the block to zero. So a buffer sized by the bound follows what the world holds, not the most it could hold. (Decided 2026-12-18: a block reports its live size, rather than the snapshot being streamed to a file in chunks. A checkpoint is kept in memory and put back without a file, and the all-or-nothing decode reads the whole stream twice: both need the bytes in one buffer, and a live size is what shrinks that buffer.) The live size is the ENCODER's: a decode takes whatever live size the stream holds (at most the block's size), so a pool that held 40 slots when saved decodes into the same pool holding 3 now.
 
 ON PURPOSE: ints and floats are written as the raw bytes of THIS machine and build. A save is for the build's layout: when a struct changes size, the sizes in the set no longer match the bytes and snap_decode says SNAP_MISMATCH (it never reads past a block or crashes). A change that keeps a size but changes what the bytes mean (a field swapped for another) is the game's to mark: raise 'version' (below) or fold it in the key. Byte order differs between machines that share no file, so a save is not carried from one kind of machine to another.
 
@@ -56,7 +60,7 @@ VERSION AND KEY. 'version' is the game's number for what its blocks mean: an old
 
 ALL OR NOTHING. snap_decode first walks and verifies the whole stream (the header, the format, the version, the key, the same blocks in the same order with the same sizes, every CRC, the exact length) and only then writes into the blocks. On any status but SNAP_OK not one byte of a block has changed, so a damaged file or a hostile one costs the game nothing. It never reads outside 'bytes' or writes outside a block. Blocks must not overlap one another.
 
-OWNERSHIP. A SnapSet is plain data (about 1 KB) holding BORROWED pointers; the bytes are the caller's buffer ('out' and 'bytes' are never kept). Size a buffer with snap_set_bound (it can sit in the World as a static array of the largest bound), so nothing is allocated.
+OWNERSHIP. A SnapSet is plain data (about 1.3 KB) holding BORROWED pointers; the bytes are the caller's buffer ('out' and 'bytes' are never kept). Size a buffer with snap_set_bound (it can sit in the World as a static array of the largest bound), so nothing is allocated.
 
 and in a game's hook, a file as well:
 
@@ -90,7 +94,7 @@ const SnapStatus st = snap_decode(&set, s->checkpoint, used);   // on a death
 enum {
     SNAP_BLOCKS_MAX = 32,   /* blocks one set holds */
     SNAP_NAME_LEN   = 24,   /* a block's name, '\0' included */
-    SNAP_FORMAT     = 1,    /* this module's byte format; raised only if the layout of the bytes changes */
+    SNAP_FORMAT     = 2,    /* this module's byte format; raised only if the layout of the bytes changes (2: a block's live size) */
 };
 ```
 
@@ -103,7 +107,7 @@ typedef enum SnapStatus {
     SNAP_OK,         /* the blocks now hold the snapshot */
     SNAP_DAMAGED,    /* cut short, extended, a bad checksum, garbage */
     SNAP_TOO_NEW,    /* written by a newer format or a newer game version */
-    SNAP_MISMATCH,   /* another key (another level) or another layout of blocks (names, order, sizes, count) */
+    SNAP_MISMATCH,   /* another key (another level), another layout of blocks (names, order, sizes, count) or an older format */
 } SnapStatus;
 ```
 
@@ -116,6 +120,7 @@ typedef struct SnapBlock {
     char   name[SNAP_NAME_LEN];   /* letters, digits, '_', '.', '-'; unique in its set */
     void  *data;                  /* BORROWED: the game's memory (an array or a struct with no pointer in it) */
     size_t size;                  /* its size in bytes, from sizeof */
+    size_t live;                  /* the front part encoded (1 .. size; size for snap_set_add) */
 } SnapBlock;
 ```
 
@@ -150,9 +155,21 @@ Adds a block called 'name' standing for 'size' bytes at 'data' (borrowed). False
 bool snap_set_add(SnapSet *s, const char *name, void *data, size_t size);
 ```
 
+### `snap_set_add_live`
+
+As snap_set_add, for a block whose state is only its first 'live' bytes (a pool of 'count' slots in use at the front: live = count \* sizeof slot). Only those are encoded and counted by snap_set_bound; snap_decode writes them and sets bytes live .. size-1 of the block to zero. 'live' may be 0 (nothing in use: only zeros come back) and is at most 'size' (false, and the set unchanged, if more; and as snap_set_add otherwise). 'size' is still the block's whole size: it is what a decode checks the layout by. Example (from labs/game/lab_snapshot.c; dots_live is the bytes up to the last dot in use, as a dot takes the first free place):
+
+```text
+snap_set_add_live(set, "dots", s->world.dots, sizeof s->world.dots, dots_live(s));
+```
+
+```c
+bool snap_set_add_live(SnapSet *s, const char *name, void *data, size_t size, size_t live);
+```
+
 ### `snap_set_bound`
 
-An upper bound on what snap_encode writes for this set: a buffer of this size always suffices. 0 for an empty set.
+An upper bound on what snap_encode writes for this set as it is now (its blocks' live sizes): a buffer of this size always suffices. 0 for an empty set.
 
 ```c
 size_t snap_set_bound(const SnapSet *s);
@@ -168,7 +185,7 @@ size_t snap_encode(const SnapSet *s, void *out, size_t cap);
 
 ### `snap_decode`
 
-Decodes 'len' bytes into the set's blocks, ALL OR NOTHING: see the header. SNAP_OK: every block holds what was encoded. Any other status: no block byte has changed. An empty set is SNAP_MISMATCH.
+Decodes 'len' bytes into the set's blocks, ALL OR NOTHING: see the header. SNAP_OK: every block holds what was encoded (its live bytes, then zeros to its end). Any other status: no block byte has changed. An empty set, and bytes of an older format, are SNAP_MISMATCH.
 
 ```c
 SnapStatus snap_decode(const SnapSet *s, const void *bytes, size_t len);

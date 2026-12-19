@@ -6,12 +6,12 @@
 
 - [About](#about) · [Example](#example)
 - Types: [`Depth3BlendPass`](#depth3blendpass)
-- Functions: [`depth3_blend_begin_frame`](#depth3_blend_begin_frame), [`depth3_blend_prepare`](#depth3_blend_prepare), [`depth3_blend_upload`](#depth3_blend_upload), [`depth3_blend_scene`](#depth3_blend_scene), [`depth3_blend_pass`](#depth3_blend_pass), [`depth3_blend_shutdown`](#depth3_blend_shutdown)
+- Functions: [`depth3_blend_begin_frame`](#depth3_blend_begin_frame), [`depth3_blend_prepare`](#depth3_blend_prepare), [`depth3_blend_upload`](#depth3_blend_upload), [`depth3_blend_scene`](#depth3_blend_scene), [`depth3_blend_pass`](#depth3_blend_pass), [`depth3_blend_draw_instances`](#depth3_blend_draw_instances), [`depth3_blend_shutdown`](#depth3_blend_shutdown)
 - [Macros](#macros): `DEPTH3_BLEND_SOFT_DEFAULT`, `DEPTH3_BLEND_FLAG_ADD`, `DEPTH3_BLEND_FLAG_LAMPS`, `DEPTH3_BLEND_FLAG_NEAR_FADE`
 
 ## About
 
-PRIVATE to the lit pass: depth3d_blend.c (the list, the pure helpers), depth3d_blend_gpu.c (the GPU side) and depth3d.c (which calls the hooks below from depth3_begin, depth3_end and depth3_shutdown) include it; a game uses render3d/depth3d_blend.h only. It holds the pass's blend struct (the frame's quads, the sort's keys and the GPU objects, in one allocation made by the first quad), the bits of an instance's 'flags', and the hooks.
+PRIVATE to the lit pass: depth3d_blend.c (the list, the pure helpers), depth3d_blend_gpu.c (the GPU side), depth3d.c (which calls the hooks below from depth3_begin, depth3_end and depth3_shutdown) and the particles' files (which draw through the quads' pipeline) include it; a game uses render3d/depth3d_blend.h only. It holds the pass's blend struct (the frame's quads, the sort's keys and the GPU objects, in one allocation made by the first quad), the bits of an instance's 'flags', and the hooks.
 
 OWNERSHIP: the struct is the Depth3's (d->blend), freed by depth3_blend_shutdown with every GPU object in it.
 
@@ -87,6 +87,14 @@ The second pass, after the main one ended: the quads over the kept colour, teste
 
 ```c
 void depth3_blend_pass(Depth3 *d, SDL_GPUCommandBuffer *cmd, const Depth3VertexUniforms *vu, const Depth3FragmentUniforms *fu);
+```
+
+### `depth3_blend_draw_instances`
+
+Draws 'count' instances from number 'first' of 'instances' (a vertex buffer of Depth3BlendInstance) with the quads' own pipeline and bindings, inside the second pass: the quads' sorted run, and the particles' quads (depth3d_particles_gpu.c). Nothing before the pass's objects are made.
+
+```c
+void depth3_blend_draw_instances(Depth3 *d, SDL_GPURenderPass *pass, SDL_GPUCommandBuffer *cmd, const Depth3VertexUniforms *vu, const Depth3FragmentUniforms *fu, SDL_GPUBuffer *instances, Uint32 first, Uint32 count);
 ```
 
 ### `depth3_blend_shutdown`

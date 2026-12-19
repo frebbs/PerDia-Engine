@@ -99,8 +99,8 @@ static float biggest_step(int frames)
  * numbers below do not depend on how fast it decodes. */
 static bool wait_decoded(void)
 {
-    for (int i = 0; i < 5000 && !narration_decoded(&g_audio.voice); i++) SDL_Delay(1);
-    return narration_decoded(&g_audio.voice);
+    for (int i = 0; i < 5000 && !narration_decoded(&g_audio.mix.voice); i++) SDL_Delay(1);
+    return narration_decoded(&g_audio.mix.voice);
 }
 
 static void test_duck(void)
@@ -173,7 +173,7 @@ static void test_off(void)
     CHECK(!host_audio_voice_paused(&off) && host_audio_voice_position(&off) == 0.0f && host_audio_voice_length(&off) == 0.0f);
     CHECK(host_audio_sound_add(&off, &one, 1) == -1 && host_audio_live_add(&off, steady_pull, &st, 1.0f) == -1);
     CHECK(host_audio_duck_gain(&off) == 1.0f);
-    host_audio_set_volumes(&off, 0.5f, 0.5f, 0.5f);
+    host_audio_set_volumes(&off, 0.5f, 0.5f, 0.5f, 1.0f);
     host_audio_set_narration(&off, false);
     host_audio_set_duck(&off, 0.5f, 0.1f, 0.1f, 0.1f);
     host_audio_voice_stop(&off);
@@ -289,7 +289,7 @@ static void test_mix_and_duck(void)
     /* The voice speaks, a millionth as loud so that only the rest is seen
      * in the mix (at volume 0 it would not duck at all: below): the rest
      * goes down to the duck's depth in the attack, with no jump on the way. */
-    host_audio_set_volumes(&g_audio, 1.0f, 1e-6f, 1.0f);
+    host_audio_set_volumes(&g_audio, 1.0f, 1e-6f, 1.0f, 1.0f);
     CHECK(host_audio_voice_play(&g_audio, PERDIA_VOICE_CLIP) && wait_decoded());
     pull(SECOND);
     CHECK(near(host_audio_duck_gain(&g_audio), AUDIO_DUCK_DEPTH, 1e-4f));
@@ -324,13 +324,13 @@ static void test_mix_and_duck(void)
     pull(SECOND / 10);
 
     /* The volumes: the sounds' on the live source, the master on everything, both clamped. */
-    host_audio_set_volumes(&g_audio, 1.0f, 1.0f, 0.5f);
+    host_audio_set_volumes(&g_audio, 1.0f, 1.0f, 0.5f, 1.0f);
     pull(SECOND / 10);
     CHECK(near(g_out[100], finished(0.25f), 1e-6f));
-    host_audio_set_volumes(&g_audio, 0.5f, 1.0f, 7.0f);
+    host_audio_set_volumes(&g_audio, 0.5f, 1.0f, 7.0f, 1.0f);
     pull(SECOND / 10);
-    CHECK(near(g_out[100], finished(0.25f), 1e-6f) && g_audio.sounds_volume == 1.0f);
-    host_audio_set_volumes(&g_audio, -3.0f, 1.0f, 1.0f);
+    CHECK(near(g_out[100], finished(0.25f), 1e-6f) && g_audio.mix.sounds_volume == 1.0f);
+    host_audio_set_volumes(&g_audio, -3.0f, 1.0f, 1.0f, 1.0f);
     pull(SECOND / 10);
     CHECK(peak(SECOND / 10) == 0.0f);
     host_audio_shutdown(&g_audio);
@@ -362,15 +362,25 @@ static void test_sounds(void)
     pull(200);
     CHECK(peak(200) == 0.0f);
 
-    /* More at once than there are slots: the oldest gives way, nothing breaks. */
-    for (int i = 0; i < HOST_AUDIO_MAX_PLAYING + 3; i++) host_audio_sound_play(&g_audio, sound, 0.05f, 0.0f);
+    /* Copies of ONE sound started together: the core starts three (more
+     * would only add up in phase). */
+    for (int i = 0; i < 5; i++) host_audio_sound_play(&g_audio, sound, 0.05f, 0.0f);
     int active = 0;
-    for (int i = 0; i < HOST_AUDIO_MAX_PLAYING; i++) active += g_audio.playing[i].active ? 1 : 0;
-    CHECK(active == HOST_AUDIO_MAX_PLAYING && g_audio.play_counter == 3 + HOST_AUDIO_MAX_PLAYING + 3);
-    pull(200);
-    CHECK(near(g_out[0], finished(0.05f * half * (float)HOST_AUDIO_MAX_PLAYING), 1e-5f));   /* every slot's, added up */
+    for (int i = 0; i < MIXER_MAX_VOICES; i++) active += g_audio.mix.voices[i].active ? 1 : 0;
+    CHECK(active == MIXER_SAME_START && g_audio.mix.voice_counter == 3 + MIXER_SAME_START);
 
-    for (int i = 1; i < HOST_AUDIO_MAX_SOUNDS; i++) CHECK(host_audio_sound_add(&g_audio, level, 100) == i);
+    /* More different sounds at once than there are voices: the oldest give
+     * way, nothing breaks. */
+    level[0] = 0.5f;   /* as it was: these copies are of the steady level */
+    for (int i = 1; i <= MIXER_MAX_VOICES + 2; i++) CHECK(host_audio_sound_add(&g_audio, level, 100) == i);
+    for (int i = 1; i <= MIXER_MAX_VOICES + 2; i++) host_audio_sound_play(&g_audio, i, 0.05f, 0.0f);
+    active = 0;
+    for (int i = 0; i < MIXER_MAX_VOICES; i++) active += g_audio.mix.voices[i].active ? 1 : 0;
+    CHECK(active == MIXER_MAX_VOICES && g_audio.mix.voice_counter == 3 + MIXER_SAME_START + MIXER_MAX_VOICES + 2);
+    pull(200);
+    CHECK(near(g_out[0], finished(0.05f * half * (float)MIXER_MAX_VOICES), 1e-5f));   /* every voice's, added up */
+
+    for (int i = MIXER_MAX_VOICES + 3; i < HOST_AUDIO_MAX_SOUNDS; i++) CHECK(host_audio_sound_add(&g_audio, level, 100) == i);
     CHECK(host_audio_sound_add(&g_audio, level, 100) == -1);   /* full */
     host_audio_shutdown(&g_audio);   /* every copy freed (ASan) */
 }
@@ -395,7 +405,7 @@ static void test_live(void)
     pull(10);
     CHECK(a.calls == calls && b.calls == 5 && peak(10) == 0.0f);   /* removed: never called again */
     CHECK(host_audio_live_add(&g_audio, steady_pull, &a, 1.0f) == first);   /* its slot is free again */
-    for (int i = 2; i < HOST_AUDIO_MAX_LIVE; i++) CHECK(host_audio_live_add(&g_audio, steady_pull, &a, 1.0f) == i);
+    for (int i = 2; i < MIXER_MAX_LIVE; i++) CHECK(host_audio_live_add(&g_audio, steady_pull, &a, 1.0f) == i);
     CHECK(host_audio_live_add(&g_audio, steady_pull, &a, 1.0f) == -1);      /* full */
     host_audio_shutdown(&g_audio);
 }
@@ -457,9 +467,9 @@ static void test_fades_finish(void)
     pull(SECOND / 500);
     last = g_out[(SECOND / 500 - 1) * 2];
     CHECK(host_audio_voice_play(&g_audio, PERDIA_VOICE_CLIP) && wait_decoded());
-    CHECK(g_audio.voice.out[0].clip != NULL && g_audio.voice.out[1].clip != NULL);   /* both fading, neither cut */
+    CHECK(g_audio.mix.voice.out[0].clip != NULL && g_audio.mix.voice.out[1].clip != NULL);   /* both fading, neither cut */
     CHECK(smooth_after(last, most) && near(host_audio_voice_position(&g_audio), 0.1f, 1e-4f));
-    for (int i = 0; i < NARRATION_FADING; i++) CHECK(g_audio.voice.out[i].clip == NULL);   /* faded, and taken away */
+    for (int i = 0; i < NARRATION_FADING; i++) CHECK(g_audio.mix.voice.out[i].clip == NULL);   /* faded, and taken away */
     host_audio_shutdown(&g_audio);
 }
 
@@ -472,25 +482,25 @@ static void test_clock(void)
     CHECK(host_audio_voice_playing(&g_audio) && near(host_audio_voice_position(&g_audio), 0.5f, 1e-4f));
     /* The sound card stops asking (nothing pulls the mix), and the clip was
      * started 20 seconds ago: it cannot still be playing. */
-    g_audio.voice.started_ns -= long_ns;
+    g_audio.mix.voice.started_ns -= long_ns;
     CHECK(!host_audio_voice_playing(&g_audio) && !host_audio_voice_paused(&g_audio));
     CHECK(host_audio_voice_position(&g_audio) == 0.0f && host_audio_voice_length(&g_audio) == 0.0f);
     host_audio_update(&g_audio);
-    CHECK(g_audio.voice.now.clip == NULL);   /* taken away */
+    CHECK(g_audio.mix.voice.now.clip == NULL);   /* taken away */
 
     /* Paused time is not counted: paused for those 20 seconds it is still there... */
     CHECK(host_audio_voice_play(&g_audio, PERDIA_VOICE_CLIP) && wait_decoded());
     pull(SECOND / 2);
     host_audio_voice_pause(&g_audio, true);
-    g_audio.voice.started_ns -= long_ns;
-    g_audio.voice.pause_began_ns -= long_ns;
+    g_audio.mix.voice.started_ns -= long_ns;
+    g_audio.mix.voice.pause_began_ns -= long_ns;
     host_audio_update(&g_audio);
     CHECK(host_audio_voice_playing(&g_audio) && host_audio_voice_paused(&g_audio));
     host_audio_voice_pause(&g_audio, false);   /* ...and goes on when let go */
     host_audio_update(&g_audio);
     pull(SECOND / 2);
     CHECK(host_audio_voice_playing(&g_audio) && host_audio_voice_position(&g_audio) > 0.9f);
-    g_audio.voice.started_ns -= long_ns;       /* but not for ever after */
+    g_audio.mix.voice.started_ns -= long_ns;       /* but not for ever after */
     CHECK(!host_audio_voice_playing(&g_audio));
     host_audio_shutdown(&g_audio);
 }
@@ -529,7 +539,7 @@ static void test_duck_reshape(void)
     host_audio_init_offline(&g_audio);
     Steady st = { .level = 0.5f };
     CHECK(host_audio_live_add(&g_audio, steady_pull, &st, 1.0f) == 0);
-    host_audio_set_volumes(&g_audio, 1.0f, 1e-6f, 1.0f);
+    host_audio_set_volumes(&g_audio, 1.0f, 1e-6f, 1.0f, 1.0f);
     CHECK(host_audio_voice_play(&g_audio, PERDIA_VOICE_CLIP) && wait_decoded());
     pull(SECOND);
     CHECK(near(host_audio_duck_gain(&g_audio), AUDIO_DUCK_DEPTH, 1e-4f));
@@ -549,15 +559,15 @@ static void test_duck_reshape(void)
 
     /* A voice nobody can hear ducks nothing: its volume at 0, or the master's. */
     host_audio_set_duck(&g_audio, AUDIO_DUCK_DEPTH, AUDIO_DUCK_ATTACK, AUDIO_DUCK_HOLD, AUDIO_DUCK_RELEASE);
-    host_audio_set_volumes(&g_audio, 1.0f, 0.0f, 1.0f);
+    host_audio_set_volumes(&g_audio, 1.0f, 0.0f, 1.0f, 1.0f);
     CHECK(host_audio_voice_play(&g_audio, PERDIA_VOICE_CLIP) && wait_decoded());
     pull(SECOND);
     CHECK(host_audio_voice_playing(&g_audio) && host_audio_duck_gain(&g_audio) == 1.0f);
     CHECK(near(g_out[SECOND * 2 - 2], finished(0.5f), 1e-6f));
-    host_audio_set_volumes(&g_audio, 0.0f, 1.0f, 1.0f);
+    host_audio_set_volumes(&g_audio, 0.0f, 1.0f, 1.0f, 1.0f);
     pull(SECOND);
     CHECK(host_audio_duck_gain(&g_audio) == 1.0f);
-    host_audio_set_volumes(&g_audio, 1.0f, 1.0f, 1.0f);   /* heard again: now it ducks */
+    host_audio_set_volumes(&g_audio, 1.0f, 1.0f, 1.0f, 1.0f);   /* heard again: now it ducks */
     pull(SECOND);
     CHECK(near(host_audio_duck_gain(&g_audio), AUDIO_DUCK_DEPTH, 1e-4f));
     host_audio_shutdown(&g_audio);
@@ -602,7 +612,7 @@ static void test_not_started(void)
      * on, its voice channel zeroed. Every call does nothing and WRITES
      * nothing (the channel's lock is gone with the rest). */
     host_audio_init_offline(&g_audio);
-    narration_shutdown(&g_audio.voice);
+    narration_shutdown(&g_audio.mix.voice);
     static const Narration zeroed;
     CHECK(!host_audio_voice_play(&g_audio, PERDIA_VOICE_CLIP) && !host_audio_voice_playing(&g_audio));
     host_audio_voice_stop(&g_audio);
@@ -610,9 +620,9 @@ static void test_not_started(void)
     host_audio_set_narration(&g_audio, false);
     host_audio_update(&g_audio);
     CHECK(!host_audio_voice_paused(&g_audio) && host_audio_voice_position(&g_audio) == 0.0f);
-    CHECK(host_audio_voice_length(&g_audio) == 0.0f && narration_decoded(&g_audio.voice));
+    CHECK(host_audio_voice_length(&g_audio) == 0.0f && narration_decoded(&g_audio.mix.voice));
     pull(100);
-    CHECK(peak(100) == 0.0f && SDL_memcmp(&g_audio.voice, &zeroed, sizeof zeroed) == 0);
+    CHECK(peak(100) == 0.0f && SDL_memcmp(&g_audio.mix.voice, &zeroed, sizeof zeroed) == 0);
     host_audio_shutdown(&g_audio);
 }
 
@@ -633,7 +643,7 @@ static void test_audio_thread(void)
         printf("test_host_audio: this SDL has no dummy sound driver: the audio thread's part is skipped\n");
         return;
     }
-    CHECK(host_audio_on(&g_audio) && g_audio.stream != NULL);
+    CHECK(host_audio_on(&g_audio) && g_audio.mix.stream != NULL);
     static Steady st;   /* static: the audio thread writes it until the source is removed */
     st = (Steady){ .level = 0.1f };
     const int source = host_audio_live_add(&g_audio, steady_pull, &st, 1.0f);

@@ -13,7 +13,11 @@ files `#include`:
 
 - A game folder holds `game.cmake` (its id, its executable's name, its source files, its tests), `game/` (its code and
   its lists, such as `game/events.def` and `game/tuning_list.h`), `data/` (`tuning.cfg`, `achievements.txt`) and
-  `tests/`.
+  `tests/`. A game that links a library of its own or of another repository sets `PERDIA_GAME_LIBRARY_DIRS` (the
+  folders of CMake projects, relative to the game's folder or absolute, built with the game), `PERDIA_GAME_LIBRARIES`
+  (the targets its program and tests link) and, for headers alone, `PERDIA_GAME_INCLUDE_DIRS`; `PERDIA_GAME_LIBRARY_NEEDS`
+  (pairs: a folder as written, a version) stops the configure when a library is older. The headers count as system
+  headers, so the game's zero-warning build does not read the library's.
 - The engine's `CMakeLists.txt` builds, for each folder named in `PERDIA_GAMES`, a library `perdia_core_<id>` from every
   engine source plus the game's sources, with the include path `src`, then the build folder's `<id>/lists`, then the
   game's folder. So `#include "game/events.def"` in an engine file finds the game's list. The four OPTIONAL lists
@@ -37,7 +41,7 @@ The consequence: a game changes only its own folder, and moving to a newer engin
 **The engine gives you** (in `src/`, never edited for one game's sake):
 - a window, a GPU renderer with HDR bloom and a CRT filter, a vector font, neon lines, sprites, a particle pool;
 - keyboard, gamepad and mouse input with rebinding, a game's own actions and axes, mouse-look;
-- a sound mixer, a synth for effects, music with a loader thread;
+- a sound mixer, a synth for effects, music streamed from Ogg files with crossfades;
 - every screen round the game: title, launch (mode, difficulty, craft), pause, settings, accessibility, controls, achievements and
   stats, high-score tables with name entry, how to play, an attract-mode demo;
 - save files, score tables, data-driven achievements, lifetime stats, a tuning file baked into the build, the run's rules
@@ -78,7 +82,7 @@ Its options: the title, and optionally `--dir DIR` (default: `../<id with - for 
 may already exist; nothing is ever overwritten), `--id`, `--exe`, `--save-org`, `--save-app` (derived from the title
 when left out), `--engine PATH` (where the engine is, for the new `CMakeLists.txt`) and `--no-git`. It writes the
 starter's code with the new names in every place they mean the game, plus `CMakeLists.txt`, `CMakePresets.json`,
-`.gitignore`, `CLAUDE.md`, `HANDOVER.md`, a README, `CHANGELOG.md`, `DESIGN.md`, `TECH_DEBT.md`,
+`.gitignore`, `.mcp.json` (starts the engine's MCP server, `tools/perdia_mcp.py`: [testing](08-testing.md) has the section), `CLAUDE.md`, `HANDOVER.md`, a README, `CHANGELOG.md`, `DESIGN.md`, `TECH_DEBT.md`,
 `ENGINE_CANDIDATES.md` and the Claude Code subagents (`.claude/agents/`: gate-runner and Explore), and runs `git init`
 unless told not to. Then, in the new folder:
 ```sh
@@ -144,6 +148,54 @@ lab on a key, with an event; [`labs/game/scene_draw.c`](../../labs/game/scene_dr
 header strip in screen units over it. Each `labs/game/lab_*.c` is one mode with its own start, update, draw and bot, and
 [`labs/game/lab_hello.c`](../../labs/game/lab_hello.c) draws a flat square in screen units and a cube through a
 `View3` in the same frame.
+
+## Hosts: a viewer instead of a game
+Decided 2026-12-15: a new project starts as a game or as a viewer (this is the second viewer project, so the engine
+offers both). A **host** is a program on the engine's host runtime (`core/host.h`) that is no game: no App, no menus, no
+saves, no World. [`host_starter/`](../../host_starter/) is its blank start: one object lit by a sun in the lit 3D pass, an
+orbit camera, a clock and a small readout. It is built and tested in the engine's default build beside `view/` and `gen/`
+(`./build/starter_host/perdia_starter_host`, test `starter_host.viewer`).
+
+**Make a viewer.**
+```sh
+tools/new_game.py --host "My Viewer"             # ../my-viewer, PERDIA_GAMES empty, viewer texts, DESIGN.md
+tools/new_game.py --host --science "My Viewer"   # the same, with PerDia Science linked in
+```
+`--dir`, `--id`, `--exe`, `--engine` and `--no-git` work as for a game; `--save-org` and `--save-app` are refused (a viewer
+has no saves), and an id or program name that clashes with an engine or generated target is refused. `--science [PATH]`
+(for a game or a viewer) finds PerDia Science at PATH, else beside the new folder, else beside the engine, and refuses when
+it is absent. A game's `game.cmake` then gets the three variables above (`PERDIA_SCIENCE_DIR` is a cache entry there, so
+`-DPERDIA_SCIENCE_DIR=` names another copy) with the version found in `PERDIA_GAME_LIBRARY_NEEDS`; a viewer's
+`CMakeLists.txt` adds the library, records the version as `PERDIA_SCIENCE_NEEDED` and links it to its `<id>_core` target. The tool prints the next steps.
+
+**`host.cmake`** is the one file that says what the host is (the starter's is included by the engine's own build and by a
+generated project alike, every path taken from its own folder):
+
+| Field | Meaning |
+|---|---|
+| `PERDIA_HOST_ID` | a short id (letters, digits, `_`): the build folder and the prefix of the targets and tests |
+| `PERDIA_HOST_EXE` | the program's name (not `<id>_core`, `test_<id>`, `<id>_shaders`, `perdia` or another engine target) |
+| `PERDIA_HOST_NEEDS_ENGINE` | the engine version it was last built with; an older engine gives a warning, not an error |
+| `PERDIA_HOST_SOURCES` | the code but `main.c`, relative to the folder: it becomes the static library `<id>_core` (linking `perdia`), which the program and the test both link |
+| `PERDIA_HOST_MAIN` | the program's `main.c` |
+
+It makes `<id>_core`, the program (through `perdia_add_host`, with the engine's shaders beside it), the test `test_<id>`
+(ctest names `<id>.viewer`) and the size check `<id>.sizes`.
+
+**The files of a viewer project.**
+- `app/viewer.c`, `viewer.h`: the pure part (no GPU, no window): the camera (`OrbitCam3`), the clock, the interface state
+  and the tick. A headless test drives it.
+- `app/viewer_draw.c`: the scene (sky, sun, the object) and the readout and keys panel.
+- `app/main.c`: the host's descriptor and the arguments below.
+- `tests/test_<id>.c`: the headless test of the pure part.
+- `DESIGN.md`, `CLAUDE.md`, `HANDOVER.md`, `TECH_DEBT.md`, `ENGINE_CANDIDATES.md` and the two subagents, as for a game.
+
+**Keys.** Drag with the left button (or the arrows) turns the camera, the wheel (or `+` and `-`) zooms, Space pauses the
+clock, `,` and `.` halve and double its rate, H hides the readout, F11 is full screen, Esc quits.
+
+**Unattended runs** (hidden window, fixed 30 fps clock): `--check [N]` runs N ticks (default 120) and exits 0 when the
+program starts and draws; `--frames N --snap DIR` saves pictures; `--rec` options record a clip, so
+`tools/capture_media.py` works with a viewer as with a game. Exit codes are those of `perdia_view`.
 
 ## The example games
 Two programs live in this repository besides the starter: one example game, `halls/`, small, fully commented and tested. They are the next thing to read after the

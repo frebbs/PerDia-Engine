@@ -1,0 +1,59 @@
+# =============================================================================
+# CMakeLists.txt: builds @NAME@ ON the PerDia Engine
+#
+# This repository is a HOST: a viewer on the engine, not a game. Its own code
+# is in app/ (the program and its pure part), its tests in tests/; host.cmake
+# says what it is called and which files it has. Everything else (the window,
+# the GPU, the lit pass, the interface, sound) is the engine, PerDia Engine,
+# which lives in its own repository. This file finds the engine, builds it
+# with no game (PERDIA_GAMES empty: only its library, perdia) and includes
+# host.cmake.
+#
+#     cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug     (or: cmake --preset debug)
+#     cmake --build build
+#     ./build/@ID@/@EXE@
+#     ctest --test-dir build --output-on-failure
+#
+# The engine is looked for at @ENGINE_DIR@. Anywhere else:
+#     cmake -S . -B build -DPERDIA_ENGINE_DIR=/path/to/perdia-engine
+# CLion reads this file directly, so the targets appear in its run
+# configurations.
+# =============================================================================
+
+cmake_minimum_required(VERSION 3.26)
+
+# VERSION is this viewer's own version (CHANGELOG.md); the engine it was last
+# built with is PERDIA_HOST_NEEDS_ENGINE in host.cmake.
+project(@PROJECT@
+        VERSION 0.1.0
+        DESCRIPTION "@NAME@: a viewer on PerDia Engine"
+        LANGUAGES C)
+
+# Default to a Debug build when none is chosen (CLion normally picks one).
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+    set(CMAKE_BUILD_TYPE Debug CACHE STRING "Build type" FORCE)
+endif()
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)   # compile_commands.json, for clangd and other tools
+
+set(PERDIA_ENGINE_DIR "@ENGINE_PATH@" CACHE PATH "The folder of the PerDia Engine")
+if(NOT EXISTS "${PERDIA_ENGINE_DIR}/CMakeLists.txt")
+    message(FATAL_ERROR "The PerDia Engine was not found at ${PERDIA_ENGINE_DIR}. Put it beside this folder, or pass -DPERDIA_ENGINE_DIR=/path/to/perdia-engine.")
+endif()
+
+# The engine builds every game folder named in PERDIA_GAMES: here none, so it
+# builds only its library for hosts (perdia). (FORCE: this build is always of
+# this host, whatever a cache remembers.)
+set(PERDIA_GAMES "" CACHE STRING "No game: this project is a host" FORCE)
+
+enable_testing()                                    # so that ctest, run in this build folder, finds the tests
+add_subdirectory("${PERDIA_ENGINE_DIR}" engine)             # the engine's CMakeLists.txt, built into <build>/engine/
+
+# PERDIA_ENGINE_DIR is a CACHE entry: once a build folder is configured it keeps the
+# first path it was given, even if the engine moves later. Printing the path
+# and the engine's version at every configure shows which copy is in use.
+# (PROJECT_VERSION is the engine's own variable, read from its folder's scope.)
+get_directory_property(perdia_engine_version DIRECTORY "${PERDIA_ENGINE_DIR}" DEFINITION PROJECT_VERSION)
+message(STATUS "PerDia Engine ${perdia_engine_version} at ${PERDIA_ENGINE_DIR}")
+
+# This viewer's program, its library and its tests (after the engine: they use its perdia_add_host).
+include(${CMAKE_CURRENT_SOURCE_DIR}/host.cmake)@SCIENCE@

@@ -21,6 +21,15 @@
  *   PERDIA_SNAP_FPS=25              the recording's frames per second of game
  *                                 time (default 30, SNAP_REC_FPS; 1..120)
  *
+ *   PERDIA_SNAP_STEADY=1            the stills on the GAME clock, as a
+ *                                 recording is: every frame exactly
+ *                                 1/PERDIA_SNAP_FPS s of game time, and
+ *                                 PERDIA_SNAP_AT counts game seconds, so the
+ *                                 same run saves the same frames on a fast
+ *                                 machine and a slow one (a picture check,
+ *                                 tools: core/picture_check.h). Without it
+ *                                 the stills follow the wall clock.
+ *
  *   PERDIA_SNAP_SIZE=1280x720       the saved frames' size in pixels (default
  *                                 1920x1080; stills and recordings alike).
  *                                 The game is drawn with exactly that many
@@ -129,7 +138,8 @@ typedef struct Snap {
     bool          rec;
     float         rec_start, rec_seconds;
     int           rec_fps;        /* PERDIA_SNAP_FPS, or SNAP_REC_FPS (0 in a zeroed Snap: read as SNAP_REC_FPS) */
-    int           rec_frame;      /* frames rendered so far (since the moment, when waiting) */
+    int           rec_frame;      /* frames rendered so far (since the moment, when waiting): a recording's or steady stills' clock */
+    bool          steady;         /* PERDIA_SNAP_STEADY=1: stills on the game clock (snap_fixed_step), not the wall clock */
     SDL_IOStream *rec_out;        /* OWNED: closed when the recording is over (or by snap_stop) */
     float  at[SNAP_MAX];      /* seconds after start, in order */
     int    count, next;       /* moments in 'at', and the next one to save */
@@ -228,8 +238,9 @@ void snap_wait(Snap *s, SnapReadyFn ready, const void *ctx);
 /* True while a run is held by snap_wait and its moment has not come. */
 bool snap_waiting(const Snap *s);
 
-/* Seconds of game time one frame lasts while RECORDING (1 / the frame rate),
- * or 0 when not: the main loop then uses real time as usual. */
+/* Seconds of game time one frame lasts while RECORDING or saving STEADY
+ * stills (1 / the frame rate), or 0 otherwise: the main loop then uses real
+ * time as usual. */
 float snap_fixed_step(const Snap *s);
 
 /* Closes the recording's file (safe if there is none); a close that fails

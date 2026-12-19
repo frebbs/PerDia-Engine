@@ -42,6 +42,7 @@ reduce_flashing = 0
 volume_master = 80    (0 .. 100, a share of full volume)
 volume_voice = 100    (the narration)
 volume_sounds = 70    (sounds and live sources)
+volume_music = 60     (the music)
 narration = 1         (the program speaks its explanations)
 ```
 
@@ -116,12 +117,13 @@ typedef struct HostSettings {
     int  volume_master;     /* 0 .. 100: everything (host_settings_gain turns it into the mixer's gain) */
     int  volume_voice;      /* 0 .. 100: the narration */
     int  volume_sounds;     /* 0 .. 100: sounds and live sources */
+    int  volume_music;      /* 0 .. 100: the music */
 } HostSettings;
 ```
 
 ### `host_settings_default`
 
-Fills '\*s' (out) with the defaults: windowed, vsync on, the desktop's monitor, the window's own pixels, bloom on, HIGH, normal words, flashes as drawn; narration on, the volumes 80, 100 and 70 (the voice above the sounds). Today's look of a host that sets nothing.
+Fills '\*s' (out) with the defaults: windowed, vsync on, the desktop's monitor, the window's own pixels, bloom on, HIGH, normal words, flashes as drawn; narration on, the volumes 80, 100, 70 and 60 (master, voice, sounds, music: the voice above the rest, the music beneath). Today's look of a host that sets nothing.
 
 ```c
 void host_settings_default(HostSettings *s);

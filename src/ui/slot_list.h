@@ -13,6 +13,11 @@
  *                    empty slot, a damaged one, a finished story) is not
  *                    taken: its second line says why, for a moment, and the
  *                    "denied" sound is asked for.
+ *   SLOT_LIST_ASK    no rows: only the question, with the game's own words
+ *                    (slot_list_ask): a plain yes/no, such as the title's
+ *                    "START A NEW GAME?". Always open, NO chosen to start
+ *                    with; YES is SLOT_LIST_CHOSEN (nothing in 'chosen'),
+ *                    NO, BACK, Esc and the right button are SLOT_LIST_BACK.
  *
  * Keys, pad and pointer: UP and DOWN (the stick, the d-pad) move the cursor,
  * LEFT and RIGHT choose between NO and YES, confirm (Enter, pad A, the
@@ -36,7 +41,7 @@
  * answers FRONT_ROUTE_SLOTS, the game's GAME_SLOTS_OPEN fills the list and
  * GAME_SLOTS_CHOSEN starts play from the row chosen: ui/front_menu.h).
  *
- * Ownership: a SlotList is plain data with no pointer inside (about 1.7 KB):
+ * Ownership: a SlotList is plain data with no pointer inside (about 1.9 KB):
  * keep it in a screen's struct or a World, copy it with '='. Nothing is
  * allocated; the words handed to slot_list_row are copied.
  *
@@ -76,6 +81,7 @@ enum {
 typedef enum SlotListMode {
     SLOT_LIST_NEW,    /* where to keep a new story: a used slot asks before it is written over */
     SLOT_LIST_LOAD,   /* which story to go on with: a refused row is not taken */
+    SLOT_LIST_ASK,    /* no rows, only a yes/no question in the game's words (slot_list_ask) */
 } SlotListMode;
 
 /* What one tick of the list did, for the caller to answer (and make the
@@ -84,9 +90,9 @@ typedef enum SlotListEvent {
     SLOT_LIST_NOTHING,
     SLOT_LIST_MOVED,    /* the cursor moved, or NO and YES swapped: a "move" sound */
     SLOT_LIST_ASKED,    /* a used slot was chosen in NEW: the question opened (a "move" sound) */
-    SLOT_LIST_CHOSEN,   /* a slot was chosen: SlotList.chosen and .overwrite say which and how ("select") */
+    SLOT_LIST_CHOSEN,   /* a slot was chosen: SlotList.chosen and .overwrite say which and how ("select"); in SLOT_LIST_ASK: YES (chosen is -1) */
     SLOT_LIST_DENIED,   /* a refused row was chosen in LOAD: its refusal shows ("denied") */
-    SLOT_LIST_BACK,     /* the list was left, nothing chosen ("back") */
+    SLOT_LIST_BACK,     /* the list was left, nothing chosen ("back"); in SLOT_LIST_ASK also NO */
 } SlotListEvent;
 
 /* One row: a slot as the list shows it. The game fills it (slot_list_row
@@ -108,6 +114,8 @@ typedef struct SlotList {
     bool        overwrite;        /* after SLOT_LIST_CHOSEN: the row held something (the question was answered YES) */
     bool        confirm;          /* the question "OVERWRITE?" is open */
     int         confirm_cursor;   /* 0: NO (where it starts), 1: YES */
+    char        question[SLOT_LIST_LINE];   /* SLOT_LIST_ASK: the question's first line ("START A NEW GAME?") */
+    char        note[SLOT_LIST_LINE];       /* SLOT_LIST_ASK: the line under it ("THE SAVED LEVEL IS LOST"); may be "" */
     int         refused;          /* the row last refused (LOAD), or -1 */
     float       refused_age;      /* seconds since */
     int         nav_x, nav_y;     /* the direction held last tick: a push moves once */
@@ -131,6 +139,13 @@ void slot_list_row(SlotListRow *row, int number, const SlotSummary *summary);
  * or -1 for the sensible one: in NEW the first empty slot, in LOAD the first
  * that is not refused (else row 0). The question is closed, nothing refused. */
 void slot_list_open(SlotList *l, int mode, const SlotListRow *rows, int count, int cursor);
+
+/* Opens the list as a plain question (SLOT_LIST_ASK): no rows, the question
+ * panel open at once with NO chosen, 'question' on its first line and 'note'
+ * under it (either may be NULL: ""; both copied, longer than
+ * SLOT_LIST_LINE - 1 cut). It is drawn in the same panel as the overwrite
+ * question, at the top of the placed area. */
+void slot_list_ask(SlotList *l, const char *question, const char *note);
 
 /* Tells the list where its rows are drawn (their top-left and width; the
  * height is the rows'): the pointer can then point at them. Call it when the

@@ -26,7 +26,7 @@ event_bus_subscribe(&app->bus, sound_events_listener, &app->audio);
 
 ### `sound_for_event`
 
-The sound for event 'e' (only read), if it has one: writes the sound, its volume (0..1) and its stereo pan (-1 left .. +1 right, from e->x across GAME_WIDTH) to the three out-pointers and returns true. False for a silent event, or a combo that broke (value 1 or less), with the outputs still written: sound 0, volume 0, pan 0 (silence, whatever reads them). Pure (no audio device needed), so the tests check it.
+The sound for event 'e' (only read), if it has one: writes the sound, its volume (0..1) and its stereo pan (-1 left .. +1 right: from e->screen_x across GAME_WIDTH for an event on the screen, 0 for one nowhere or at a world point, which the mixer pans itself) to the three out-pointers and returns true. False for a silent event, or a combo that broke (value 1 or less), with the outputs still written: sound 0, volume 0, pan 0 (silence, whatever reads them). Pure (no audio device needed), so the tests check it.
 
 ```c
 bool sound_for_event(const GameEvent *e, SfxId *id, float *volume, float *pan);
@@ -34,7 +34,7 @@ bool sound_for_event(const GameEvent *e, SfxId *id, float *volume, float *pan);
 
 ### `sound_events_listener`
 
-The listener to subscribe to the event bus: plays sound_for_event's answer with audio_play. 'ctx' must be an Audio \* (borrowed: it must outlive the subscription); 'e' is only read.
+The listener to subscribe to the event bus: plays sound_for_event's answer, with audio_play_at at the event's point for one placed in the world (EVENT_PLACE_WORLD: audio/audio3d.h), else with audio_play. 'ctx' must be an Audio \* (borrowed: it must outlive the subscription); 'e' is only read.
 
 ```c
 void sound_events_listener(void *ctx, const GameEvent *e);

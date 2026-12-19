@@ -166,6 +166,33 @@ static void test_events_between_ticks(void)
     CHECK(hazards3_centre(&h, -1).y == 0.0f && hazards3_centre(&h, 0).y > 0.4f);
 }
 
+/* A FULL pool (0.141: HAZARDS3_MAX is 256) in a row 3 m apart: the first
+ * lit sets off the whole row, one after another, and every blast's event is
+ * kept; a box swept into the last barrel stops on it (the quick box test
+ * before a barrel is made a brush passes it). */
+static void test_full_pool(void)
+{
+    static Hazards3 h;
+    hazards3_init(&h, NULL);
+    HzWorld hw = { 1e9f, 0, 0, vec3(-100, 0, 0) };
+    const Hazards3World w = { &hw, hz_open, hz_damage };
+    for (int i = 0; i < HAZARDS3_MAX; i++) CHECK(hazards3_add(&h, vec3((float)i * 3.0f, 0, 0), 0) == i);
+    CHECK(hazards3_add(&h, vec3(0, 0, 0), 0) == -1 && h.dropped == 1);
+    const int last = HAZARDS3_MAX - 1;
+    Vec3 lo, hi;
+    hazards3_box(&h, last, &lo, &hi);
+    const Vec3 mid = vec3_scale(vec3_add(lo, hi), 0.5f), half = vec3(0.2f, 0.2f, 0.2f);
+    const Vec3 a = vec3(mid.x, mid.y, -3.0f), b = vec3(mid.x, mid.y, 3.0f);
+    Trace3 t;
+    brush3_trace_begin(&t);
+    hazards3_trace_box(&h, &t, 50, a, b, half);
+    brush3_trace_finish(&t, a, b);
+    CHECK(t.fraction < 1.0f && t.hit == 50 + last);
+    hazards3_hurt(&h, 0, 1000);
+    const int blasts = hz_run(&h, &w, 400.0f, NULL, 0);
+    CHECK(blasts == HAZARDS3_MAX && hw.blasts == HAZARDS3_MAX && h.dropped == 1);
+}
+
 int main(void)
 {
     printf("test_hazards3d\n");
@@ -174,5 +201,6 @@ int main(void)
     test_order_independent();
     test_rocket_and_solids();
     test_events_between_ticks();
+    test_full_pool();
     return test_finish();
 }

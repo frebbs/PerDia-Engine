@@ -56,7 +56,7 @@ to the styles built in code, byte for byte.
 | `gen/`, `view/` | The hosts: `perdia_gen` (a seeded planet to a glTF file, no window) and `perdia_view` (the same planet live); they link the library `perdia` and no game |
 | `assets/` | The engine's shaders (`shaders/`), the real font's files and licence (`fonts/`), the interface's three looks as text (`styles/`) |
 | `tests/` | The engine's tests: those that read a game's lists run once per game, the rest once |
-| `tools/` | `new_game.py`, `check_games.sh` (the gate), `capture_media.py` (README media), `release/`, the size, docs, parts and words checks, `api_index.py` (the reference pages), `bake_font.c` (the real font's atlas, at build time), `vecfont_round.py` (the vector font's round face), tuning and asset tools |
+| `tools/` | `new_game.py`, `check_games.sh` (the gate), `capture_media.py` (README media), `release/`, the size, docs, parts and words checks, `api_index.py` (the reference pages), `bake_font.c` (the real font's atlas, at build time), `vecfont_round.py` (the vector font's round face), `narration_bake.py` (the speech bake for a host that narrates; with `narration_voice.py` and `narration_remote_worker.py`), tuning and asset tools |
 | `docs/` | The guide (`MAKING_A_GAME.md`, `guide/`), the reference (`reference/`, made from the headers), diagrams, media |
 
 ## ▸ Tests, checks and the gate

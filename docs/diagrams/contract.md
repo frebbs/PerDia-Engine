@@ -11,7 +11,7 @@ flowchart LR
         data["data/tuning.cfg, data/achievements.txt"]
         world["world.h / world.c: World, world_start, world_update, world_draw, world_set_speed..."]
         others["ship.h, demo_bot.h, backdrop.h, howto_pages.c"]
-        hooks["hooks in game_info.h: GAME_MOUSE_LOOK, GAME_FRAME_INPUT, GAME_APPLY_SETTINGS, GAME_UI_THEME, GAME_SCREEN_LAYOUT, GAME_SCREEN_DRAW, GAME_GPU_SHUTDOWN, GAME_DEV_SCENE..."]
+        hooks["hooks in game_info.h: GAME_MOUSE_LOOK, GAME_FRAME_INPUT, GAME_APPLY_SETTINGS, GAME_UI_THEME, GAME_SCREEN_LAYOUT, GAME_SCREEN_DRAW, GAME_SCREEN_ROW_DRAW, GAME_SCREEN_TICK, GAME_GPU_SHUTDOWN, GAME_DEV_SCENE..."]
     end
     subgraph engine["the engine (src/), compiled with the game"]
         build["the build: bake_tuning.py, include path src, game, src/defaults"]
@@ -26,7 +26,7 @@ flowchart LR
     play -- "world_start, world_update, world_draw" --> world
     play -- "demo_bot_input (demo)" --> others
     screens -- "ship_def, ship_draw, game_howto_pages, backdrop_draw" --> others
-    screens -- "GAME_SCREEN_LAYOUT (the screen's table, each time it opens), GAME_SCREEN_DRAW (a part of the game's own), if named" --> hooks
+    screens -- "GAME_SCREEN_LAYOUT (the screen's table, each time it opens), GAME_SCREEN_DRAW (a part of the game's own), GAME_SCREEN_ROW_DRAW (a menu row's words), GAME_SCREEN_TICK (a screen's own sounds, each tick), if named" --> hooks
     app -- "GAME_MOUSE_LOOK, GAME_APPLY_SETTINGS, GAME_GPU_SHUTDOWN, GAME_DEV_SCENE... if named" --> hooks
     others_eng -- "GAME_FRAME_INPUT, GAME_UI_THEME, GAME_BENCH_FRAME... if named" --> hooks
     world -- "events (its EventQueue, read by app_dispatch_events)" --> app

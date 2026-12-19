@@ -11,6 +11,7 @@
 #include "systems/doors3d.h"
 
 #include <SDL3/SDL.h>
+#include "systems/nav3d.h"   /* nav3d_relink_box: doors3_relink */
 
 Doors3Config doors3_config_default(void)
 {
@@ -83,13 +84,17 @@ static void emit(Doors3 *ds, Door3EventKind kind, int door, int body)
 static bool wanted_open(Doors3 *ds, int k, const Door3Body *bodies, int count, int *opener)
 {
     Door3 *d = &ds->doors[k];
+    if (d->held == DOOR3_HELD_OPEN) {   /* a link holds it open: nobody is refused */
+        d->refused = false;
+        return true;
+    }
     const Vec3 shut = vec3(0, 0, 0);
     bool want = false, told_near = false, told_far = true;
     for (int i = 0; i < count; i++) {
         const Door3Body *b = &bodies[i];
         if (!(b->flags & (DOOR3_BODY_OPENS | DOOR3_BODY_TOLD))) continue;
         const float gap = body_gap(d, b, shut);
-        const bool may = keys3_has(b->keys, d->key);
+        const bool may = d->held == DOOR3_FREE && keys3_has(b->keys, d->key);   /* held shut: locked to all */
         if (may && (b->flags & DOOR3_BODY_OPENS) && gap <= ds->cfg.trigger_range && !want) {
             want = true;
             *opener = b->id;
@@ -184,10 +189,38 @@ bool doors3_point_solid(const Doors3 *ds, Vec3 p, float margin)
     return false;
 }
 
+/* True if door 'd' is a wall to the walking map now. */
+static bool is_barrier(const Door3 *d)
+{
+    return d->active && (d->held == DOOR3_HELD_SHUT || (d->held == DOOR3_FREE && d->key != 0));
+}
+
 bool doors3_barrier(const Doors3 *ds, int i, Vec3 *lo, Vec3 *hi)
 {
-    if (i < 0 || i >= ds->count || !ds->doors[i].active || ds->doors[i].key == 0) return false;
+    if (i < 0 || i >= ds->count || !is_barrier(&ds->doors[i])) return false;
     *lo = ds->doors[i].mover.shape.mins;
     *hi = ds->doors[i].mover.shape.maxs;
     return true;
+}
+
+void doors3_set_hold(Doors3 *ds, int k, Door3Hold hold)
+{
+    if (k < 0 || k >= ds->count) return;
+    Door3 *d = &ds->doors[k];
+    const bool was = is_barrier(d);
+    d->held = hold;
+    if (is_barrier(d) != was) d->relink = true;
+}
+
+int doors3_relink(Doors3 *ds, struct Nav3d *nav, const struct Nav3dWorld *w)
+{
+    int relinked = 0;
+    for (int k = 0; k < ds->count; k++) {
+        Door3 *d = &ds->doors[k];
+        if (!d->relink) continue;
+        d->relink = false;
+        relinked++;
+        if (nav != NULL && w != NULL) nav3d_relink_box(nav, w, d->mover.shape.mins, d->mover.shape.maxs);
+    }
+    return relinked;
 }

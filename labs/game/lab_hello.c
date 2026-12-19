@@ -201,8 +201,8 @@ static void lab_hello_draw(const LabHello *s, Renderer *r, float alpha, float ti
     draw_cube(s, r, alpha);
     char text[64];   /* snprintf never writes past 'sizeof text' bytes */
     snprintf(text, sizeof text, "FIRE: A NEW COLOUR  %d", s->presses);
-    font_draw_text(r, text, vec2(SQUARE_X, HELP_Y), HELP_SIZE, FONT_ALIGN_CENTER, HELP);
-    font_draw_text(r, "MOVE: TURN THE CUBE", vec2(CUBE_X, HELP_Y), HELP_SIZE, FONT_ALIGN_CENTER, HELP);
+    lab_text(r, text, vec2(SQUARE_X, HELP_Y), HELP_SIZE, FONT_ALIGN_CENTER, HELP);
+    lab_text(r, "MOVE: TURN THE CUBE", vec2(CUBE_X, HELP_Y), HELP_SIZE, FONT_ALIGN_CENTER, HELP);
 }
 
 static void lab_hello_bot(const LabHello *s, Input *in, Uint64 tick)

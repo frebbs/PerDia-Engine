@@ -17,9 +17,19 @@
  *      it is, followed by all the lists, one after the other.
  * depth3_lights_upload copies both to the GPU's two storage buffers, which
  * engine_depth3d.frag reads. Every array is allocated once (depth3_lights_init).
+ *
+ * DECALS (render3d/depth3d_decals.h) ride in the same two buffers, after the
+ * lights' own: their rows after the kept lights' (in the same mapped
+ * transfer buffer), their table and lists after the lights' lists, written
+ * by depth3d_decals_bin.c with the same grid of boxes. So no shader gains a
+ * binding. The first frame a decal is in view makes both buffers (and the
+ * transfer buffer) larger, once (room_for_decals): a game with no decal
+ * keeps the sizes it always had.
  * ============================================================================= */
 #include "render3d/depth3d_lights.h"
 #include "render3d/depth3d_internal.h"
+#include "render3d/depth3d_lamp_shadow_internal.h"   /* depth3_lamp_shadow_plan: which kept lamps cast */
+#include "render3d/depth3d_decals_internal.h"   /* depth3_decals_bin, _write: the decals in the same buffers */
 #include "render/gpu_ledger.h"   /* GPU objects made and released through the ledger */
 #include "core/sort.h"          /* sort_array: a sort that never allocates */
 
@@ -27,7 +37,9 @@ enum {
     LAMP_FLOATS = 12,   /* one light on the GPU: three vec4s */
     ALL_LAMPS = DEPTH3_MAX_LIGHTS + DEPTH3_MAX_FRAME_LIGHTS,
 };
-/* Bytes of the two GPU buffers (and, one after the other, of the transfer buffer). */
+/* Bytes of the two GPU buffers (and, one after the other, of the transfer
+ * buffer) for the lights alone; with decals, DEPTH3_DECAL_ROW_BYTES and
+ * DEPTH3_DECAL_LIST_BYTES more. */
 static const Uint32 LAMP_BYTES = DEPTH3_MAX_SHADED_LIGHTS * LAMP_FLOATS * (Uint32)sizeof(float);
 static const Uint32 CLUSTER_BYTES = (DEPTH3_CLUSTER_CELLS * 2 + DEPTH3_MAX_LIGHT_REFS) * (Uint32)sizeof(Uint32);
 
@@ -36,7 +48,8 @@ static const Uint32 CLUSTER_BYTES = (DEPTH3_CLUSTER_CELLS * 2 + DEPTH3_MAX_LIGHT
 struct Depth3LightSet {
     SDL_GPUBuffer         *lamp_buffer;      /* OWNED: the shaded lights */
     SDL_GPUBuffer         *cluster_buffer;   /* OWNED: per box (start, count), then the lists */
-    SDL_GPUTransferBuffer *transfer;         /* OWNED: both, LAMP_BYTES apart */
+    SDL_GPUTransferBuffer *transfer;         /* OWNED: both, lamp_room apart */
+    Uint32                 lamp_room, cluster_room;    /* the two buffers' sizes (larger once decals come) */
     Uint32                 lamp_bytes, cluster_bytes;   /* this frame's, to copy */
     int                    added;            /* lights added this frame */
     /* The scene's lights go in the first DEPTH3_MAX_LIGHTS slots (the last
@@ -387,23 +400,64 @@ void depth3_lights_shutdown(Depth3 *d)
     d->light_set = NULL;
 }
 
+/* The three GPU objects at 'lamp_room' and 'cluster_room' bytes, into the
+ * out pointers. False, with none kept (each made one released), on failure. */
+static bool make_buffers(Depth3 *d, Uint32 lamp_room, Uint32 cluster_room, SDL_GPUBuffer **lamp_out,
+                         SDL_GPUBuffer **cluster_out, SDL_GPUTransferBuffer **transfer_out)
+{
+    const SDL_GPUBufferCreateInfo lamps = { .usage = SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ, .size = lamp_room };
+    const SDL_GPUBufferCreateInfo cells = { .usage = SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ, .size = cluster_room };
+    const SDL_GPUTransferBufferCreateInfo tb = { .usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, .size = lamp_room + cluster_room };
+    SDL_GPUBuffer *lamp = gpu_create_buffer(d->gpu, &lamps, "depth3.lamps");   /* render/gpu_ledger.h: counted */
+    SDL_GPUBuffer *cluster = gpu_create_buffer(d->gpu, &cells, "depth3.clusters");
+    SDL_GPUTransferBuffer *transfer = gpu_create_transfer(d->gpu, &tb, "depth3.lights");
+    if (lamp == NULL || cluster == NULL || transfer == NULL) {
+        SDL_Log("depth3: the light buffers could not be made: %s", SDL_GetError());
+        if (lamp != NULL) gpu_release_buffer(d->gpu, lamp);
+        if (cluster != NULL) gpu_release_buffer(d->gpu, cluster);
+        if (transfer != NULL) gpu_release_transfer(d->gpu, transfer);
+        return false;
+    }
+    *lamp_out = lamp;
+    *cluster_out = cluster;
+    *transfer_out = transfer;
+    return true;
+}
+
 bool depth3_lights_init(Depth3 *d)
 {
     /* sizeof *set: the whole struct, its arrays too (zeroed by calloc). */
     struct Depth3LightSet *set = SDL_calloc(1, sizeof *set);
     if (set == NULL) return false;
     d->light_set = set;
-    const SDL_GPUBufferCreateInfo lamps = { .usage = SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ, .size = LAMP_BYTES };
-    const SDL_GPUBufferCreateInfo cells = { .usage = SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ, .size = CLUSTER_BYTES };
-    const SDL_GPUTransferBufferCreateInfo tb = { .usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, .size = LAMP_BYTES + CLUSTER_BYTES };
-    set->lamp_buffer = gpu_create_buffer(d->gpu, &lamps, "depth3.lamps");   /* render/gpu_ledger.h: counted */
-    set->cluster_buffer = gpu_create_buffer(d->gpu, &cells, "depth3.clusters");
-    set->transfer = gpu_create_transfer(d->gpu, &tb, "depth3.lights");
-    if (set->lamp_buffer == NULL || set->cluster_buffer == NULL || set->transfer == NULL) {
-        SDL_Log("depth3: the light buffers could not be made: %s", SDL_GetError());
+    if (!make_buffers(d, LAMP_BYTES, CLUSTER_BYTES, &set->lamp_buffer, &set->cluster_buffer, &set->transfer)) {
         depth3_lights_shutdown(d);
         return false;
     }
+    set->lamp_room = LAMP_BYTES;
+    set->cluster_room = CLUSTER_BYTES;
+    return true;
+}
+
+/* Room for decals in the two buffers: made larger the first time (the old
+ * ones released: SDL keeps them until the GPU is done with them). False,
+ * the old ones kept, if the larger ones could not be made (logged): the
+ * frame then shows no decal. */
+static bool room_for_decals(Depth3 *d, struct Depth3LightSet *set)
+{
+    if (set->lamp_room > LAMP_BYTES) return true;
+    SDL_GPUBuffer *lamp, *cluster;
+    SDL_GPUTransferBuffer *transfer;
+    const Uint32 lamp_room = LAMP_BYTES + DEPTH3_DECAL_ROW_BYTES, cluster_room = CLUSTER_BYTES + DEPTH3_DECAL_LIST_BYTES;
+    if (!make_buffers(d, lamp_room, cluster_room, &lamp, &cluster, &transfer)) return false;
+    gpu_release_buffer(d->gpu, set->lamp_buffer);
+    gpu_release_buffer(d->gpu, set->cluster_buffer);
+    gpu_release_transfer(d->gpu, set->transfer);
+    set->lamp_buffer = lamp;
+    set->cluster_buffer = cluster;
+    set->transfer = transfer;
+    set->lamp_room = lamp_room;
+    set->cluster_room = cluster_room;
     return true;
 }
 
@@ -477,13 +531,16 @@ void depth3_lights_prepare(Depth3 *d, const Depth3Scene *s)
     set->lamp_bytes = set->cluster_bytes = 0;
     const int own = SDL_clamp(s->light_count, 0, DEPTH3_MAX_LIGHTS);
     Depth3Lamp *all = &set->lamps[DEPTH3_MAX_LIGHTS - own];   /* the scene's, right before the added ones */
-    for (int i = 0; i < own; i++) all[i] = (Depth3Lamp){ .light = s->lights[i] };
+    for (int i = 0; i < own; i++) all[i] = (Depth3Lamp){ .light = s->lights[i], .shadow = s->lamp_shadows.scene_lights };
     depth3_light_grid(&set->grid, s, (float)d->width / (float)SDL_max(d->height, 1u));
     int visible = 0;
     const int kept = depth3_lamp_pick(&set->grid, all, own + set->added, set->rank, DEPTH3_MAX_SHADED_LIGHTS, &visible);
     d->lights_dropped += (Uint32)(visible - kept);
     set->added = 0;
-    if (kept == 0) return;
+    depth3_lamp_shadow_plan(d, s, all, set->rank, kept, &set->grid);   /* which of them cast (depth3d_lamp_shadow_gpu.c) */
+    Uint32 decals = depth3_decals_bin(d, &set->grid);   /* the decals in view, in the same boxes (depth3d_decals_bin.c) */
+    if (decals > 0 && !room_for_decals(d, set)) decals = 0;
+    if (kept == 0 && decals == 0) return;
     /* cycle = true: the GPU may still read last frame's lists. */
     float *dst = SDL_MapGPUTransferBuffer(d->gpu, set->transfer, true);
     if (dst == NULL) {
@@ -495,18 +552,21 @@ void depth3_lights_prepare(Depth3 *d, const Depth3Scene *s)
         const Depth3Lamp *l = &all[set->rank[j].index];
         lamp_record(l, depth3_lamp_fade(l, set->grid.eye, set->grid.fade_distance), dst + (size_t)j * LAMP_FLOATS);
     }
-    /* The cluster part starts LAMP_BYTES in: a byte offset, so through a char pointer. */
-    Uint32 *lists = (Uint32 *)(void *)((char *)dst + LAMP_BYTES);
-    const Uint32 words = assign(d, set, all, kept, lists);
+    /* The cluster part starts lamp_room in: a byte offset, so through a char pointer. */
+    Uint32 *lists = (Uint32 *)(void *)((char *)dst + set->lamp_room);
+    Uint32 words = assign(d, set, all, kept, lists);
+    /* The decals' rows right after the kept lights' (a light is three rows), their table after the lights' lists. */
+    const Uint32 lamp_floats = (Uint32)kept * LAMP_FLOATS;
+    if (decals > 0) words += depth3_decals_write(d, dst + lamp_floats, lamp_floats / 4u, lists + words, words);
     SDL_UnmapGPUTransferBuffer(d->gpu, set->transfer);
     d->lights_shaded = (Uint32)kept;
-    set->lamp_bytes = (Uint32)kept * LAMP_FLOATS * (Uint32)sizeof(float);
+    set->lamp_bytes = (lamp_floats + decals * DEPTH3_DECAL_ROWS * 4u) * (Uint32)sizeof(float);
     set->cluster_bytes = words * (Uint32)sizeof(Uint32);
 }
 
 bool depth3_lights_pending(const Depth3 *d)
 {
-    return d->light_set != NULL && d->lights_shaded > 0;
+    return d->light_set != NULL && d->light_set->cluster_bytes > 0;   /* lights kept, or decals shown */
 }
 
 void depth3_lights_upload(Depth3 *d, SDL_GPUCopyPass *copy)
@@ -516,7 +576,7 @@ void depth3_lights_upload(Depth3 *d, SDL_GPUCopyPass *copy)
     const SDL_GPUTransferBufferLocation lamps_src = { .transfer_buffer = set->transfer, .offset = 0 };
     const SDL_GPUBufferRegion lamps_dst = { .buffer = set->lamp_buffer, .offset = 0, .size = set->lamp_bytes };
     SDL_UploadToGPUBuffer(copy, &lamps_src, &lamps_dst, true);
-    const SDL_GPUTransferBufferLocation cells_src = { .transfer_buffer = set->transfer, .offset = LAMP_BYTES };
+    const SDL_GPUTransferBufferLocation cells_src = { .transfer_buffer = set->transfer, .offset = set->lamp_room };
     const SDL_GPUBufferRegion cells_dst = { .buffer = set->cluster_buffer, .offset = 0, .size = set->cluster_bytes };
     SDL_UploadToGPUBuffer(copy, &cells_src, &cells_dst, true);
 }
@@ -531,8 +591,13 @@ void depth3_lights_uniforms(const Depth3 *d, Depth3FragmentUniforms *u)
     u->light_grid[3] = shaded;
     u->light_depth[0] = set != NULL ? set->grid.near : 0.05f;
     u->light_depth[1] = DEPTH3_CLUSTER_NEAR;
-    u->light_depth[2] = 0.0f;
-    u->light_depth[3] = 0.0f;
+    u->light_depth[2] = depth3_lamp_shadow_active(d) ? 1.0f : 0.0f;   /* lamps cast this frame: their records are there */
+    u->light_depth[3] = depth3_lamp_shadow_texel(d);                  /* one texel of their atlas */
+}
+
+SDL_GPUBuffer *depth3_lights_lamp_buffer(const Depth3 *d)
+{
+    return d->light_set != NULL ? d->light_set->lamp_buffer : NULL;
 }
 
 void depth3_lights_bind(const Depth3 *d, SDL_GPURenderPass *pass)

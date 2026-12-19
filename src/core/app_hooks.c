@@ -5,21 +5,31 @@
  * game/game_info.h) and has the engine's own answer when the game names
  * none: today's day for the Daily run (GAME_DAILY_LOCAL_DAY), the music a
  * World wants (GAME_MUSIC_WANTED), the one call at start-up
- * (GAME_STARTED_UP), the call between ticks (GAME_BETWEEN_TICKS), whether the pointer is captured for mouse-look
- * (GAME_MOUSE_LOOK, GAME_MOUSE_LOOK_ON) and who gets "back" in play
- * (GAME_WANTS_BACK). Declared in core/app.h; split from app.c, which holds
+ * (GAME_STARTED_UP), the call between ticks (GAME_BETWEEN_TICKS), the one when play is left (GAME_PLAY_LEFT), whether the pointer is captured for mouse-look
+ * (GAME_MOUSE_LOOK, GAME_MOUSE_LOOK_ON), who gets "back" in play
+ * (GAME_WANTS_BACK) and where the World is heard from (GAME_AUDIO_SCENE). Declared in core/app.h; split from app.c, which holds
  * the window, the loop and the screens' services.
  * ============================================================================= */
 
 #include "core/app.h"
 
+#include "audio/audio3d.h"    /* audio_set_scene: the World's listener, walls and rooms */
 #include "core/game_mode.h"   /* game_mode_daily_date / _local */
+#include "core/world_open.h"  /* world_open_tick: PERDIA_DUMP */
 #include "game/game_info.h"   /* the hooks, if the game names them */
 #include "systems/kvfile.h"   /* kv_pref_path: the save folder */
 #include "systems/scores.h"   /* scores_date */
 
+static int g_fixed_today = 0;   /* 0: read the clock; else a test's pinned yyyymmdd */
+
+void app_today_set_fixed(int date)
+{
+    g_fixed_today = date;
+}
+
 int app_today(void)
 {
+    if (g_fixed_today != 0) return g_fixed_today;   /* a test pinned the day */
     /* The clock now, turned into the Daily's day by the game's choice of
      * UTC (the default) or the player's own date (core/game_mode.h). */
     SDL_Time now;
@@ -60,11 +70,31 @@ void app_started_up(bool unattended)
 
 void app_between_ticks(App *app)
 {
+    world_open_tick(&app->world, app->players.tick);   /* PERDIA_DUMP: the World's dumps at the ticks asked for (core/world_open.h) */
 #ifdef GAME_BETWEEN_TICKS
     GAME_BETWEEN_TICKS(&app->world);   /* the game's files (a save written, a level watched) */
-#else
-    (void)app;   /* (no hook: nothing to do) */
 #endif
+}
+
+void app_play_left(App *app, GamePlayLeft why)
+{
+    if (app->play_left_told) return;   /* once per play */
+    app->play_left_told = true;
+#ifdef GAME_PLAY_LEFT
+    GAME_PLAY_LEFT(&app->world, why);   /* the game's last turn: its files written before the World goes */
+#else
+    (void)why;
+#endif
+}
+
+void app_close_play(App *app)
+{
+    for (int i = 0; i < app->states.count; i++) {
+        if (app->states.items[i] == STATE_PLAY) {
+            app_play_left(app, GAME_PLAY_LEFT_QUIT);
+            return;
+        }
+    }
 }
 
 MusicId app_music_for_world(const World *w)
@@ -75,19 +105,6 @@ MusicId app_music_for_world(const World *w)
 #else
     (void)w;             /* a game with no list of its own has one track for play, whatever happens in it */
     return MUSIC_GAME;
-#endif
-}
-
-int app_music_wanted(const World *w, MusicId want[5])
-{
-#ifdef GAME_MUSIC_WANTED
-    /* The game's own choice (optional: named in game/game_info.h): it fills
-     * 'want' with up to 5 tracks, the one to play first, then the ones to
-     * have ready, and returns how many. */
-    return GAME_MUSIC_WANTED(w, want);
-#else
-    want[0] = app_music_for_world(w);
-    return 1;
 #endif
 }
 
@@ -132,4 +149,19 @@ GameBack app_wants_back(const World *w)
     (void)w;   /* no hook: the play screen pauses on both, as it always has */
     return GAME_BACK_PAUSES;
 #endif
+}
+
+void app_hear_world(App *app)
+{
+#ifdef GAME_AUDIO_SCENE
+    /* Zeroed first: a hook that fills only the listener has no occluder,
+     * no zones and a dry outside. */
+    AudioScene scene = { 0 };
+    if (GAME_AUDIO_SCENE(&app->world, &scene)) {
+        audio_set_scene(&app->audio, &scene);
+        return;
+    }
+#endif
+    if (app->audio.has_listener) audio_clear_listener(&app->audio);
+    audio_set_occluder(&app->audio, NULL, NULL);
 }

@@ -31,7 +31,7 @@
  * (camera-relative: its world positions move as the eye moves) and may be
  * turned (Planet3Turn), so the patterns are not placed by the world point.
  * planet3_draw tells the pass where the planet is (depth3_ground_place: its
- * centre from the scene's origin, its axes), and each frame the pass finds
+ * centre from the scene's origin, its radius, its axes), and each frame the pass finds
  * the eye in the planet's frame, in doubles, and a PATTERN ORIGIN near it
  * (depth3_ground_snap: the eye's place rounded down to a multiple of
  * DEPTH3_GROUND_CELL, 4096 m, on each axis). The shader is given the eye's
@@ -40,7 +40,19 @@
  * lattice is wrapped), so when the eye crosses into the next cell and the
  * origin jumps by 4096 m nothing on the ground moves. Patterns that are not
  * lattice noise (the strata's bands, the sand's ripples) are given their
- * phase at the origin (worked out here in doubles). With no planet placed,
+ * phase at the origin (worked out here in doubles).
+ *
+ * ONE FRAME, THE NEAREST PLANET. The shader has one ground frame for the
+ * whole pass, but a scene may draw several planets (an Earth and its Moon).
+ * Each planet3_draw offers its frame (up to DEPTH3_GROUND_OFFERS a frame);
+ * depth3_end keeps the one whose ground is nearest the scene's eye
+ * (depth3_ground_choose: | |eye - centre| - radius |), since the detail
+ * reaches only a few kilometres from the eye. Decided 2026-12-13, after the
+ * last planet drawn (a Moon 384,000 km away) took the frame from the Earth
+ * under the eye: "up" was taken from the Moon's centre, every face read as
+ * steep (all rock and strata, a uniform tan), and the bands slid with the
+ * Moon's motion in the Earth's frame, about 28 km/s (the ground "flowed").
+ * With no planet placed,
  * the patterns are placed by the world point and "up" is +y: a game may give
  * its own flat terrain the kinds too.
  *
@@ -76,7 +88,7 @@
  * Example (from render3d/planet_surface3d.c, a surface naming its ground):
  *     out->ground = depth3_ground_code(DEPTH3_GROUND_GRASS, 0.3f);   // grass, a third of the way to forest
  * and (from render3d/planet3d.c, the planet telling the pass where it is):
- *     depth3_ground_place(d, centre, t->x, t->y, t->z);
+ *     depth3_ground_place(d, centre, p->desc.radius, t->x, t->y, t->z);
  * and (from labs/game/lab_ground_detail.c, the look):
  *     if (s->plain) scene.ground.strength = 0.0f;   // ALT: the vertex colours alone, to compare
  * ============================================================================= */
@@ -125,10 +137,24 @@ enum { DEPTH3_GROUND_ROWS = 7 };
 
 /* Where the ground's frame is, kept by the pass (Depth3.ground): set by
  * depth3_ground_place, read by each depth3_end. */
+/* The most planets that may offer their frame in one frame (depth3_ground_place); more are ignored. */
+enum { DEPTH3_GROUND_OFFERS = 4 };
+
+/* One planet's frame, as offered (depth3_ground_place). */
+typedef struct Depth3GroundFrame {
+    DVec3  centre;    /* the frame's origin (a planet's centre) in the scene's world, metres */
+    DVec3  x, y, z;   /* its axes in the world (length 1, at right angles: a Planet3Turn's) */
+    double radius;    /* the planet's radius, metres (its ground's distance from the centre) */
+} Depth3GroundFrame;
+
+/* Where the ground's frame is, kept by the pass (Depth3.ground): offered by
+ * depth3_ground_place, chosen and read by each depth3_end. */
 typedef struct Depth3GroundState {
-    DVec3 centre;    /* the frame's origin (a planet's centre) in the scene's world, metres */
+    DVec3 centre;    /* the chosen frame's origin (a planet's centre) in the scene's world, metres */
     DVec3 x, y, z;   /* its axes in the world (length 1, at right angles: a Planet3Turn's) */
     bool  placed;    /* false: patterns placed by the world point, up is +y */
+    Depth3GroundFrame offer[DEPTH3_GROUND_OFFERS];   /* this frame's offers, cleared by depth3_ground_choose */
+    int   offers;    /* how many of them */
     float rows[DEPTH3_GROUND_ROWS][4];   /* this frame's block 'Ground' (depth3_ground_rows) */
 } Depth3GroundState;
 
@@ -163,8 +189,16 @@ void depth3_ground_default(Depth3Ground *g);
  * patterns' phases there, the look's numbers. Pure (the tests use it). */
 void depth3_ground_rows(const Depth3GroundState *st, const Depth3Ground *look, Vec3 eye, float out[DEPTH3_GROUND_ROWS][4]);
 
-/* Tells the pass 'd' where the ground's frame is: its origin (a planet's
- * centre) at 'centre' in the scene's world, its axes 'x', 'y', 'z' (length
- * 1, at right angles). Kept until it is placed again. planet3_draw calls it;
- * a game calls it only for ground of its own in a frame of its own. */
-void depth3_ground_place(struct Depth3 *d, DVec3 centre, DVec3 x, DVec3 y, DVec3 z);
+/* Offers the pass 'd' a ground frame: its origin (a planet's centre) at
+ * 'centre' in the scene's world, the planet's 'radius' (metres), its axes
+ * 'x', 'y', 'z' (length 1, at right angles). The first offer of a frame is
+ * placed at once; depth3_end then keeps the offer whose ground is nearest
+ * the eye (depth3_ground_choose). Kept until placed again. planet3_draw
+ * calls it; a game calls it only for ground of its own in a frame of its own. */
+void depth3_ground_place(struct Depth3 *d, DVec3 centre, double radius, DVec3 x, DVec3 y, DVec3 z);
+
+/* Of this frame's offers in 'st', places the one whose ground is nearest
+ * 'eye' (the distance from the eye to the sphere of its radius), and clears
+ * the offers. No offers: 'st' is left as it is (the last frame's choice).
+ * Pure (depth3_ground_prepare calls it; the tests use it). */
+void depth3_ground_choose(Depth3GroundState *st, DVec3 eye);

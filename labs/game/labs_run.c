@@ -58,7 +58,7 @@ void lab_world_press(World *w, Input *in, Action a)
     lab_input_begin(in);
     in->down[a] = true;
     lab_input_end(in);
-    world_update(w, in, GAME_TICK_DT);
+    world_update(w, in, 1, GAME_TICK_DT);
 }
 
 void lab_world_idle(World *w, Input *in, float menu_y)
@@ -66,5 +66,5 @@ void lab_world_idle(World *w, Input *in, float menu_y)
     lab_input_begin(in);
     lab_input_end(in);
     in->menu_y = menu_y;
-    world_update(w, in, GAME_TICK_DT);
+    world_update(w, in, 1, GAME_TICK_DT);
 }

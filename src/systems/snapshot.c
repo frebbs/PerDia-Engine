@@ -27,7 +27,7 @@
 enum {
     HEADER_BYTES = 32,           /* magic 4, format 4, version 4, key 8, count 4, total 4, header CRC 4 */
     HEADER_CRC_AT = 28,          /* the header's own CRC covers the bytes before it */
-    BLOCK_FIXED = 1 + 4 + 4 + 4, /* name length, raw size, encoded length, CRC (the name itself varies) */
+    BLOCK_FIXED = 1 + 4 + 4 + 4 + 4, /* name length, raw size, live size, encoded length, CRC (the name itself varies) */
 };
 static const Uint8 MAGIC[4] = { 'P', 'D', 'S', 'N' };
 static const size_t BLOCK_SIZE_MAX = (size_t)1 << 30;   /* a block of more than 1 GiB is refused */
@@ -89,9 +89,9 @@ static bool name_ok(const char *name)
     return true;
 }
 
-bool snap_set_add(SnapSet *s, const char *name, void *data, size_t size)
+bool snap_set_add_live(SnapSet *s, const char *name, void *data, size_t size, size_t live)
 {
-    if (s->count < 0 || s->count >= SNAP_BLOCKS_MAX || !name_ok(name) || data == NULL || size == 0 || size > BLOCK_SIZE_MAX) return false;
+    if (s->count < 0 || s->count >= SNAP_BLOCKS_MAX || !name_ok(name) || data == NULL || size == 0 || size > BLOCK_SIZE_MAX || live > size) return false;
     for (int i = 0; i < s->count; i++) {
         if (SDL_strcmp(s->blocks[i].name, name) == 0) return false;
     }
@@ -100,8 +100,14 @@ bool snap_set_add(SnapSet *s, const char *name, void *data, size_t size)
     SDL_memcpy(b->name, name, SDL_strlen(name));
     b->data = data;
     b->size = size;
+    b->live = live;
     s->count++;
     return true;
+}
+
+bool snap_set_add(SnapSet *s, const char *name, void *data, size_t size)
+{
+    return snap_set_add_live(s, name, data, size, size);   /* the whole block is live */
 }
 
 /* The most the zero-run encoding can take for 'size' raw bytes: a zero
@@ -113,7 +119,7 @@ size_t snap_set_bound(const SnapSet *s)
     if (s->count <= 0) return 0;
     size_t total = HEADER_BYTES;
     for (int i = 0; i < s->count && i < SNAP_BLOCKS_MAX; i++) {
-        total += BLOCK_FIXED + SDL_strlen(s->blocks[i].name) + encoded_bound(s->blocks[i].size);
+        total += BLOCK_FIXED + SDL_strlen(s->blocks[i].name) + encoded_bound(s->blocks[i].live);   /* only the live part is written */
     }
     return total;
 }
@@ -225,18 +231,19 @@ size_t snap_encode(const SnapSet *s, void *out, size_t cap)
     for (int i = 0; i < s->count; i++) {
         const SnapBlock *b = &s->blocks[i];
         const size_t name_len = SDL_strlen(b->name);
-        if (b->data == NULL || b->size == 0 || b->size > BLOCK_SIZE_MAX || cap - at < BLOCK_FIXED + name_len) return 0;
+        if (b->data == NULL || b->size == 0 || b->size > BLOCK_SIZE_MAX || b->live > b->size || cap - at < BLOCK_FIXED + name_len) return 0;
         p[at++] = (Uint8)name_len;
         SDL_memcpy(p + at, b->name, name_len);
         at += name_len;
         put32(p + at, (Uint32)b->size);
-        Uint8 *enc_len_at = p + at + 4;
-        at += 8;
-        const size_t enc = rle_encode((const Uint8 *)b->data, b->size, p + at, cap - at - 4 /* the CRC after it */);
+        put32(p + at + 4, (Uint32)b->live);
+        Uint8 *enc_len_at = p + at + 8;
+        at += 12;
+        const size_t enc = rle_encode((const Uint8 *)b->data, b->live, p + at, cap - at - 4 /* the CRC after it */);
         if (enc == (size_t)-1 || cap - at < enc + 4) return 0;
         put32(enc_len_at, (Uint32)enc);
         at += enc;
-        put32(p + at, crc_of((const Uint8 *)b->data, b->size));
+        put32(p + at, crc_of((const Uint8 *)b->data, b->live));
         at += 4;
     }
     if (at > 0xFFFFFFFFu) return 0;
@@ -251,8 +258,8 @@ size_t snap_encode(const SnapSet *s, void *out, size_t cap)
 typedef struct BlockSpan {
     const Uint8 *enc;     /* its encoded data inside the stream */
     size_t       enc_len;
-    size_t       raw;
-    Uint32       crc;     /* the CRC the stream states for the raw bytes */
+    size_t       live;    /* the raw bytes it makes: the block's front part */
+    Uint32       crc;     /* the CRC the stream states for those bytes */
 } BlockSpan;
 
 /* Reads block 'i' at '*at' of 'bytes' ('len' bytes), checking it against the
@@ -262,17 +269,19 @@ static SnapStatus read_block(const SnapBlock *want, const Uint8 *bytes, size_t l
     size_t p = *at;
     if (len - p < 1) return SNAP_DAMAGED;
     const size_t name_len = bytes[p++];
-    if (name_len >= SNAP_NAME_LEN || len - p < name_len + 8) return SNAP_DAMAGED;
+    if (name_len >= SNAP_NAME_LEN || len - p < name_len + 12) return SNAP_DAMAGED;
     const bool same_name = name_len == SDL_strlen(want->name) && SDL_memcmp(bytes + p, want->name, name_len) == 0;
     p += name_len;
     const size_t raw = get32(bytes + p);
-    const size_t enc_len = get32(bytes + p + 4);
-    p += 8;
+    const size_t live = get32(bytes + p + 4);
+    const size_t enc_len = get32(bytes + p + 8);
+    p += 12;
     if (!same_name || raw != want->size) return SNAP_MISMATCH;   /* another layout */
-    if (len - p < 4 || enc_len > len - p - 4) return SNAP_DAMAGED;
+    /* The stream's live size, not the set's: the pool may hold fewer now. */
+    if (live > raw || len - p < 4 || enc_len > len - p - 4) return SNAP_DAMAGED;
     span->enc = bytes + p;
     span->enc_len = enc_len;
-    span->raw = raw;
+    span->live = live;
     span->crc = get32(bytes + p + enc_len);
     *at = p + enc_len + 4;
     return SNAP_OK;
@@ -284,7 +293,8 @@ static SnapStatus check_header(const SnapSet *s, const Uint8 *p, size_t len)
     if (len < HEADER_BYTES || SDL_memcmp(p, MAGIC, 4) != 0 || get32(p + HEADER_CRC_AT) != crc_of(p, HEADER_CRC_AT)) return SNAP_DAMAGED;
     const Uint32 format = get32(p + 4);
     if (format > SNAP_FORMAT) return SNAP_TOO_NEW;
-    if (format != SNAP_FORMAT || get32(p + 24) != len) return SNAP_DAMAGED;   /* cut short or extended */
+    if (format < SNAP_FORMAT) return SNAP_MISMATCH;   /* an older layout of the bytes: another layout, not damage */
+    if (get32(p + 24) != len) return SNAP_DAMAGED;    /* cut short or extended */
     if (get32(p + 8) > (Uint32)s->version) return SNAP_TOO_NEW;
     if (get64(p + 12) != s->key || get32(p + 20) != (Uint32)s->count) return SNAP_MISMATCH;
     return SNAP_OK;
@@ -305,14 +315,18 @@ SnapStatus snap_decode(const SnapSet *s, const void *bytes, size_t len)
         st = read_block(&s->blocks[i], p, len, &at, &spans[i]);
         if (st != SNAP_OK) return st;
         Uint32 crc = 0;
-        if (!rle_decode(spans[i].enc, spans[i].enc_len, spans[i].raw, NULL, &crc) || crc != spans[i].crc) return SNAP_DAMAGED;
+        if (!rle_decode(spans[i].enc, spans[i].enc_len, spans[i].live, NULL, &crc) || crc != spans[i].crc) return SNAP_DAMAGED;
     }
     if (at != len) return SNAP_DAMAGED;   /* bytes left over */
 
-    /* Pass 2: every block is known sound, so storing cannot fail. */
+    /* Pass 2: every block is known sound, so storing cannot fail. The live
+     * bytes, then zeros to the block's end (what was not live is not
+     * kept: zero is the same whatever the block held before). */
     for (int i = 0; i < s->count; i++) {
         Uint32 crc = 0;
-        (void)rle_decode(spans[i].enc, spans[i].enc_len, spans[i].raw, (Uint8 *)s->blocks[i].data, &crc);
+        Uint8 *dst = (Uint8 *)s->blocks[i].data;
+        (void)rle_decode(spans[i].enc, spans[i].enc_len, spans[i].live, dst, &crc);
+        SDL_memset(dst + spans[i].live, 0, s->blocks[i].size - spans[i].live);
     }
     return SNAP_OK;
 }

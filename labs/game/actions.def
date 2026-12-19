@@ -12,6 +12,11 @@
  *                         the left stick), the LOOK axes (the arrows, the
  *                         right stick), and from Input itself the pointer's
  *                         place (mouse_x / mouse_y) and the wheel.
+ *   the item screen       ITEMS (E or I, pad Back: open and close it),
+ *                         HALF A STACK (X, pad X), SEND A STACK (F, the left
+ *                         stick pressed), DROP AN ITEM (Q, the right stick
+ *                         pressed): the ITEMS lab's keys (ui/item_screen.h);
+ *                         its pointer, number keys and wheel are Input's own.
  * A lab gives these its own meaning and says so on screen. FIRE keeps its
  * name: the engine's tests press ACTION_FIRE. Enter is no game key (the
  * engine keeps it for its menus' CONFIRM, and a default key must be one a
@@ -25,6 +30,10 @@ GAME_ACTION(ALT,          "alt",          "ALT",          0,                    
 GAME_ACTION(NEXT_LAB,     "next_lab",     "NEXT LAB",     0,                     SDL_SCANCODE_TAB,     SDL_SCANCODE_PAGEDOWN, SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, INPUT_PAD_NONE, INPUT_MOUSE_NONE)
 GAME_ACTION(PREV_LAB,     "prev_lab",     "PREVIOUS LAB", 0,                     SDL_SCANCODE_PAGEUP,  SDL_SCANCODE_UNKNOWN,  SDL_GAMEPAD_BUTTON_LEFT_SHOULDER,  INPUT_PAD_NONE, INPUT_MOUSE_NONE)
 GAME_ACTION(LAB_LIST,     "lab_list",     "LAB LIST",     0,                     SDL_SCANCODE_L,       SDL_SCANCODE_UNKNOWN,  SDL_GAMEPAD_BUTTON_NORTH,          INPUT_PAD_NONE, INPUT_MOUSE_NONE)
+GAME_ACTION(ITEMS,        "items",        "ITEMS",        0,                     SDL_SCANCODE_E,       SDL_SCANCODE_I,        SDL_GAMEPAD_BUTTON_BACK,           INPUT_PAD_NONE, INPUT_MOUSE_NONE)
+GAME_ACTION(ITEM_HALF,    "item_half",    "HALF A STACK", 0,                     SDL_SCANCODE_X,       SDL_SCANCODE_UNKNOWN,  SDL_GAMEPAD_BUTTON_WEST,           INPUT_PAD_NONE, INPUT_MOUSE_NONE)
+GAME_ACTION(ITEM_SEND,    "item_send",    "SEND A STACK", 0,                     SDL_SCANCODE_F,       SDL_SCANCODE_UNKNOWN,  SDL_GAMEPAD_BUTTON_LEFT_STICK,     INPUT_PAD_NONE, INPUT_MOUSE_NONE)
+GAME_ACTION(ITEM_DROP,    "item_drop",    "DROP AN ITEM", 0,                     SDL_SCANCODE_Q,       SDL_SCANCODE_UNKNOWN,  SDL_GAMEPAD_BUTTON_RIGHT_STICK,    INPUT_PAD_NONE, INPUT_MOUSE_NONE)
 GAME_ACTION(MOVE_LEFT,    "move_left",    "MOVE LEFT",    INPUT_ACTION_MOVES,    SDL_SCANCODE_A,       SDL_SCANCODE_UNKNOWN,  INPUT_PAD_NONE,                    INPUT_PAD_NONE, INPUT_MOUSE_NONE)
 GAME_ACTION(MOVE_RIGHT,   "move_right",   "MOVE RIGHT",   INPUT_ACTION_MOVES,    SDL_SCANCODE_D,       SDL_SCANCODE_UNKNOWN,  INPUT_PAD_NONE,                    INPUT_PAD_NONE, INPUT_MOUSE_NONE)
 GAME_ACTION(MOVE_UP,      "move_up",      "MOVE UP",      INPUT_ACTION_MOVES,    SDL_SCANCODE_W,       SDL_SCANCODE_UNKNOWN,  INPUT_PAD_NONE,                    INPUT_PAD_NONE, INPUT_MOUSE_NONE)

@@ -66,6 +66,37 @@ static void set4(float row[4], Vec3 xyz, float w)
     row[0] = xyz.x; row[1] = xyz.y; row[2] = xyz.z; row[3] = w;
 }
 
+/* The rows of a block about the kind, the ramp and a medium's light. */
+static void pack_light(const Depth3Volume *v, Depth3VolumeUniforms *out)
+{
+    const bool medium = v->kind == DEPTH3_VOLUME_MEDIUM;
+    const int stops = v->ramp.count >= 2 ? SDL_min(v->ramp.count, DEPTH3_VOLUME_RAMP_STOPS) : 0;
+    out->kind[0] = medium ? 1.0f : 0.0f;
+    out->kind[1] = (float)stops;
+    out->kind[2] = SDL_isinf(v->phase_g) || SDL_isnan(v->phase_g) ? 0.0f : SDL_clamp(v->phase_g, -0.95f, 0.95f);
+    out->kind[3] = (float)depth3_volume_scale(v);
+    for (int i = 0; i < stops; i++) {
+        out->ramp_at[i / 4][i % 4] = v->ramp.at[i];
+        const Color c = v->ramp.color[i];
+        out->ramp_color[i][0] = c.r; out->ramp_color[i][1] = c.g; out->ramp_color[i][2] = c.b; out->ramp_color[i][3] = c.a;
+    }
+    if (!medium) return;   /* a glow is its own light: the rest stays 0 */
+    out->lighting[0] = SDL_max(v->sun, 0.0f);
+    out->lighting[1] = SDL_max(v->ambient, 0.0f);
+    out->lighting[2] = v->no_shafts ? 0.0f : 1.0f;
+    int lamps = 0;
+    for (int i = 0; i < DEPTH3_VOLUME_MAX_LAMPS; i++) {
+        const Depth3VolumeLamp *l = &v->lamps[i];   /* a pointer into the caller's copy: no copy made */
+        if (!(l->color.r > 0.0f || l->color.g > 0.0f || l->color.b > 0.0f)) continue;   /* no light: no lamp */
+        set4(out->lamp_at[lamps], l->at, l->radius > 0.0f ? l->radius : 0.05f);
+        out->lamp_color[lamps][0] = SDL_max(l->color.r, 0.0f);
+        out->lamp_color[lamps][1] = SDL_max(l->color.g, 0.0f);
+        out->lamp_color[lamps][2] = SDL_max(l->color.b, 0.0f);
+        lamps++;
+    }
+    out->lighting[3] = (float)lamps;   /* the lit lamps first: the light texture's g, b, a in that order */
+}
+
 void depth3_volume_pack(const Depth3Volume *v, Depth3VolumeUniforms *out)
 {
     SDL_memset(out, 0, sizeof *out);   /* sizeof *out: the struct's size, not the pointer's */
@@ -89,6 +120,50 @@ void depth3_volume_pack(const Depth3Volume *v, Depth3VolumeUniforms *out)
     out->surface[0] = v->surface > 0.0f ? v->surface : 0.0f;
     out->surface[1] = SDL_clamp(v->surface_shine, 0.0f, 1.0f);
     out->surface[2] = SDL_clamp(v->surface_gloss, 0.0f, 1.0f);
+    pack_light(v, out);
+}
+
+int depth3_volume_scale(const Depth3Volume *v)
+{
+    if (v->surface > 0.0f) return 1;   /* a surface is always marched at full size */
+    return v->scale >= 4 ? 4 : v->scale >= 2 ? 2 : 1;
+}
+
+Uint32 depth3_volume_light_side(const Depth3Volume *v)
+{
+    const int side = v->light_side <= 0 ? DEPTH3_VOLUME_LIGHT_SIDE_DEFAULT
+                                        : SDL_clamp(v->light_side, 4, DEPTH3_VOLUME_LIGHT_SIDE_MAX);
+    return (Uint32)side;
+}
+
+void depth3_volume_grid(Uint32 w, Uint32 h, int scale, Uint32 *gw, Uint32 *gh)
+{
+    const Uint32 s = scale >= 4 ? 4u : scale >= 2 ? 2u : 1u;
+    *gw = SDL_max((w + s - 1) / s, 1u);   /* rounded up: the last column of pixels has its marched one too */
+    *gh = SDL_max((h + s - 1) / s, 1u);
+}
+
+void depth3_volume_pack_frame(Depth3VolumeUniforms *u, const Depth3VertexUniforms *vu, const Depth3FragmentUniforms *fu,
+                              const Basis3 *camera, float fov_x, float near, Uint32 w, Uint32 h)
+{
+    /* The way to the sun, made length 1 (the scene's may be any length; a zero one: straight up). */
+    const Vec3 sun = vec3_normalise(vec3(fu->sun_dir[0], fu->sun_dir[1], fu->sun_dir[2]), vec3(0.0f, 1.0f, 0.0f));
+    set4(u->sun_way, sun, u->sun_way[3]);
+    /* A pixel's ray is forward + x right / sx + y up / sy, x and y from -1 to 1 across the picture
+     * (depth3_view_projection's sx, sy): its part along forward is 1, so a point 'ahead' in front of
+     * the eye is the ray times 'ahead', and the depth near / ahead gives it back. */
+    const float sx = 1.0f / SDL_tanf(SDL_clamp(fov_x, 1e-3f, 3.1f) * 0.5f);
+    const float sy = sx * ((float)SDL_max(w, 1u) / (float)SDL_max(h, 1u));
+    set4(u->cam_right, vec3_scale(camera->right, 1.0f / sx), near);
+    set4(u->cam_up, vec3_scale(camera->up, 1.0f / sy), 0.0f);
+    set4(u->cam_forward, camera->forward, 0.0f);
+    Uint32 gw = 0, gh = 0;
+    depth3_volume_grid(w, h, (int)u->kind[3], &gw, &gh);
+    u->grid[0] = (float)w;
+    u->grid[1] = (float)h;
+    u->grid[2] = (float)gw;
+    u->grid[3] = (float)gh;
+    SDL_memcpy(u->shadow_matrix, vu->sun_matrix, sizeof u->shadow_matrix);   /* both blocks hold DEPTH3_SHADOW_CASCADES mat4s */
 }
 
 bool depth3_volume_hit(const Depth3Volume *v, Vec3 eye, Vec3 dir, float *t0, float *t1)

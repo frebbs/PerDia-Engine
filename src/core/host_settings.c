@@ -35,7 +35,7 @@ void host_settings_default(HostSettings *s)
 {
     /* A compound literal: every field not named is zero (false, 0). */
     *s = (HostSettings){ .vsync = HOST_VSYNC_ON, .bloom = true, .quality = HOST_QUALITY_HIGH, .narration = true,
-                         .volume_master = 80, .volume_voice = 100, .volume_sounds = 70 };
+                         .volume_master = 80, .volume_voice = 100, .volume_sounds = 70, .volume_music = 60 };
 }
 
 float host_settings_gain(int percent)
@@ -65,6 +65,7 @@ size_t host_settings_write(const HostSettings *s, char *out, size_t size)
         kv_appendf(out, size, &used, "volume_master = %d\n", SDL_clamp(s->volume_master, 0, 100)) &&
         kv_appendf(out, size, &used, "volume_voice = %d\n", SDL_clamp(s->volume_voice, 0, 100)) &&
         kv_appendf(out, size, &used, "volume_sounds = %d\n", SDL_clamp(s->volume_sounds, 0, 100)) &&
+        kv_appendf(out, size, &used, "volume_music = %d\n", SDL_clamp(s->volume_music, 0, 100)) &&
         kv_appendf(out, size, &used, "narration = %d\n", s->narration ? 1 : 0);
     if (!ok) {
         if (size > 0) out[0] = '\0';   /* never half a file */
@@ -128,6 +129,7 @@ static const struct { const char *key; size_t offset; } VOLUMES[] = {
     { "volume_master", offsetof(HostSettings, volume_master) },
     { "volume_voice", offsetof(HostSettings, volume_voice) },
     { "volume_sounds", offsetof(HostSettings, volume_sounds) },
+    { "volume_music", offsetof(HostSettings, volume_music) },
 };
 enum { VOLUME_COUNT = sizeof VOLUMES / sizeof VOLUMES[0] };
 
@@ -226,7 +228,7 @@ void host_settings_apply(Host *h, const HostSettings *s, struct Ui *ui)
     r->style.reduce_flashing = s->reduce_flashing;   /* colour_aid is the App's: left as it is */
     /* The mixer (nothing when the host has none: an off HostAudio ignores both). */
     host_audio_set_volumes(&h->audio, host_settings_gain(s->volume_master), host_settings_gain(s->volume_voice),
-                           host_settings_gain(s->volume_sounds));
+                           host_settings_gain(s->volume_sounds), host_settings_gain(s->volume_music));
     host_audio_set_narration(&h->audio, s->narration);
     if (ui != NULL) ui_set_access(ui, s->large_text, s->reduce_flashing);
 }

@@ -5,8 +5,8 @@
 **Contents**
 
 - [About](#about) · [Example](#example)
-- Types: [`MenuEvent`](#menuevent), [`MenuAlign`](#menualign), [`MenuFace`](#menuface), [`Menu`](#menu), [`MenuItemView`](#menuitemview)
-- Functions: [`menu_init`](#menu_init), [`menu_row_y`](#menu_row_y), [`menu_set_area`](#menu_set_area), [`menu_row_at`](#menu_row_at), [`menu_update`](#menu_update), [`menu_draw`](#menu_draw)
+- Types: [`MenuEvent`](#menuevent), [`MenuAlign`](#menualign), [`MenuFace`](#menuface), [`MenuMarker`](#menumarker), [`MenuLook`](#menulook), [`Menu`](#menu), [`MenuItemView`](#menuitemview), [`MenuRow`](#menurow), [`MenuRowDraw`](#menurowdraw)
+- Functions: [`menu_init`](#menu_init), [`menu_row_y`](#menu_row_y), [`menu_set_area`](#menu_set_area), [`menu_row_at`](#menu_row_at), [`menu_update`](#menu_update), [`menu_draw`](#menu_draw), [`menu_draw_with`](#menu_draw_with), [`menu_rows`](#menu_rows)
 - [Macros](#macros): `MENU_MOUSE_WAKE`
 
 ## About
@@ -16,6 +16,8 @@ The Menu only knows HOW MANY items there are and which one is selected. What the
 Keeping meaning out of the widget lets one small module serve every menu.
 
 The Menu is a plain struct owned by its screen (the engine's screens keep theirs in app->screens). menu_init resets the selection and the key and mouse state; the look fields (row_height, text_size, gap) are the screen's to set, 0 meaning the standard; so are the place fields (x, align, face), 0 meaning centred on the screen in the display face. A screen made of a table of parts (ui/screen_layout.h) has them all set from its MENU part by screen_layout_place_menu. The item views are borrowed for one menu_draw call only. Used by every engine screen (src/states/).
+
+A screen's OWN STYLE: the Menu's 'look' (a MenuLook: the chosen row's colour and marker, the other rows' colour, zero meaning the theme's) restyles one menu; menu_rows says where each row is drawn; and menu_draw_with asks a MenuRowDraw for each row's words first, so a game draws them its own way while the menu keeps the places, keys and pointer.
 
 ## Example
 
@@ -75,6 +77,32 @@ typedef enum MenuFace {
 } MenuFace;
 ```
 
+### `MenuMarker`
+
+How the chosen row is marked, for ONE menu: zero takes the theme's selector (ui/theme.h's UiSelector); the others take its place for this menu alone (a screen's own look: ui/screen_layout.h's MENU part). The theme's frame and row numbers stay the theme's.
+
+```c
+typedef enum MenuMarker {
+    MENU_MARKER_THEME,      /* the theme's selector: every menu as it was */
+    MENU_MARKER_HOLO,       /* the small triangle, the faint bar, the scan line */
+    MENU_MARKER_CHEVRONS,   /* pulsing chevrons either side (the arcade layout of the rows) */
+    MENU_MARKER_BAR,        /* the faint bar alone */
+    MENU_MARKER_NONE,       /* nothing: only the chosen row's colour tells it (a game drawing its own mark) */
+} MenuMarker;
+```
+
+### `MenuLook`
+
+One menu's own colours and marker, over the theme's. All zero: the theme's, exactly. A colour whose alpha is 0 means "the theme's".
+
+```c
+typedef struct MenuLook {
+    Color      item;     /* the rows' words; alpha 0: the theme's 'item' */
+    Color      chosen;   /* the chosen row's words and its marker; alpha 0: the theme's 'selected' (the bar: its 'line') */
+    MenuMarker marker;   /* MENU_MARKER_THEME: the theme's selector */
+} MenuLook;
+```
+
 ### `Menu`
 
 One menu's state: how many rows, which is selected, the key repeat and the mouse. Owned by the screen; no pointers inside, nothing to free.
@@ -92,6 +120,7 @@ typedef struct Menu {
     float x;              /* where the rows are across the screen; 0 = its middle. With 'align' it places the menu anywhere (ui/screen_layout.h does) */
     MenuAlign align;      /* how the rows line up on 'x': centred (zero, the standard), from it, or up to it */
     MenuFace face;        /* the face of the rows' words; zero = MENU_FACE_DISPLAY, the standard */
+    MenuLook look;        /* this menu's own colours and marker; zero = the theme's */
     bool  area_set;       /* menu_set_area was called: the mouse can point at the rows */
     float area_top;       /* where the rows are on screen: the same 'top_y' and 'width' as menu_draw is given */
     float area_width;
@@ -112,6 +141,34 @@ typedef struct MenuItemView {
     int         bar;
     int         bar_max;
 } MenuItemView;
+```
+
+### `MenuRow`
+
+Where one row is drawn this frame and what it shows: what a game needs to draw behind a row, or to draw the row's words itself (menu_draw_with; ui/screen_layout.h's screen_menu_rows and GAME_SCREEN_ROW_DRAW). Plain values but for 'item', BORROWED from the caller's views: valid only for the call it was handed in.
+
+```c
+typedef struct MenuRow {
+    int   index;                 /* 0 .. count-1 */
+    bool  chosen;                /* the menu's selected row */
+    const MenuItemView *item;    /* its label, value and bar (BORROWED) */
+    float left, top, width, height;   /* the row's band: where the pointer chooses it (menu_row_at), one row high */
+    Vec2  text_at;               /* where the engine puts the label: x by 'text_align', y the capitals' top */
+    float text_size;             /* the label's capitals' height */
+    FontAlign text_align;
+    float text_width;            /* the label's width in the menu's face */
+    float value_x;               /* a value's right end (a valued row in a menu with a width), else 0 */
+    MenuFace face;
+    Color color;                 /* the colour the engine draws the label in (the chosen row's or an item's) */
+} MenuRow;
+```
+
+### `MenuRowDraw`
+
+A game's (or a screen's) own drawing of a row's words: true when it drew them (the engine then draws no label, value or bar for that row), false to leave the row to the engine. 'user' is what menu_draw_with was given.
+
+```c
+typedef bool (*MenuRowDraw)(Renderer *r, const MenuRow *row, float time, void *user);
 ```
 
 ### `menu_init`
@@ -162,6 +219,22 @@ Draws the items as rows starting at 'top_y', centred on the screen (or lined up 
 
 ```c
 void menu_draw(const Menu *m, Renderer *r, const MenuItemView *items, float top_y, float width, float time);
+```
+
+### `menu_draw_with`
+
+menu_draw, with 'draw_row' (may be NULL: menu_draw itself) asked for each row's words first. The marks round the rows (the frame, the numbers, the chosen row's marker) are still the engine's, by the menu's look.
+
+```c
+void menu_draw_with(const Menu *m, Renderer *r, const MenuItemView *items, float top_y, float width, float time, MenuRowDraw draw_row, void *user);
+```
+
+### `menu_rows`
+
+Fills 'out' (room for 'max') with the rows as menu_draw would draw them from 'top_y' and 'width', and returns how many (at most 'max'; 0 for NULL items). Reads the theme (the rows' layout follows its selector).
+
+```c
+int menu_rows(const Menu *m, const MenuItemView *items, float top_y, float width, MenuRow *out, int max);
 ```
 
 ## Macros

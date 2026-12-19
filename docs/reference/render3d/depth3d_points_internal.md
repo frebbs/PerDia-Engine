@@ -35,6 +35,9 @@ typedef struct Depth3PointsUniforms {
     float offset_scale[4];   /* xyz: the set's offset, w: its scale */
     float gain[4];           /* x: brightness, y: times the radius, z: the largest radius drawn (pixels), w: unused */
     Uint32 chunk[4];         /* uvec4: x points a chunk (0: no chunks), y its first row in the table, z its rows, w the set's 'first' */
+    /* Read by engine_lines3d.vert only (a set of LINES; the spots' shader declares the five rows above and never reads past them): */
+    float screen[4];         /* x, y: half the picture's width and height, pixels; z, w unused */
+    Uint32 strip[4];         /* uvec4: x points a run, y pieces a run, z 1 when closed, w the set's 'first' */
 } Depth3PointsUniforms;
 ```
 
@@ -46,6 +49,8 @@ What the pass keeps for point sets. Private: depth3d.h only names the struct.
 struct Depth3PointsPass {
     SDL_GPUGraphicsPipeline *pipeline;   /* OWNED: spots added to the picture, depth-tested, not written */
     bool                     failed;     /* the pipeline could not be made (logged once): no point is drawn */
+    SDL_GPUGraphicsPipeline *line_pipeline;   /* OWNED: the same for LINES, made by the first frame with a set of them */
+    bool                     line_failed;     /* it could not be made (logged once): no line is drawn */
     bool                     ready;      /* this frame's blocks are packed and there is something to draw */
     Depth3Points             list[DEPTH3_MAX_POINT_SETS];     /* this frame's, as added */
     Uint32                   chunk_row[DEPTH3_MAX_POINT_SETS]; /* each one's first row in the table */
@@ -61,10 +66,10 @@ struct Depth3PointsPass {
 
 ### `depth3_points_pack`
 
-A set's block for the shader, for a camera with the axes 'view' and the horizontal field of view 'fov_x' drawing a picture 'width' pixels wide: the defaults put in (scale, size, the pixel limits), no negative brightness. Pure.
+A set's block for the shader, for a camera with the axes 'view' and the horizontal field of view 'fov_x' drawing a picture 'width' x 'height' pixels: the defaults put in (scale, size, the pixel limits), no negative brightness, and for a set of LINES its runs. Pure.
 
 ```c
-void depth3_points_pack(const Depth3Points *set, const Basis3 *view, float fov_x, Uint32 width, Depth3PointsUniforms *out);
+void depth3_points_pack(const Depth3Points *set, const Basis3 *view, float fov_x, Uint32 width, Uint32 height, Depth3PointsUniforms *out);
 ```
 
 ### `depth3_points_chunk_row`

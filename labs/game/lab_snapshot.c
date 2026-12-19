@@ -6,7 +6,9 @@
  * most of them empty) and a counter. On the right two cards: the CHECKPOINT,
  * bytes kept in memory, and the SAVE, bytes standing in for a file. Each says
  * how many bytes it took and how many bytes the world itself is: the empty
- * places of the pool cost almost nothing (zero-run encoding).
+ * places of the pool cost almost nothing (zero-run encoding), and the places
+ * after the last dot in use are not written at all (the pool's LIVE size,
+ * snap_set_add_live).
  *
  * Controls: FIRE takes a checkpoint; ALT restores it (the dots and the
  * counter jump back); UP saves to the file's bytes; DOWN loads them; D (the
@@ -146,12 +148,24 @@ static void lab_snapshot_start(LabSnapshot *s, Uint64 seed)
     s->flash_card = -1;
 }
 
+/* The pool's LIVE size: the bytes up to the last dot in use. A dot is added
+ * in the first free place, so the dots in use sit at the front; the places
+ * after them are written as zeros by a decode. */
+static size_t dots_live(const LabSnapshot *s)
+{
+    int last = -1;
+    for (int i = 0; i < LAB_SNAP_DOTS; i++) {
+        if (s->world.dots[i].active) last = i;
+    }
+    return (size_t)(last + 1) * sizeof s->world.dots[0];
+}
+
 /* The set of blocks a snapshot keeps, on the stack, pointing into the world.
  * (The key says what the bytes are valid for: this lab has one world.) */
 static void make_set(SnapSet *set, LabSnapshot *s)
 {
     snap_set_begin(set, LAB_GAME_VERSION, snap_key("lab_snapshot", 12));
-    (void)snap_set_add(set, "dots", s->world.dots, sizeof s->world.dots);
+    (void)snap_set_add_live(set, "dots", s->world.dots, sizeof s->world.dots, dots_live(s));
     (void)snap_set_add(set, "counter", &s->world.counter, sizeof s->world.counter);
 }
 
@@ -365,7 +379,16 @@ static void lab_snapshot_check(void)
     CHECK(s->cp_len > 0 && s->cp_len < s->raw_size / 2);   /* the empty places of the pool cost almost nothing */
     CHECK(s->file_len > 0 && s->file_len < s->raw_size / 2);
     CHECK(s->world.counter > 0);
+    /* The bound follows the dots in use, not the 48 places. */
     LabState copy = run.state;
+    SnapSet set;
+    make_set(&set, LAB_AS(LabSnapshot, &copy));
+    LabSnapshot *c = LAB_AS(LabSnapshot, &copy);
+    SnapSet whole;   /* the same pool, every place counted */
+    snap_set_begin(&whole, LAB_GAME_VERSION, 0);
+    (void)snap_set_add(&whole, "dots", c->world.dots, sizeof c->world.dots);
+    (void)snap_set_add(&whole, "counter", &c->world.counter, sizeof c->world.counter);
+    CHECK(dots_live(c) < sizeof c->world.dots / 4 && 3 * snap_set_bound(&set) < snap_set_bound(&whole));
     CHECK(draw_lab(lab_find("snapshot"), &copy).dropped == 0);
 }
 

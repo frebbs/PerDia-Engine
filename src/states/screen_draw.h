@@ -32,6 +32,7 @@
  *         .time    = app->ui_time,
  *         .draw_backdrop = screen_draw_lights,
  *         .draw_game     = screen_draw_game_part,
+ *         .draw_row      = screen_row_hook(),
  *         .user    = &draw,
  *     };
  *     screen_layout_draw(&app->renderer, &app->screens.settings.layout, &content);
@@ -68,6 +69,15 @@ void screen_draw_title_loop(Renderer *r, void *user);
 
 /* ScreenContent.draw_game: the game's GAME_SCREEN_DRAW hook draws the part. */
 void screen_draw_game_part(Renderer *r, int part_id, ScreenBox box, float time, void *user);
+
+/* ScreenContent.draw_row: the game's GAME_SCREEN_ROW_DRAW hook may draw the
+ * row's words (true when it did). */
+bool screen_draw_game_row(Renderer *r, const MenuRow *row, float time, void *user);
+
+/* What a state puts in ScreenContent.draw_row: screen_draw_game_row when
+ * the game names GAME_SCREEN_ROW_DRAW, NULL when it does not (the menu
+ * then never works out a row only to be told the engine draws it). */
+MenuRowDraw screen_row_hook(void);
 
 /* Adds to 'l' a part of 'kind' hanging from the top-centre, 'y' down (the
  * way every default screen is laid out: x is the screen's middle), its

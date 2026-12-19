@@ -1,0 +1,32 @@
+# @NAME@: design
+
+What the viewer is. Each decision is written as a fact with its date ("Decided @DATE@: ..."). Sections still open say
+so; [HANDOVER.md](HANDOVER.md) keeps the questions not yet settled. Until this is written the code is the engine's host
+starter: one object lit by a sun, a camera round it, a clock and a readout.
+
+## The idea in one paragraph
+Open.
+
+## What is shown
+Open: the subject, its scale, where its data or its model comes from.
+
+## How it moves
+Open: what changes with time, the clock's range of rates, what the person can pause or scrub.
+
+## The camera and the controls
+Open: how the person looks round (the orbit camera, others), every key and what it does.
+
+## The readout and the words
+Open: what the interface shows, labels in the scene, any narration.
+
+## Sources
+Open: the data and the papers the viewer rests on, each with its licence or terms.
+
+## Look
+Open: the light, the colours, the sky.
+
+## Sound
+Open: whether it has any (a narrating voice, tones).
+
+## Open questions
+- Everything above.

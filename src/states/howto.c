@@ -357,6 +357,7 @@ static void howto_draw(App *app, float alpha)
         .time    = app->ui_time,
         .draw_backdrop = screen_draw_title_loop,
         .draw_game     = screen_draw_game_part,
+        .draw_row      = screen_row_hook(),
         .draw_own      = howto_own,
         .user    = &draw,   /* the address of a local: valid until this function returns, which is after the draw */
     };

@@ -105,7 +105,8 @@ typedef struct Depth3FragmentUniforms {
     float look_cloud2[4];  /* x: the cloud shadow's strength */
     /* MANY LIGHTS (depth3d_lights.c): the clusters' shape; the lights are in storage buffers. */
     float light_grid[4];    /* x, y: pixels a tile across and down; z: slices per natural log of distance; w: lights shaded */
-    float light_depth[4];   /* x: the near plane (a pixel's depth to its distance), y: the first slice's far end */
+    float light_depth[4];   /* x: the near plane (a pixel's depth to its distance), y: the first slice's far end,
+                             * z: 1 when lamps cast this frame (depth3d_lamp_shadow.h), w: one texel of their atlas (uv) */
     /* THE GROUND (depth3d_terrain.h), for its draws only: x the flat material
      * code, y the steep one, z the normal's height (y) below which the ground
      * is steep, w the width of the dithered band between them. */
@@ -137,6 +138,8 @@ typedef struct Depth3FragmentUniforms {
     float clouds_axis_x[4];  /* xyz: the planet's own x axis in the world */
     float clouds_axis_y[4];  /* ... its y */
     float clouds_axis_z[4];  /* ... its z */
+    /* IRRADIANCE PROBES (depth3d_probes.h; engine_probe3d_read.glsl), all zero with none bound: */
+    float probes[4];         /* x: the block's grids (0: none bound), y: its bias_share, z: the light's first row, w: the strength */
 } Depth3FragmentUniforms;
 /* The block 'Scene' (set 3, binding 0) of engine_depth3d.frag: 48 vec4 rows, the table's and the cloud deck's. A
  * helper macro writes one check per member: 'row' is the member's vec4 row
@@ -144,8 +147,8 @@ typedef struct Depth3FragmentUniforms {
  * and the adjacent string literals join into one message. */
 #define DEPTH3_SCENE_ROW(member, row) \
     _Static_assert(offsetof(Depth3FragmentUniforms, member) == (row) * 16, "engine_depth3d.frag, block Scene: " #member)
-_Static_assert(sizeof(Depth3FragmentUniforms) == (48 + WORMHOLE3_TABLE / 4 + DEPTH3_CLOUD_ROWS) * 16,
-               "engine_depth3d.frag, block Scene: 1920 bytes");
+_Static_assert(sizeof(Depth3FragmentUniforms) == (48 + WORMHOLE3_TABLE / 4 + DEPTH3_CLOUD_ROWS + 1) * 16,
+               "engine_depth3d.frag, block Scene: 1936 bytes");
 DEPTH3_SCENE_ROW(eye_time, 0);          DEPTH3_SCENE_ROW(fog, 1);               DEPTH3_SCENE_ROW(sun_dir, 2);
 DEPTH3_SCENE_ROW(sun_color, 3);         DEPTH3_SCENE_ROW(ambient, 4);           DEPTH3_SCENE_ROW(sky_up, 5);
 DEPTH3_SCENE_ROW(planet, 6);            DEPTH3_SCENE_ROW(planet_color, 7);      DEPTH3_SCENE_ROW(sky, 8);
@@ -167,21 +170,21 @@ DEPTH3_SCENE_ROW(worm_bend, 48);
 /* The cloud deck's rows, after the bending table's 64 (depth3d_clouds.c). */
 DEPTH3_SCENE_ROW(clouds_shape, 112);    DEPTH3_SCENE_ROW(clouds_noise, 113);    DEPTH3_SCENE_ROW(clouds_drift, 114);
 DEPTH3_SCENE_ROW(clouds_light, 115);    DEPTH3_SCENE_ROW(clouds_sky, 116);      DEPTH3_SCENE_ROW(clouds_axis_x, 117);
-DEPTH3_SCENE_ROW(clouds_axis_y, 118);   DEPTH3_SCENE_ROW(clouds_axis_z, 119);
+DEPTH3_SCENE_ROW(clouds_axis_y, 118);   DEPTH3_SCENE_ROW(clouds_axis_z, 119);   DEPTH3_SCENE_ROW(probes, 120);
 #undef DEPTH3_SCENE_ROW
 
 /* What engine_depth3d.frag declares, the lit pass's pixel shader that every
  * kind of lit geometry shares: its samplers (shadow_map, detail_map,
- * sky_cube, surface_colour, surface_map), its storage buffers (Lamps,
- * Clusters) and its uniform blocks (Scene, Surfaces, Sea, Ground). A pipeline made
+ * sky_cube, surface_colour, surface_map, lamp_atlas), its storage buffers (Lamps,
+ * Clusters, LampFaces, Probes) and its uniform blocks (Scene, Surfaces, Sea, Ground). A pipeline made
  * with FEWER than the shader reads has no place for the rest: on Vulkan the
  * shader then reads a descriptor that was never written, which can fault the
  * GPU (VK_ERROR_DEVICE_LOST). So every pipeline gets the shader from
  * depth3_load_lit_fragment, never from its own numbers;
  * tests/test_depth3d_sea.c reads the compiled shader and checks these. */
 enum {
-    DEPTH3_LIT_FRAGMENT_SAMPLERS = 5,
-    DEPTH3_LIT_FRAGMENT_STORAGE  = 2,
+    DEPTH3_LIT_FRAGMENT_SAMPLERS = 6,   /* the sun's map, details, the sky's cube, two surface arrays, the lamps' atlas */
+    DEPTH3_LIT_FRAGMENT_STORAGE  = 4,   /* the lamps, their clusters, the lamps' shadow records, the probes (depth3d_probes.h) */
     DEPTH3_LIT_FRAGMENT_BLOCKS   = 4,
 };
 
@@ -261,6 +264,18 @@ void depth3_bind_lit(Depth3 *d, SDL_GPURenderPass *pass, SDL_GPUCommandBuffer *c
  * drawing from). False (logged) if the GPU refused. */
 bool depth3_upload_buffer(Depth3 *d, SDL_GPUBuffer *buffer, Uint32 offset, const void *data, Uint32 bytes, bool cycle);
 
+/* THE LENS (depth3d_lens.c), after the lit picture is drawn on 'cmd'
+ * (NULL: nothing recorded): an AUTO lens meters the picture on the GPU and
+ * multiplies it by the adapted exposure there; a lens with its own glow
+ * lays it on the picture (depth3d_glow.c); then the picture goes into the
+ * 2D batch of 'r' as one sprite over the game area, tinted by a set
+ * exposure, of RENDER_KIND_OWN_GLOW when the renderer's glow must leave it
+ * out (Depth3Lens.glow NONE or LENS). The kind in force is put back after,
+ * so 2D drawn next is drawn as it would have been. */
+void depth3_lens_hand_over(Depth3 *d, Renderer *r, SDL_GPUCommandBuffer *cmd, const Depth3Lens *lens);
+/* Releases the lens's GPU objects and its pass (d->lens). Safe with none. */
+void depth3_lens_shutdown(Depth3 *d);
+
 /* ---- Pattern spaces (depth3d_space.c) ------------------------------------------- */
 
 /* A new frame: no run open, none kept. */
@@ -294,7 +309,8 @@ void depth3_ground_push(const Depth3 *d, SDL_GPUCommandBuffer *cmd);
 void depth3_cull_prepare(Depth3 *d, const Renderer *r, const Depth3Scene *scene, const float *sun_matrices);
 /* The passes (bit 0 main, bit 1 + c shadow map c) a sphere or a box may be
  * drawn in; 'casts' false: the main pass at most. All of them (as far as
- * 'casts' allows) when culling is off. */
+ * 'casts' allows) when culling is off. A casting sphere also gets
+ * DEPTH3_CULL_LAMP_BIT when it meets a casting lamp's (depth3d_cull.h). */
 Uint32 depth3_cull_sphere(const Depth3Cull *c, Vec3 centre, float radius, bool casts);
 Uint32 depth3_cull_box(const Depth3Cull *c, Vec3 lo, Vec3 hi, bool casts);
 /* False when a sphere is farther from the eye than 'max_distance' (0: no

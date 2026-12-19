@@ -201,7 +201,7 @@ Uint32 bench_parse_skip(const char *list)
     static const struct { const char *name; Uint32 bit; } PARTS[] = {
         { "shadow", RENDERER_SKIP_SHADOW }, { "meshes", RENDERER_SKIP_MESHES }, { "terrain", RENDERER_SKIP_TERRAIN },
         { "stream", RENDERER_SKIP_STREAM }, { "cull", RENDERER_SKIP_CULL },     { "depth", RENDERER_SKIP_DEPTH },
-        { "bloom", RENDERER_SKIP_BLOOM },
+        { "bloom", RENDERER_SKIP_BLOOM },   { "lampcache", RENDERER_SKIP_LAMP_CACHE },
     };
     Uint32 bits = 0;
     const char *p = list;

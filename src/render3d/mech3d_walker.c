@@ -7,8 +7,8 @@
  * back and down to an ankle, the tarsus forward and down to the toes (a
  * bird's leg: a Z seen from the side). Each leg is solved from its foot
  * UP: the gait says where the toes are, the tarsus leans back from them to
- * the ankle, and mech3_ik2 puts the knee between hip and ankle, bent
- * forward.
+ * the ankle, and ik2_solve (systems/ik2.h) puts the knee between hip and
+ * ankle, bent forward.
  *
  * Two halves: mech3_walker_frames works every part's frame out (pure: no
  * pass needed); mech3_walker_draw draws each part in its frame, in metres
@@ -70,13 +70,13 @@ static void walker_leg(const Frame3 *r, const Frame3 *pelvis, const Mech3Walker 
     const float lean = TARSUS_LEAN + 0.4f * step.lift * st;
     const Vec3 ankle_want = vec3(toes.x, toes.y + w->tarsus * SDL_cosf(lean), toes.z - w->tarsus * SDL_sinf(lean));
     const Vec3 hip = frame3_point(pelvis, vec3(sx * HIP_OUT, 0, 0));
-    const Mech3Leg leg = mech3_ik2(hip, frame3_point(r, ankle_want), w->thigh * r->s, w->shin * r->s, r->z);
+    const Ik2 leg = ik2_solve(hip, frame3_point(r, ankle_want), w->thigh * r->s, w->shin * r->s, r->z);
     /* An ankle the leg could not reach carries its toes with it (a foot never stretches). */
-    const Vec3 foot = vec3_add(frame3_point(r, toes), vec3_sub(leg.foot, frame3_point(r, ankle_want)));
+    const Vec3 foot = vec3_add(frame3_point(r, toes), vec3_sub(leg.end, frame3_point(r, ankle_want)));
     const int at = side < 0 ? 0 : 1;
-    out->f[MECH3_WALKER_THIGH_L + at] = mech3i_bone(hip, leg.knee, r->x, r->s);
-    out->f[MECH3_WALKER_SHIN_L + at] = mech3i_bone(leg.knee, leg.foot, r->x, r->s);
-    out->f[MECH3_WALKER_TARSUS_L + at] = mech3i_bone(leg.foot, foot, r->x, r->s);
+    out->f[MECH3_WALKER_THIGH_L + at] = mech3i_bone(hip, leg.middle, r->x, r->s);
+    out->f[MECH3_WALKER_SHIN_L + at] = mech3i_bone(leg.middle, leg.end, r->x, r->s);
+    out->f[MECH3_WALKER_TARSUS_L + at] = mech3i_bone(leg.end, foot, r->x, r->s);
     Frame3 pad = frame3_scaled(*r, FOOT_SCALE);
     pad.o = foot;
     out->f[MECH3_WALKER_FOOT_L + at] = frame3_turn(pad, 0.5f * step.lift * st, 0.0f, 0.0f);   /* a swinging foot's toes hang */

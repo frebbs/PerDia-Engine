@@ -90,7 +90,7 @@ static Depth3Vertex corner(const Facet3Build *b, Vec3 p, Vec3 n, Color c, float 
 {
     Vec3 wp = p, wn = n;
     if (b->bend != NULL) b->bend(b->bend_user, p, n, &wp, &wn);
-    return (Depth3Vertex){ wp.x, wp.y, wp.z, wn.x, wn.y, wn.z, c.r, c.g, c.b, glow, facet3_finish_code(b, c), 0.0f };
+    return (Depth3Vertex){ wp.x, wp.y, wp.z, wn.x, wn.y, wn.z, c.r, c.g, c.b, glow, facet3_finish_code(b, c), 0.0f, 0.0f };
 }
 
 void facet3_tri(Facet3Build *b, Vec3 p0, Vec3 p1, Vec3 p2, Vec3 n, Color c, float glow)

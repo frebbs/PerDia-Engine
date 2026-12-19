@@ -2,8 +2,9 @@
  * render3d/depth3d_blend_internal.h: what the blended sub-pass's files share
  *
  * PRIVATE to the lit pass: depth3d_blend.c (the list, the pure helpers),
- * depth3d_blend_gpu.c (the GPU side) and depth3d.c (which calls the hooks
- * below from depth3_begin, depth3_end and depth3_shutdown) include it; a
+ * depth3d_blend_gpu.c (the GPU side), depth3d.c (which calls the hooks
+ * below from depth3_begin, depth3_end and depth3_shutdown) and the
+ * particles' files (which draw through the quads' pipeline) include it; a
  * game uses render3d/depth3d_blend.h only. It holds the pass's blend
  * struct (the frame's quads, the sort's keys and the GPU objects, in one
  * allocation made by the first quad), the bits of an instance's 'flags',
@@ -65,6 +66,12 @@ SDL_GPUTexture *depth3_blend_scene(const Depth3 *d);
  * tested against the kept depth, then the alpha put back to 1; resolved
  * into d->color. 'vu' and 'fu' are the main pass's own blocks. */
 void depth3_blend_pass(Depth3 *d, SDL_GPUCommandBuffer *cmd, const Depth3VertexUniforms *vu, const Depth3FragmentUniforms *fu);
+/* Draws 'count' instances from number 'first' of 'instances' (a vertex
+ * buffer of Depth3BlendInstance) with the quads' own pipeline and bindings,
+ * inside the second pass: the quads' sorted run, and the particles' quads
+ * (depth3d_particles_gpu.c). Nothing before the pass's objects are made. */
+void depth3_blend_draw_instances(Depth3 *d, SDL_GPURenderPass *pass, SDL_GPUCommandBuffer *cmd, const Depth3VertexUniforms *vu,
+                                 const Depth3FragmentUniforms *fu, SDL_GPUBuffer *instances, Uint32 first, Uint32 count);
 /* Releases the GPU objects and frees the list (depth3_shutdown; safe if
  * none, and on a collecting Depth3, which has the list only). */
 void depth3_blend_shutdown(Depth3 *d);

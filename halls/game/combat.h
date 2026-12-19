@@ -20,6 +20,12 @@ void combat_doors(World *w, float dt);
 void combat_walkers(World *w, float dt);
 /* The barrels' tick: fuses, blasts and their damage. */
 void combat_hazards(World *w, float dt);
+/* game/respond.c: the lifts' tick with every body (first in a tick: the player's carry into
+ * w->carry, the walkers' added to their feet); the switches' tick and the player's USE;
+ * the areas, the lamps and the links (last in a tick), and the walking map relinked. */
+void combat_lifts(World *w, float dt);
+void combat_use(World *w, const Input *in, float dt);
+void combat_links(World *w, float dt);
 /* Points, times the difficulty's; may earn an extra life. */
 void combat_add_score(World *w, int points, Vec3 at);
 /* 'amount' damage to the player (a death at none left). */

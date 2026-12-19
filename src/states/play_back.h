@@ -52,6 +52,13 @@ typedef enum GameBack {
     GAME_BACK_AND_MENU_TO_WORLD,  /* both go to the World: the game gives its own way out */
 } GameBack;
 
+/* Why play was left, handed to the game's GAME_PLAY_LEFT hook (app_play_left,
+ * core/app.h): the hook is called once per play, when play ends. */
+typedef enum GamePlayLeft {
+    GAME_PLAY_LEFT_TITLE,   /* the player went back to the title: the pause menu's QUIT TO TITLE, or the game-over screen's way out */
+    GAME_PLAY_LEFT_QUIT,    /* the program is closing with play (or its pause menu) on screen: the window was closed, a signal came, or the game called app_quit */
+} GamePlayLeft;
+
 /* Whether the play screen takes this tick's presses for itself (pauses, or
  * at game over goes back to the title) rather than letting the World tick
  * with them: 'wants' is the game's answer, 'menu_pressed' and

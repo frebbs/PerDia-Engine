@@ -286,12 +286,12 @@ static void draw_hud(const LabTown *s, Renderer *r, const Depth3Scene *scene, bo
     renderer_rect(r, vec2((float)GAME_WIDTH * 0.5f, HUD_Y + HUD_STEP), (float)GAME_WIDTH, HUD_STEP * 3.4f, (Color){ 0, 0, 0, 0.5f });
     snprintf(line, sizeof line, "%s   %.0f M UP   FRAME %.1f MS   TOWN UPDATE %.2f MS", s->night ? "NIGHT" : "DAY", (double)scene->eye.y,
              (double)g_frame_ms, (double)g_update_ms);
-    font_draw_text(r, drawn ? line : "NO LIT PASS HERE (NO GPU): NOTHING 3D IS DRAWN", vec2(HUD_X, HUD_Y), HUD_SIZE, FONT_ALIGN_LEFT, HUD_TEXT);
+    lab_text(r, drawn ? line : "NO LIT PASS HERE (NO GPU): NOTHING 3D IS DRAWN", vec2(HUD_X, HUD_Y), HUD_SIZE, FONT_ALIGN_LEFT, HUD_TEXT);
     snprintf(line, sizeof line, "NEAR %d  MID %d  FAR %d   CHUNKS OPEN %d/%d   TRIANGLES %.2fM   JOBS %d   LIT %d",
              st->at_level[BUILDING3_NEAR], st->at_level[BUILDING3_MID], st->at_level[BUILDING3_FAR], st->chunks_open, st->chunks,
              (double)st->triangles / 1.0e6, st->jobs_pending, st->lamps_lit);
-    if (drawn) font_draw_text(r, line, vec2(HUD_X, HUD_Y + HUD_STEP), HUD_SIZE, FONT_ALIGN_LEFT, HUD_TEXT);
-    font_draw_text(r, "ALT: DAY / NIGHT   FIRE: FLY AGAIN   LOOK: TURN   W S: FASTER, SLOWER", vec2(HUD_X, HUD_Y + HUD_STEP * 2.0f), HUD_SIZE,
+    if (drawn) lab_text(r, line, vec2(HUD_X, HUD_Y + HUD_STEP), HUD_SIZE, FONT_ALIGN_LEFT, HUD_TEXT);
+    lab_text(r, "ALT: DAY / NIGHT   FIRE: FLY AGAIN   LOOK: TURN   W S: FASTER, SLOWER", vec2(HUD_X, HUD_Y + HUD_STEP * 2.0f), HUD_SIZE,
                    FONT_ALIGN_LEFT, HUD_DIM);
 }
 

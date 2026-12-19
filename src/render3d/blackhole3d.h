@@ -8,7 +8,8 @@
  * answers and depth3_end can work out the numbers the shader is handed
  * (blackhole3_distance, blackhole3_clock_m). The shader cannot be tested
  * headless; this file can, and the shader follows it line for line
- * (BLACKHOLE3_STEPS and BLACKHOLE3_STEP are written into both).
+ * (BLACKHOLE3_STEPS and BLACKHOLE3_STEP are written into both). The scene's
+ * own type for a hole, Depth3BlackHole, is here too, with its default.
  *
  * THE HOLE. A Schwarzschild hole (not turning), seen by an observer standing
  * still at a distance D from it. Units are the hole's own: lengths in M =
@@ -114,6 +115,44 @@
 
 #include <stdbool.h>
 #include "render/renderer.h"   /* Color */
+#include "render3d/math3d.h"   /* Vec3 */
+
+/* A BLACK HOLE in the sky (Depth3Scene.hole), drawn by the sky's shader
+ * with real optics: a Schwarzschild hole (not turning) bending the light
+ * round it (its shadow, the photon ring, the sky behind it bent), and a thin
+ * accretion disc seen direct and bent over the top and under the bottom of
+ * the shadow, Doppler-boosted and redshifted (one side brighter and bluer),
+ * its streaks and hot spots carried round by their orbits. The physics, its
+ * units and what is approximated: this header's top. A sky object like
+ * the planet (both may be drawn): only the sky's pixels run it, and only
+ * those within about six shadow radii trace rays (at most BLACKHOLE3_STEPS
+ * steps each); the rest of the sky pays a few multiplications. Fog never
+ * covers the sky; in a planet's air (DEPTH3_SKY_ATMOSPHERE) the disc shines
+ * through the air as the planet does, and the shadow, which a real air's
+ * light in front would hide by day, darkens the day sky by half: it reads by
+ * day and is the brightest thing in the night sky. Not seen in water's
+ * reflections. A zeroed one (depth3_scene_default's) is no hole.
+ * depth3_black_hole_default fills one: a 0.05 rad shadow (a hole of 1e9
+ * suns about 1,000 AU away), a tilted disc out to 25 M. */
+typedef struct Depth3BlackHole {
+    Vec3   dir;          /* towards it (normalised by depth3_end) */
+    float  radius;       /* the SHADOW's angular radius, radians (0: no hole; at most BLACKHOLE3_MAX_ANGLE, 0.6);
+                          * the observer's distance follows from it: 0.05 rad is 103 M */
+    Vec3   disc_normal;  /* the disc's axis: seen from that side it turns anticlockwise (normalised; zero: straight up) */
+    float  disc_outer;   /* the disc's outer edge, in M (the ISCO, 6 M, is its inner; <= 6: no disc; at most 50 M
+                          * and half the observer's distance). It also sets how much of the sky is traced */
+    float  brightness;   /* the hottest ring's brightness seen unshifted (HDR: above 1 blooms; 0: a dark disc) */
+    float  temperature;  /* the hottest ring's temperature, kelvin (its colour: 6,500 white; <= 0: 9,000) */
+    float  mass;         /* solar masses: how fast the disc turns for the clock (<= 0: 1e9, an inner orbit in 5.3 days) */
+    double clock;        /* seconds of the disc's own time; a game may run it faster than its own (a time-lapse) */
+} Depth3BlackHole;
+
+/* Fills '*hole' (out) with a black hole worth seeing: a 0.05 rad shadow (1e9
+ * suns about 1,000 AU away) low in the south-east (15 degrees up), its disc tilted 15
+ * degrees from edge on, out to 25 M, at 9,000 K and brightness 0.8, the clock
+ * at 0. depth3_scene_default leaves the scene's hole off; a game turns it on
+ * with its own: scene.hole = hole. */
+void depth3_black_hole_default(Depth3BlackHole *hole);
 
 /* The ray's steps, the same in engine_blackhole3d.glsl (HOLE_STEPS, HOLE_STEP):
  * 80 steps of 0.1 rad, eight radians of a ray's turn round the hole. A ray

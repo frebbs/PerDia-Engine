@@ -3,9 +3,10 @@
  *
  * The file, in the order it is written:
  *     signature   137 'P' 'N' 'G' 13 10 26 10
- *     IHDR        width, height, 8 bits, colour type 2 (RGB), 0, 0, 0
+ *     IHDR        width, height, 8 bits, colour type 2 (RGB; 6, RGBA, with
+ *                 PNG_RGBA_ALPHA), 0, 0, 0
  *     IDAT        the zlib header (0x78 0x01)
- *     IDAT ...    one stored deflate block each: rows of filter byte 0 + RGB
+ *     IDAT ...    one stored deflate block each: rows of filter byte 0 + RGB (or RGBA)
  *     IDAT        the Adler-32 of every row byte
  *     IEND
  * A decoder joins the IDATs' bytes into one zlib stream, so where the stream
@@ -49,16 +50,16 @@ Uint32 png_adler32(Uint32 adler, const void *bytes, size_t size)
     return (s << 16) | a;
 }
 
-/* The bytes of one row in the zlib stream: a filter byte and 3 a pixel. */
-static size_t row_bytes(int width)
+/* The bytes of one row in the zlib stream: a filter byte and 3 a pixel (4 with its alpha). */
+static size_t row_bytes(int width, size_t channels)
 {
-    return 1u + (size_t)width * 3u;
+    return 1u + (size_t)width * channels;
 }
 
 size_t png_file_size(int width, int height)
 {
     if (width < 1 || height < 1 || width > PNG_SIZE_MAX || height > PNG_SIZE_MAX) return 0;
-    const size_t raw = row_bytes(width) * (size_t)height;
+    const size_t raw = row_bytes(width, 3u) * (size_t)height;
     const size_t blocks = (raw + PNG_BLOCK - 1) / PNG_BLOCK;   /* rounded up: the last block may be short */
     enum { SIG = 8, CHUNK = 12, IHDR = 13, ZHEAD = 2, BLOCK_HEAD = 5, ADLER = 4 };   /* CHUNK: length + kind + CRC */
     return SIG + (CHUNK + IHDR) + (CHUNK + ZHEAD) + blocks * (CHUNK + BLOCK_HEAD) + raw + (CHUNK + ADLER) + CHUNK;
@@ -132,14 +133,15 @@ bool png_write_io(SDL_IOStream *out, const void *pixels, int width, int height, 
 {
     if (out == NULL || pixels == NULL || png_file_size(width, height) == 0 || stride < (size_t)width * 4u) return false;
     static const Uint8 SIGNATURE[8] = { 137, 'P', 'N', 'G', 13, 10, 26, 10 };
-    PngOut o = { .io = out, .ok = true, .left = row_bytes(width) * (size_t)height, .adler = 1 };
+    const bool alpha = order == PNG_RGBA_ALPHA;
+    PngOut o = { .io = out, .ok = true, .left = row_bytes(width, alpha ? 4u : 3u) * (size_t)height, .adler = 1 };
     put(&o, SIGNATURE, sizeof SIGNATURE);
 
-    Uint8 ihdr[13] = { 0 };   /* 8 bits a channel, colour type 2 (RGB); compression, filter and interlace 0 */
+    Uint8 ihdr[13] = { 0 };   /* 8 bits a channel, colour type 2 (RGB) or 6 (RGBA); compression, filter and interlace 0 */
     put_be32(ihdr, (Uint32)width);
     put_be32(ihdr + 4, (Uint32)height);
     ihdr[8] = 8;
-    ihdr[9] = 2;
+    ihdr[9] = alpha ? 6 : 2;
     chunk(&o, "IHDR", ihdr, sizeof ihdr);
     /* The zlib header: 0x78 (deflate, a 32 KB window) and 0x01, chosen so
      * that 0x7801 is a multiple of 31, which is how a reader checks it. */
@@ -156,6 +158,7 @@ bool png_write_io(SDL_IOStream *out, const void *pixels, int width, int height, 
             push(&o, p[red]);
             push(&o, p[1]);
             push(&o, p[blue]);
+            if (alpha) push(&o, p[3]);
         }
     }
     Uint8 adler[4];

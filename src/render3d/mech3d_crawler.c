@@ -7,7 +7,7 @@
  * and out to a pointed foot. The legs step in two sets (six legs: the
  * alternating tripod of an insect; four: a trot), each foot planted while
  * the body passes over it (mech3_gait_step) and its knee found by
- * mech3_ik2, bent upwards.
+ * ik2_solve (systems/ik2.h), bent upwards.
  *
  * Two halves, as every rig: the frames (pure), then the drawing of each
  * part in its frame. A leg bone's frame has its z on the bone's upper,
@@ -87,10 +87,10 @@ void mech3_crawler_frames(const Frame3 *root, const Mech3Crawler *c, const Mech3
         const Vec3 foot = frame3_point(&r, vec3(sx * (c->width * 0.5f + c->reach * (1.0f - 0.5f * k)), step.lift * c->step_height * st,
                                                 along * 1.55f + step.along * reach));
         const Vec3 bend = vec3_add(r.y, vec3_scale(r.x, sx * 0.35f));   /* the knee: up, and a little out */
-        const Mech3Leg leg = mech3_ik2(hip, foot, c->femur * r.s, c->tibia * r.s, bend);
+        const Ik2 leg = ik2_solve(hip, foot, c->femur * r.s, c->tibia * r.s, bend);
         const Vec3 hint = vec3_scale(r.z, -sx);   /* so each bone's z is its upper, outer side on both sides of the hull */
-        out->f[MECH3_CRAWLER_LEG + 2 * i] = mech3i_bone(hip, leg.knee, hint, r.s);
-        out->f[MECH3_CRAWLER_LEG + 2 * i + 1] = mech3i_bone(leg.knee, leg.foot, hint, r.s);
+        out->f[MECH3_CRAWLER_LEG + 2 * i] = mech3i_bone(hip, leg.middle, hint, r.s);
+        out->f[MECH3_CRAWLER_LEG + 2 * i + 1] = mech3i_bone(leg.middle, leg.end, hint, r.s);
     }
     out->count = MECH3_CRAWLER_LEG + 2 * legs;
     out->eye = frame3_point(&head, vec3(0, 0.07f, 0.16f));

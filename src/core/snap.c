@@ -136,6 +136,8 @@ void snap_start(Snap *s, Renderer *r)
     if (render_layers_parse(SDL_getenv("PERDIA_SNAP_HUD"), &layers)) renderer_set_capture_layers(r, layers);
     s->rec_fps = snap_parse_fps(SDL_getenv("PERDIA_SNAP_FPS"));
     s->raw = snap_parse_raw(SDL_getenv("PERDIA_SNAP_FORMAT"));
+    const char *steady = SDL_getenv("PERDIA_SNAP_STEADY");   /* "1": stills on the game clock */
+    s->steady = steady != NULL && SDL_strcmp(steady, "1") == 0;
     /* The frames' size: the game's own, or PERDIA_SNAP_SIZE's. Told to the
      * renderer before the capture is switched on (it makes its texture then). */
     s->width = GAME_WIDTH;
@@ -176,15 +178,15 @@ void snap_start(Snap *s, Renderer *r)
         s->failed = true;   /* asked for, and nothing will be saved */
         return;
     }
-    SDL_Log("Snap: %d frames to %s_<seconds>.%s, %dx%d, byte order %s", s->count, s->prefix, s->raw ? "raw" : "png",
-            s->width, s->height, renderer_capture_format(r));
+    SDL_Log("Snap: %d frames to %s_<seconds>.%s, %dx%d, byte order %s, %s clock", s->count, s->prefix, s->raw ? "raw" : "png",
+            s->width, s->height, renderer_capture_format(r), s->steady ? "game" : "wall");
     s->start_ns = SDL_GetTicksNS();
     s->active = true;
 }
 
 float snap_fixed_step(const Snap *s)
 {
-    return s->rec ? 1.0f / (float)rec_fps(s) : 0.0f;
+    return (s->rec || s->steady) ? 1.0f / (float)rec_fps(s) : 0.0f;
 }
 
 void snap_stop(Snap *s)
@@ -232,13 +234,13 @@ bool snap_waiting(const Snap *s)
 }
 
 /* While waiting: has the moment come (or the wait been given up)? A
- * recording's give-up clock is game time (its frames are fixed steps), a
- * run of stills' the wall clock. On yes the run starts at this frame. */
+ * recording's give-up clock is game time (its frames are fixed steps), as
+ * steady stills' is; other stills' the wall clock. On yes the run starts at this frame. */
 static bool wait_over(Snap *s)
 {
     bool over = s->ready(s->ready_ctx);
     s->wait_frames++;
-    const bool too_long = s->rec ? s->wait_frames >= SNAP_WAIT_MAX_SECONDS * rec_fps(s)
+    const bool too_long = (s->rec || s->steady) ? s->wait_frames >= SNAP_WAIT_MAX_SECONDS * rec_fps(s)
                                  : SDL_GetTicksNS() - s->wait_start_ns >= (Uint64)SNAP_WAIT_MAX_SECONDS * SDL_NS_PER_SECOND;
     if (!over && too_long) {
         SDL_Log("Snap: the game's moment did not come in %d s: starting now", SNAP_WAIT_MAX_SECONDS);
@@ -279,7 +281,10 @@ bool snap_frame(Snap *s, Renderer *r)
     if (!s->active) return true;
     if (s->waiting && !wait_over(s)) return true;      /* held: this frame is not the run's */
     if (s->rec) return record_frame(s, r);
-    float now = (float)((double)(SDL_GetTicksNS() - s->start_ns) / 1e9);
+    /* Steady stills: frame k is k / fps seconds of game time (the first is 0),
+     * whatever the wall clock says; other stills follow the wall clock. */
+    const float now = s->steady ? (float)s->rec_frame++ / (float)rec_fps(s)
+                                : (float)((double)(SDL_GetTicksNS() - s->start_ns) / 1e9);
     if (now < s->at[s->next]) return true;
     const void *pixels = renderer_capture_map(r);     /* borrowed until unmap */
     if (pixels != NULL) {

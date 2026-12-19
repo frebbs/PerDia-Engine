@@ -18,13 +18,14 @@
 #include <SDL3/SDL.h>
 #include "core/config.h"
 #include "core/tuning.h"
+#include "audio/audio3d.h"         /* AudioScene: labs_audio_scene */
 #include "game/lab_ui_screen.h"    /* LabUiScreen, lab_def_ui_screen: this lab's own screen takes the page keys and BACK */
 #include "game/lab_wants_back.h"   /* LabWantsBack, lab_def_wants_back */
 
 static void emit(World *w, EventType type, int value)
 {
     const GameEvent e = {
-        .type = type, .value = value, .x = (float)GAME_WIDTH * 0.5f,
+        .type = type, .value = value,   /* no place: heard centred */
         .difficulty = (int)w->difficulty, .mode = (int)w->mode, .cheated = w->cheated || w->demo,
     };
     events_push(&w->events, &e);   /* copied into the queue: 'e' may go when this returns */
@@ -39,6 +40,7 @@ void world_open_lab(World *w, LabId id)
     w->lab = id;
     w->lab_time = 0.0f;
     w->lab_mouse_look = false;   /* every lab opens with the pointer free */
+    SDL_zero(w->lab_ear);        /* ...and with no listener */
     w->list_open = false;
     rng_seed(&w->lab_rng, seed, 7u);
     lab_start(id, &w->lab_state, seed);
@@ -122,8 +124,9 @@ static void update_list(World *w, const Input *in)
     if (input_pressed(in, ACTION_FIRE) || input_pressed(in, ACTION_CONFIRM)) world_open_lab(w, lab_list_row(w->list_cursor).lab);   /* Space, a click, Enter */
 }
 
-void world_update(World *w, const Input *in, float dt)
+void world_update(World *w, const Input *in, int players, float dt)
 {
+    (void)players;   /* one player: 'in' is in[0] */
     events_clear(&w->events);
     w->time       += dt;
     w->phase_time += dt;
@@ -155,7 +158,8 @@ void world_update(World *w, const Input *in, float dt)
         w->list_prev_y = in->menu_y;   /* a key already held does not step at once */
         return;
     }
-    const LabTick t = { .in = in, .dt = dt, .time = w->lab_time, .events = &w->events, .rng = &w->lab_rng, .mouse_look = &w->lab_mouse_look };
+    const LabTick t = { .in = in, .dt = dt, .time = w->lab_time, .events = &w->events, .rng = &w->lab_rng, .mouse_look = &w->lab_mouse_look,
+                       .ear = &w->lab_ear };
     lab_update(w->lab, &w->lab_state, &t);
     w->lab_time += dt;
 }
@@ -191,6 +195,45 @@ void labs_between_ticks(World *w)
 int labs_between_tick_calls(void)
 {
     return g_between_ticks;
+}
+
+/* How many times the engine has called GAME_PLAY_LEFT (labs_play_left), and the last reason. */
+static int g_play_left;
+static int g_play_left_last = -1;
+
+void labs_play_left(World *w, GamePlayLeft why)
+{
+    (void)w;
+    g_play_left++;
+    g_play_left_last = (int)why;
+}
+
+int labs_play_left_calls(void)
+{
+    return g_play_left;
+}
+
+int labs_play_left_last(void)
+{
+    return g_play_left_last;
+}
+
+/* The occluder the engine is handed: asks the open lab's own (LabEar), with
+ * its state. 'user' is the World, only read. */
+static float lab_occlusion(void *user, Vec3 ear, Vec3 at)
+{
+    const World *w = user;
+    return w->lab_ear.occlusion != NULL ? w->lab_ear.occlusion(&w->lab_state, ear, at) : 0.0f;
+}
+
+bool labs_audio_scene(const World *w, AudioScene *out)
+{
+    if (!w->lab_ear.on || w->list_open) return false;   /* no listener: placed sounds play centred */
+    out->listener = w->lab_ear.listener;
+    out->occluder = lab_occlusion;
+    out->user = (void *)w;            /* the occluder only reads it; the cast drops 'const' for the callback's pointer */
+    out->outside = w->lab_ear.room;   /* no zones: the lab picked its room itself */
+    return true;
 }
 
 bool labs_mouse_look(const World *w)

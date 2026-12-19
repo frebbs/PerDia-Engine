@@ -551,7 +551,7 @@ static void draw_scale_bar(const LabVast *s, Renderer *r, float alpha)
     renderer_rect(r, vec2(right - bar.pixels * 0.5f, y), bar.pixels, 3.0f, BAR_COLOR);
     renderer_rect(r, vec2(right - bar.pixels, y), 3.0f, 16.0f, BAR_COLOR);
     renderer_rect(r, vec2(right, y), 3.0f, 16.0f, BAR_COLOR);
-    font_draw_text(r, bar.text, vec2(right - bar.pixels * 0.5f, y - 34.0f), HUD_SIZE, FONT_ALIGN_CENTER, HUD_TEXT);
+    lab_text(r, bar.text, vec2(right - bar.pixels * 0.5f, y - 34.0f), HUD_SIZE, FONT_ALIGN_CENTER, HUD_TEXT);
 }
 
 static void draw_hud(const LabVast *s, Renderer *r, const Depth3 *d, float alpha)
@@ -566,11 +566,11 @@ static void draw_hud(const LabVast *s, Renderer *r, const Depth3 *d, float alpha
     if (d == NULL) SDL_snprintf(line, sizeof line, "NO LIT PASS HERE (NO GPU): NOTHING 3D IS DRAWN");
     else SDL_snprintf(line, sizeof line, "%s%s   %s FROM THE TARGET   THE EYE %s FROM THE ORIGIN", vast3_camera_flying(&s->cam) ? "FLYING TO " : "AT ",
                       STOP_NAME[s->stop], dist, from);
-    font_draw_text(r, line, vec2(HUD_X, HUD_Y), HUD_SIZE, FONT_ALIGN_LEFT, HUD_TEXT);
+    lab_text(r, line, vec2(HUD_X, HUD_Y), HUD_SIZE, FONT_ALIGN_LEFT, HUD_TEXT);
     SDL_snprintf(line, sizeof line, "LAYERS  %s %.2f   %s %.2f   %s %.2f", LAYER_NAME[0], (double)w[0], LAYER_NAME[1], (double)w[1],
                  LAYER_NAME[2], (double)w[2]);
-    font_draw_text(r, line, vec2(HUD_X, HUD_Y + HUD_STEP), HUD_SIZE, FONT_ALIGN_LEFT, HUD_DIM);
-    font_draw_text(r, "FIRE: NEXT STOP   ALT: INTO WHAT IS UNDER THE POINTER   WHEEL: ZOOM AT THE POINTER   W/S: ZOOM   A/D, ARROWS: TURN",
+    lab_text(r, line, vec2(HUD_X, HUD_Y + HUD_STEP), HUD_SIZE, FONT_ALIGN_LEFT, HUD_DIM);
+    lab_text(r, "FIRE: NEXT STOP   ALT: INTO WHAT IS UNDER THE POINTER   WHEEL: ZOOM AT THE POINTER   W/S: ZOOM   A/D, ARROWS: TURN",
                    vec2(HUD_X, HUD_Y + HUD_STEP * 2.0f), HUD_SIZE, FONT_ALIGN_LEFT, HUD_DIM);
     draw_scale_bar(s, r, alpha);
 }

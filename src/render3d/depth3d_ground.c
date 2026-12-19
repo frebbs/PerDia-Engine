@@ -5,7 +5,9 @@
  * The pass's part of the ground's detail: packing a kind into a vertex's
  * see-through and back, the fade by footprint (the shader's arithmetic, kept
  * here for the tests), the pattern origin, and the shader's uniform block
- * 'Ground', worked out once a frame in depth3_end (depth3_ground_prepare)
+ * 'Ground', worked out once a frame in depth3_end (depth3_ground_prepare,
+ * which first keeps, of the planets that offered their frame, the one whose
+ * ground is nearest the eye: depth3_ground_choose)
  * and pushed with the rest of the lit pass's blocks (depth3_ground_push,
  * from depth3_bind_lit). The per-pixel work is engine_ground3d.glsl's.
  *
@@ -147,17 +149,44 @@ void depth3_ground_rows(const Depth3GroundState *st, const Depth3Ground *look, V
     SDL_memcpy(out, &u, sizeof u);   /* the same 112 bytes (checked above) */
 }
 
-void depth3_ground_place(Depth3 *d, DVec3 centre, DVec3 x, DVec3 y, DVec3 z)
+/* Makes 'f' the frame the ground is placed in. */
+static void place_frame(Depth3GroundState *st, const Depth3GroundFrame *f)
 {
-    d->ground.centre = centre;
-    d->ground.x = x;
-    d->ground.y = y;
-    d->ground.z = z;
-    d->ground.placed = true;
+    st->centre = f->centre;
+    st->x = f->x;
+    st->y = f->y;
+    st->z = f->z;
+    st->placed = true;
+}
+
+void depth3_ground_place(Depth3 *d, DVec3 centre, double radius, DVec3 x, DVec3 y, DVec3 z)
+{
+    Depth3GroundState *st = &d->ground;
+    if (st->offers >= DEPTH3_GROUND_OFFERS) return;   /* (documented: more are ignored) */
+    const Depth3GroundFrame f = { .centre = centre, .x = x, .y = y, .z = z, .radius = radius };
+    st->offer[st->offers++] = f;
+    if (st->offers == 1) place_frame(st, &f);   /* one planet: placed at once, as it will be chosen */
+}
+
+void depth3_ground_choose(Depth3GroundState *st, DVec3 eye)
+{
+    int best = -1;
+    double nearest = 0.0;
+    for (int i = 0; i < st->offers; i++) {
+        const Depth3GroundFrame *f = &st->offer[i];
+        const double apart = SDL_fabs(dvec3_length(dvec3_sub(eye, f->centre)) - f->radius);   /* to its ground */
+        if (best < 0 || apart < nearest) {
+            best = i;
+            nearest = apart;
+        }
+    }
+    if (best >= 0) place_frame(st, &st->offer[best]);
+    st->offers = 0;
 }
 
 void depth3_ground_prepare(Depth3 *d, const Depth3Scene *scene)
 {
+    depth3_ground_choose(&d->ground, dvec3_from_vec3(scene->eye));
     depth3_ground_rows(&d->ground, &scene->ground, scene->eye, d->ground.rows);
 }
 

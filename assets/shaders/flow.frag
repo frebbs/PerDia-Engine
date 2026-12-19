@@ -1,5 +1,5 @@
-// flow.frag: the nebula's "always in flux" shader (M12: gas in space is never
-// still, it is always in flux).
+// flow.frag: the nebula's "always in flux" shader (M12). A nebula in space is
+// not static, so its picture is kept slowly moving.
 //
 // Same job as shape.frag (texture x vertex colour, premultiplied out), but
 // before sampling it nudges the texture coordinate by a slowly changing,

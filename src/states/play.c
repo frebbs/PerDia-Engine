@@ -34,11 +34,13 @@ static void update_dev_keys(App *app)
     World *w = &app->world;
     const Input *in = &app->input;
     if (input_pressed(in, ACTION_DEV_HELP)) app->dev_help = !app->dev_help;
+#ifndef GAME_DEV_NO_IMMORTAL
     if (input_pressed(in, ACTION_DEV_IMMORTAL)) {
         app->dev_immortal = !app->dev_immortal;
         SDL_Log("Dev cheat: immortal %s", app->dev_immortal ? "ON" : "OFF");
     }
     if (w->cheat_immortal != app->dev_immortal) world_cheat_set_immortal(w, app->dev_immortal);
+#endif
     if (input_pressed(in, ACTION_DEV_SPEED)) {
         app->dev_speed = (app->dev_speed + 1) % DEV_SPEED_COUNT;
         w->cheated = true;
@@ -52,8 +54,10 @@ static void update_dev_keys(App *app)
         audio_take_tuning(&app->audio);                  /* the mixer keeps its own copy (it runs on the audio thread) */
     }
 #endif
+#ifndef GAME_DEV_NO_WAVES
     if (input_pressed(in, ACTION_DEV_SKIP)) world_cheat_skip_wave(w);
     if (input_pressed(in, ACTION_DEV_CLEAR)) world_cheat_clear_wave(w);
+#endif
 #ifdef GAME_DEV_KEYS
     GAME_DEV_KEYS(w, in);   /* the game's own cheat keys (optional: named in game/game_info.h) */
 #endif
@@ -73,9 +77,23 @@ static int dev_ticks(App *app)
 /* The cheat list (F1), and a reminder of what's on. */
 static void draw_dev(const App *app, Renderer *r)
 {
+    /* Only the keys this game reads: no F6 and F10 with GAME_DEV_NO_WAVES, no F8 with
+     * GAME_FRONT_NO_LAUNCH (no launch screen), no F9 with GAME_DEV_NO_IMMORTAL. */
     static const char *const LINES[] = {
-        "F1  THIS LIST", "F4  GAME SPEED", "F6  CLEAR THE " GAME_WORD_WAVE, "F7  RELOAD THE TUNING FILE",
-        "F8  ON THE LAUNCH SCREEN: EVERY " GAME_WORD_CRAFT, "F9  IMMORTAL", "F10 SKIP A " GAME_WORD_WAVE,
+        "F1  THIS LIST", "F4  GAME SPEED",
+#ifndef GAME_DEV_NO_WAVES
+        "F6  CLEAR THE " GAME_WORD_WAVE,
+#endif
+        "F7  RELOAD THE TUNING FILE",
+#ifndef GAME_FRONT_NO_LAUNCH
+        "F8  ON THE LAUNCH SCREEN: EVERY " GAME_WORD_CRAFT,
+#endif
+#ifndef GAME_DEV_NO_IMMORTAL
+        "F9  IMMORTAL",
+#endif
+#ifndef GAME_DEV_NO_WAVES
+        "F10 SKIP A " GAME_WORD_WAVE,
+#endif
 #ifdef GAME_DEV_HELP
         GAME_DEV_HELP,      /* the game's own lines: a list of strings with commas between */
 #endif
@@ -83,7 +101,12 @@ static void draw_dev(const App *app, Renderer *r)
     static const char *const SPEED_NAMES[] = { "", "SPEED 2X", "SPEED 4X", "SPEED 1/2X" };
     const Color dev = { 1.0f, 0.55f, 0.1f, 1.0f };
     char status[64];
-    SDL_snprintf(status, sizeof status, "%s %s", app->dev_immortal ? "IMMORTAL" : "",
+#ifdef GAME_DEV_NO_IMMORTAL
+    const bool immortal = false;   /* the game has no such switch */
+#else
+    const bool immortal = app->dev_immortal;
+#endif
+    SDL_snprintf(status, sizeof status, "%s %s", immortal ? "IMMORTAL" : "",
                  SPEED_NAMES[app->dev_speed % DEV_SPEED_COUNT]);
     /* Beside the HUD's "DEV" mark, the same size. */
     const float size = tune.hud_text_size * 0.7f;
@@ -115,22 +138,27 @@ static void play_enter(App *app)
 }
 
 /* The World's ticks of this App tick (one; the speed cheat makes 0, 1, 2 or 4), each followed by its events,
- * then the game's GAME_BETWEEN_TICKS hook: after the ticks, whether or not a frame is drawn. */
-static void play_tick_world(App *app, const Input *input, float dt)
+ * then the game's GAME_BETWEEN_TICKS hook: after the ticks, whether or not a frame is drawn. Before each
+ * World tick the players' agents are asked for theirs (core/players.h): the person at the devices (seated
+ * by app_start_setup) copies the devices' tick, so at a cheat speed of two or four the same controls are
+ * handed to each of the App tick's World ticks, as they always were. */
+static void play_tick_world(App *app, float dt)
 {
     int ticks = 1;
 #ifdef PERDIA_DEV_CHEATS
     ticks = dev_ticks(app);   /* the speed cheat: 0, 1, 2 or 4 World ticks this App tick */
 #endif
     for (int t = 0; t < ticks; t++) {
-        world_update(&app->world, input, dt);
+        const Input *in = players_tick(&app->players, &app->input, &app->world);
+        world_update(&app->world, in, app->players.count, dt);
+        app_tape_ticked(app);   /* the run's fingerprint and its tape (core/app_tape.h) */
         app_dispatch_events(app);
     }
     app_between_ticks(app);
 }
 
 /* Did the World ask to leave play (the game's GAME_PLAY_LEAVES hook)? Then
- * play is left for the title, and for FRONT_ROUTE_SLOTS the list of save
+ * play is left for the title (FRONT_ROUTE_TITLE names just that), and for FRONT_ROUTE_SLOTS the list of save
  * slots is opened over it, as if the title's row 'action' had been chosen
  * (its BACK then lands on the title); true: the stack has changed. */
 static bool play_leaves(App *app)
@@ -190,7 +218,7 @@ static void play_update(App *app, float dt)
         app_record_progress(app);   /* cheap: only saves when something changed */
         if (menu) {
             app_ui_sound(app, SFX_MENU_BACK);   /* the game-over screen left with the menu key */
-            app_between_ticks(app);             /* the game's files, once more before the World goes */
+            app_play_left(app, GAME_PLAY_LEFT_TITLE);   /* the game's files, once more before the World goes */
             state_reset(app, STATE_TITLE);
             return;
         }
@@ -206,17 +234,11 @@ static void play_update(App *app, float dt)
     /* Accessibility (M10 stage 5). The speed setting can change in the pause
      * menu's settings, so the World hears it every tick (to mark the run). */
     world_set_speed(&app->world, save_speed_percent(app->save.settings.game_speed));
-    /* Auto-fire works on a COPY of the input, so the real Input (used by the
-     * menus) never sees the fake presses. Copying the struct also copies its
-     * gamepad pointers; that's fine, the copy only borrows them for this tick
-     * and nothing ever closes a gamepad through it. */
-    Input input = app->input;
-#ifndef GAME_ACCESS_NO_AUTOFIRE
-    if (app->save.settings.autofire) {
-        world_apply_autofire(&app->world, &input);   /* (a game without the row needs no such function) */
-    }
-#endif
-    play_tick_world(app, &input, dt);
+    /* Auto-fire is the person's agent's (core/players.h): it works on the
+     * player's own Input, never on the devices' (used by the menus), so the
+     * menus never see the fake presses, and a recorded run holds them. */
+    app->players.person.autofire = app->save.settings.autofire;
+    play_tick_world(app, dt);
     if (play_leaves(app)) return;   /* the stack has changed */
     play_music_for_world(app);
     /* Adaptive music: calm when things are quiet, full when the pressure

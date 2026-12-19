@@ -5,8 +5,12 @@
  *     0                     header: magic, version 2, total length (12 bytes)
  *     12                    JSON chunk: its length, "JSON", then json_room bytes
  *     20 + json_room        BIN chunk: its length, "BIN\0", then the data:
- *                           for each primitive, its vertices (stride 28 or
- *                           24 bytes), then its numbers (4 bytes each)
+ *                           for each primitive, its vertices (24 to 72
+ *                           bytes each), then its numbers (4 bytes each);
+ *                           then, written by gltf_end, the inverse bind
+ *                           matrices, each channel's times and values, the
+ *                           targets' deltas and the pictures
+ *                           (gltf_write_json.c numbers them)
  * Every block's length is a multiple of 4 (the stride and the numbers are),
  * so every block starts on a multiple of 4, as glTF wants for floats and
  * 32-bit ints. The data is written front to back as it comes in; only the
@@ -18,19 +22,17 @@
  * machine writes the same file. A float goes through its bit pattern
  * (SDL_memcpy into a Uint32: the one portable way to read a float's bits).
  *
- * THE JSON is printed with snprintf into a buffer on the writer. Its
- * floats (the min and max) with "%.9g": nine significant digits, enough to
- * give back exactly the same float when read (any float needs at most
- * nine), and at most 15 characters ("-3.40282347e+38"), which is how the
- * room is worked out: the JSON printed once with every min and max at
+ * THE JSON is printed by systems/gltf_write_json.c with snprintf into a
+ * buffer of its own. Its floats with "%.9g": nine significant digits,
+ * enough to give back exactly the same float when read (any float needs at
+ * most nine), and at most 15 characters ("-3.40282347e+38"), which is how
+ * the room is worked out: the JSON printed once with every min and max at
  * -FLT_MAX, its widest.
  * ============================================================================= */
 
-#include "systems/gltf_write.h"
+#include "systems/gltf_write_internal.h"
 
 #include <float.h>   /* FLT_MAX */
-#include <stdarg.h>  /* va_list */
-#include <stdio.h>   /* vsnprintf, snprintf: "%.9g" as the C library prints it */
 #include <SDL3/SDL.h>
 
 enum {
@@ -39,15 +41,90 @@ enum {
     MAGIC = 0x46546C67,          /* "glTF" read as a little-endian number */
     KIND_JSON = 0x4E4F534A,      /* "JSON" */
     KIND_BIN = 0x004E4942,       /* "BIN\0" */
-    FLOAT = 5126, UBYTE = 5121, UINT = 5125,   /* glTF's componentType numbers (OpenGL's) */
-    ARRAY_BUFFER = 34962, ELEMENT_ARRAY_BUFFER = 34963,
-    TRIANGLES = 4,
 };
 
-/* Bytes one vertex takes in the file: position and normal, then the colour if any. */
-static Uint32 stride_of(const GltfDesc *d)
+/* A channel's keys and values are whole and usable: a joint's needs the
+ * skin and a joint of it, the weights' need targets. */
+static bool channel_ok(const GltfDesc *d, const GltfChannel *c)
 {
-    return d->color ? 28u : 24u;
+    if (c->clip < 0 || c->clip >= d->clips || (int)c->target < 0 || c->target > GLTF_TARGET_WEIGHTS) return false;
+    if (c->target == GLTF_TARGET_WEIGHTS ? d->targets < 1 : (!d->skin || c->joint < 0 || c->joint >= d->joints)) return false;
+    if ((int)c->interpolation < 0 || c->interpolation > GLTF_INTERP_CUBIC) return false;
+    if (c->times == NULL || c->values == NULL) return false;
+    if (c->keys < (c->interpolation == GLTF_INTERP_CUBIC ? 2u : 1u) || c->keys > 0x1000000u) return false;
+    for (Uint32 k = 0; k < c->keys; k++) {   /* finite, and rising (glTF asks for strictly rising times) */
+        if (SDL_isinff(c->times[k]) || SDL_isnanf(c->times[k]) || (k > 0 && c->times[k] <= c->times[k - 1])) return false;
+    }
+    return true;
+}
+
+/* Every target delta of 'd' is a finite number (NULL: zeros). */
+static bool deltas_ok(const GltfDesc *d)
+{
+    if (d->targets < 0 || d->targets > GLTF_TARGETS_MAX) return false;
+    for (int p = 0; p < d->primitives; p++) {
+        for (int t = 0; t < d->targets; t++) {
+            const float *v = d->target_delta[p][t];
+            for (Uint32 i = 0; v != NULL && i < d->vertices[p] * (Uint32)GLTF_TARGET_FLOATS; i++) {
+                if (SDL_isinff(v[i]) || SDL_isnanf(v[i])) return false;
+            }
+        }
+    }
+    return true;
+}
+
+/* The materials of 'd' hang together: each picture a material reads is
+ * there (and the vertices have u, v to read it by), each picture is read
+ * and has bytes, every number is finite. */
+static bool materials_ok(const GltfDesc *d)
+{
+    if (d->pictures < 0 || d->pictures > GLTF_PICTURES_MAX) return false;
+    bool read[GLTF_PICTURES_MAX] = { false };
+    for (int p = 0; d->materials && p < d->primitives; p++) {
+        const GltfMaterial *m = &d->material[p];
+        const float numbers[] = { m->base_color[0], m->base_color[1], m->base_color[2], m->base_color[3], m->metallic,
+                                  m->roughness, m->emissive[0], m->emissive[1], m->emissive[2], m->emissive_strength,
+                                  m->normal_scale, m->occlusion_strength, m->alpha_cutoff };
+        for (size_t k = 0; k < SDL_arraysize(numbers); k++) {
+            if (SDL_isinff(numbers[k]) || SDL_isnanf(numbers[k])) return false;
+        }
+        if ((int)m->alpha < 0 || m->alpha > GLTF_ALPHA_BLEND || m->emissive_strength < 0.0f) return false;
+        for (int s = 0; s < GLTF_SLOTS; s++) {
+            if (m->picture[s] == 0) continue;
+            if (m->picture[s] > d->pictures || !d->uv) return false;
+            read[m->picture[s] - 1] = true;
+        }
+    }
+    for (int i = 0; i < d->pictures; i++) {
+        const GltfPicture *pic = &d->picture[i];
+        if (!read[i] || pic->png == NULL || pic->bytes == 0) return false;   /* glTF: no image left unused */
+        if ((int)pic->wrap_u < 0 || pic->wrap_u > GLTF_WRAP_MIRROR || (int)pic->wrap_v < 0 || pic->wrap_v > GLTF_WRAP_MIRROR) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/* The extras of 'd' hang together: joints with parents before them, each
+ * clip with a channel, the materials' pictures (materials_ok), finite deltas. */
+static bool extras_ok(const GltfDesc *d)
+{
+    if (d->joints < 0 || d->joints > GLTF_JOINTS_MAX || (d->skin && d->joints < 1)) return false;
+    if (!d->skin && d->joints != 0) return false;   /* joints need the skin (and so do their channels: channel_ok) */
+    if (!deltas_ok(d)) return false;
+    for (int k = 0; k < d->joints; k++) {
+        if (d->joint[k].parent < -1 || d->joint[k].parent >= k) return false;
+    }
+    if (d->clips < 0 || d->clips > GLTF_CLIPS_MAX || d->channels < 0 || d->channels > GLTF_CHANNELS_MAX) return false;
+    for (int c = 0; c < d->channels; c++) {
+        if (!channel_ok(d, &d->channel[c])) return false;
+    }
+    for (int k = 0; k < d->clips; k++) {
+        bool used = false;
+        for (int c = 0; c < d->channels; c++) used = used || d->channel[c].clip == k;
+        if (!used) return false;   /* glTF: an animation has at least one channel */
+    }
+    return materials_ok(d) && (d->materials || d->pictures == 0);
 }
 
 static bool counts_ok(const GltfDesc *d)
@@ -56,102 +133,13 @@ static bool counts_ok(const GltfDesc *d)
     for (int p = 0; p < d->primitives; p++) {
         if (d->vertices[p] < 1 || d->indices[p] < 3 || d->indices[p] % 3 != 0) return false;
     }
-    return true;
+    return extras_ok(d);
 }
 
-/* The BIN chunk's data: every primitive's vertices and numbers. */
+/* The BIN chunk's data: every primitive's vertices and numbers, then the extras. */
 static Uint64 bin_length_of(const GltfDesc *d)
 {
-    Uint64 n = 0;
-    for (int p = 0; p < d->primitives; p++) n += (Uint64)d->vertices[p] * stride_of(d) + (Uint64)d->indices[p] * 4u;
-    return n;
-}
-
-/* ---- The JSON ---------------------------------------------------------------------- */
-
-/* Text appended to a fixed buffer; 'over' once it did not fit. */
-typedef struct Json {
-    char  *text;   /* BORROWED: the writer's buffer */
-    size_t size, used;
-    bool   over;
-} Json;
-
-static void put(Json *j, SDL_PRINTF_FORMAT_STRING const char *fmt, ...) SDL_PRINTF_VARARG_FUNC(2);
-static void put(Json *j, const char *fmt, ...)
-{
-    if (j->over) return;
-    va_list args;
-    va_start(args, fmt);
-    const int n = vsnprintf(j->text + j->used, j->size - j->used, fmt, args);
-    va_end(args);
-    if (n < 0 || (size_t)n >= j->size - j->used) {
-        j->over = true;
-        return;
-    }
-    j->used += (size_t)n;
-}
-
-/* The three numbers of a min or max, as a JSON array. */
-static void put_vec3(Json *j, const char *name, const float v[3])
-{
-    put(j, ",\"%s\":[%.9g,%.9g,%.9g]", name, (double)v[0], (double)v[1], (double)v[2]);
-}
-
-/* The buffer views and accessors of primitive 'p', whose block starts at
- * 'offset' in the BIN chunk. Views: 2p (vertices), 2p + 1 (numbers);
- * the accessors are numbered in make_json. */
-static void put_views(Json *j, const GltfWriter *w, int p, Uint64 offset, bool first)
-{
-    const Uint64 vbytes = (Uint64)w->desc.vertices[p] * stride_of(&w->desc);
-    put(j, "%s{\"buffer\":0,\"byteOffset\":%llu,\"byteLength\":%llu,\"byteStride\":%u,\"target\":%d}", first ? "" : ",",
-        (unsigned long long)offset, (unsigned long long)vbytes, (unsigned)stride_of(&w->desc), ARRAY_BUFFER);
-    put(j, ",{\"buffer\":0,\"byteOffset\":%llu,\"byteLength\":%llu,\"target\":%d}", (unsigned long long)offset + (unsigned long long)vbytes,
-        (unsigned long long)w->desc.indices[p] * 4ull, ELEMENT_ARRAY_BUFFER);
-}
-
-/* Primitive 'p's accessors, in the order make_json numbers them: position,
- * normal, colour (if any), its vertex numbers. */
-static void put_accessors(Json *j, const GltfWriter *w, int p, bool worst, bool first)
-{
-    static const float WIDEST[3] = { -FLT_MAX, -FLT_MAX, -FLT_MAX };
-    const unsigned n = (unsigned)w->desc.vertices[p];
-    put(j, "%s{\"bufferView\":%d,\"byteOffset\":0,\"componentType\":%d,\"count\":%u,\"type\":\"VEC3\"", first ? "" : ",",
-        2 * p, FLOAT, n);
-    put_vec3(j, "min", worst ? WIDEST : w->min[p]);
-    put_vec3(j, "max", worst ? WIDEST : w->max[p]);
-    put(j, "},{\"bufferView\":%d,\"byteOffset\":12,\"componentType\":%d,\"count\":%u,\"type\":\"VEC3\"}", 2 * p, FLOAT, n);
-    if (w->desc.color) {
-        put(j, ",{\"bufferView\":%d,\"byteOffset\":24,\"componentType\":%d,\"normalized\":true,\"count\":%u,\"type\":\"VEC4\"}",
-            2 * p, UBYTE, n);
-    }
-    put(j, ",{\"bufferView\":%d,\"byteOffset\":0,\"componentType\":%d,\"count\":%u,\"type\":\"SCALAR\"}", 2 * p + 1, UINT,
-        (unsigned)w->desc.indices[p]);
-}
-
-/* The whole JSON into 'out' ('worst': every min and max at its widest,
- * for the room). Its length, or 0 if it did not fit. */
-static size_t make_json(const GltfWriter *w, bool worst, char *out, size_t size)
-{
-    Json j = { out, size, 0, false };
-    const int per = w->desc.color ? 4 : 3;   /* accessors a primitive */
-    put(&j, "{\"asset\":{\"version\":\"2.0\",\"generator\":\"%s\"},\"scene\":0,\"scenes\":[{\"nodes\":[0]}],"
-            "\"nodes\":[{\"mesh\":0}],\"meshes\":[{\"primitives\":[", w->generator);
-    for (int p = 0; p < w->desc.primitives; p++) {
-        const int a = p * per;
-        put(&j, "%s{\"attributes\":{\"POSITION\":%d,\"NORMAL\":%d", p == 0 ? "" : ",", a, a + 1);
-        if (w->desc.color) put(&j, ",\"COLOR_0\":%d", a + 2);
-        put(&j, "},\"indices\":%d,\"mode\":%d}", a + per - 1, TRIANGLES);
-    }
-    put(&j, "]}],\"buffers\":[{\"byteLength\":%llu}],\"bufferViews\":[", (unsigned long long)w->bin_length);
-    Uint64 offset = 0;
-    for (int p = 0; p < w->desc.primitives; p++) {
-        put_views(&j, w, p, offset, p == 0);
-        offset += (Uint64)w->desc.vertices[p] * stride_of(&w->desc) + (Uint64)w->desc.indices[p] * 4u;
-    }
-    put(&j, "],\"accessors\":[");
-    for (int p = 0; p < w->desc.primitives; p++) put_accessors(&j, w, p, worst, p == 0);
-    put(&j, "]}");
-    return j.over ? 0 : j.used;
+    return gltf_primitives_length(d) + gltf_tail_length(d);
 }
 
 /* ---- Bytes to the file -------------------------------------------------------------- */
@@ -213,7 +201,7 @@ Uint64 gltf_file_size(const GltfDesc *desc)
     keep_generator(w, desc->generator);   /* its length is part of the JSON's */
     w->bin_length = bin_length_of(desc);
     char *json = SDL_malloc(GLTF_JSON_MAX);
-    const size_t n = json != NULL ? make_json(w, true, json, GLTF_JSON_MAX) : 0;
+    const size_t n = json != NULL ? gltf_make_json(w, true, json, GLTF_JSON_MAX) : 0;
     const Uint64 size = n == 0 ? 0 : HEADER + CHUNK_HEAD + ((n + 3u) & ~(Uint64)3) + CHUNK_HEAD + w->bin_length;
     SDL_free(json);
     SDL_free(w);
@@ -288,14 +276,29 @@ bool gltf_vertices(GltfWriter *w, const GltfVertex *v, Uint32 count)
             if (!SDL_isinff(x->position[k]) && !SDL_isnanf(x->position[k])) continue;
             return refuse(w, "a position that is not a finite number");
         }
+        for (int k = 0; w->desc.skin && k < 4; k++) {
+            if (x->joints[k] >= w->desc.joints) return refuse(w, "a vertex's joint past the skin's joints");
+        }
         grow_bounds(w, x->position);
-        if (!room(w, 28)) return false;
+        if (!room(w, 72)) return false;   /* the longest vertex */
         for (int k = 0; k < 3; k++) put_f32(w, x->position[k]);
         for (int k = 0; k < 3; k++) put_f32(w, x->normal[k]);
         if (w->desc.color) {
             Uint8 *b = w->buffer + w->used;
             for (int k = 0; k < 4; k++) b[k] = color_byte(x->color[k]);
             w->used += 4;
+        }
+        if (w->desc.uv) {
+            put_f32(w, x->uv[0]);
+            put_f32(w, x->uv[1]);
+        }
+        if (w->desc.skin) {
+            SDL_memcpy(w->buffer + w->used, x->joints, 4);   /* four bytes, as they are */
+            w->used += 4;
+            for (int k = 0; k < 4; k++) put_f32(w, x->weights[k]);
+        }
+        if (w->desc.tangent) {   /* last: gltf_layout puts it after the rest */
+            for (int k = 0; k < 4; k++) put_f32(w, x->tangent[k]);
         }
     }
     w->vertices_done += count;
@@ -327,7 +330,7 @@ bool gltf_indices(GltfWriter *w, const Uint32 *indices, Uint32 count)
 static bool put_head(GltfWriter *w)
 {
     char *json = SDL_malloc(GLTF_JSON_MAX);
-    const size_t n = json != NULL ? make_json(w, false, json, GLTF_JSON_MAX) : 0;
+    const size_t n = json != NULL ? gltf_make_json(w, false, json, GLTF_JSON_MAX) : 0;
     if (n == 0 || n > w->json_room || HEADER + CHUNK_HEAD + (size_t)w->json_room > sizeof w->buffer) {
         SDL_free(json);
         return refuse(w, "the JSON did not fit its room");
@@ -344,10 +347,50 @@ static bool put_head(GltfWriter *w)
     return true;
 }
 
+/* 'n' floats, little-endian, through the buffer. */
+static void put_floats(GltfWriter *w, const float *v, Uint32 n)
+{
+    for (Uint32 i = 0; i < n && room(w, 4); i++) put_f32(w, v[i]);
+}
+
+/* The blocks after the last primitive (gltf_write_json.c numbers them):
+ * the inverse bind matrices, each channel's times and values, the targets'
+ * deltas, the pictures and their padding. */
+static void put_tail(GltfWriter *w)
+{
+    const GltfDesc *d = &w->desc;
+    for (int k = 0; d->skin && k < d->joints; k++) put_floats(w, d->joint[k].inverse_bind, 16);
+    for (int c = 0; c < d->channels; c++) {
+        const GltfChannel *ch = &d->channel[c];
+        put_floats(w, ch->times, ch->keys);
+        put_floats(w, ch->values, ch->keys * gltf_channel_floats(d, ch));
+    }
+    for (int p = 0; p < d->primitives; p++) {
+        for (int t = 0; t < d->targets; t++) {
+            const float *v = d->target_delta[p][t];
+            const Uint32 n = d->vertices[p] * (Uint32)GLTF_TARGET_FLOATS;
+            if (v != NULL) put_floats(w, v, n);
+            for (Uint32 i = 0; v == NULL && i < n && room(w, 4); i++) put_u32(w, 0);   /* no deltas: zeros */
+        }
+    }
+    for (int k = 0; k < d->pictures; k++) {
+        const GltfPicture *pic = &d->picture[k];
+        for (Uint32 i = 0; i < pic->bytes; i++) {
+            if (!room(w, 1)) return;
+            w->buffer[w->used++] = pic->png[i];
+        }
+        for (Uint32 i = pic->bytes; i % 4u != 0u; i++) {   /* zeros to a multiple of 4 */
+            if (!room(w, 1)) return;
+            w->buffer[w->used++] = 0;
+        }
+    }
+}
+
 bool gltf_end(GltfWriter *w)
 {
     if (w->io == NULL) return false;
     if (!w->failed && w->prim != w->desc.primitives) (void)refuse(w, "data missing: fewer vertices or numbers than given to gltf_begin");
+    if (!w->failed) put_tail(w);
     if (!w->failed) (void)flush(w);
     if (!w->failed && SDL_SeekIO(w->io, 0, SDL_IO_SEEK_SET) < 0) (void)refuse(w, "cannot seek back to the start");
     if (!w->failed && put_head(w)) (void)flush(w);

@@ -7,8 +7,8 @@
 - [About](#about) · [Example](#example)
 - Types: [`StateId`](#stateid), [`StateDef`](#statedef), [`StateStack`](#statestack), [`ScreenView`](#screenview)
 - Constants: [`STATE_STACK_MAX`](#state_stack_max)
-- Functions: [`state_push`](#state_push-state_pop-state_reset), [`state_pop`](#state_push-state_pop-state_reset), [`state_reset`](#state_push-state_pop-state_reset), [`state_top`](#state_top), [`state_view`](#state_view), [`state_update`](#state_update-state_draw), [`state_draw`](#state_update-state_draw)
-- Variables: [`STATE_DEF_TITLE`](#state_def_title-state_def_play-state_def_pause-), [`STATE_DEF_PLAY`](#state_def_title-state_def_play-state_def_pause-), [`STATE_DEF_PAUSE`](#state_def_title-state_def_play-state_def_pause-), [`STATE_DEF_SETTINGS`](#state_def_title-state_def_play-state_def_pause-), [`STATE_DEF_ACHIEVEMENTS`](#state_def_title-state_def_play-state_def_pause-), [`STATE_DEF_CONTROLS`](#state_def_title-state_def_play-state_def_pause-), [`STATE_DEF_ACCESS`](#state_def_title-state_def_play-state_def_pause-), [`STATE_DEF_LAUNCH`](#state_def_title-state_def_play-state_def_pause-), [`STATE_DEF_DEMO`](#state_def_title-state_def_play-state_def_pause-), [`STATE_DEF_NAME_ENTRY`](#state_def_title-state_def_play-state_def_pause-), [`STATE_DEF_HISCORES`](#state_def_title-state_def_play-state_def_pause-), [`STATE_DEF_HOWTO`](#state_def_title-state_def_play-state_def_pause-), [`STATE_DEF_SLOTS`](#state_def_title-state_def_play-state_def_pause-)
+- Functions: [`title_do_action`](#title_do_action), [`state_push`](#state_push-state_pop-state_reset), [`state_pop`](#state_push-state_pop-state_reset), [`state_reset`](#state_push-state_pop-state_reset), [`state_top`](#state_top), [`state_view`](#state_view), [`state_update`](#state_update-state_draw), [`state_draw`](#state_update-state_draw)
+- Variables: [`STATE_DEF_TITLE`](#state_def_title), [`STATE_DEF_PLAY`](#state_def_play), [`STATE_DEF_PAUSE`](#state_def_pause), [`STATE_DEF_SETTINGS`](#state_def_settings), [`STATE_DEF_ACHIEVEMENTS`](#state_def_achievements), [`STATE_DEF_CONTROLS`](#state_def_controls), [`STATE_DEF_ACCESS`](#state_def_access), [`STATE_DEF_LAUNCH`](#state_def_launch), [`STATE_DEF_DEMO`](#state_def_demo), [`STATE_DEF_NAME_ENTRY`](#state_def_name_entry), [`STATE_DEF_HISCORES`](#state_def_hiscores), [`STATE_DEF_HOWTO`](#state_def_howto), [`STATE_DEF_SLOTS`](#state_def_slots)
 
 ## About
 
@@ -100,23 +100,115 @@ typedef struct StateStack {
 } StateStack;
 ```
 
-### `STATE_DEF_TITLE`, `STATE_DEF_PLAY`, `STATE_DEF_PAUSE`, ...
+### `STATE_DEF_TITLE`
 
 Each state's definition, in its own .c file. 'extern' says "this exists, defined elsewhere": the linker connects it.
 
 ```c
 extern const StateDef STATE_DEF_TITLE;
+```
+
+### `title_do_action`
+
+Takes a title action as if its row had been chosen (its route followed, its sound played): for a state that was opened over the title and has been popped, such as the answer YES of a question (states/slots.c).
+
+```c
+void title_do_action(struct App *app, int action);
+```
+
+### `STATE_DEF_PLAY`
+
+*No comment in the header.*
+
+```c
 extern const StateDef STATE_DEF_PLAY;
+```
+
+### `STATE_DEF_PAUSE`
+
+*No comment in the header.*
+
+```c
 extern const StateDef STATE_DEF_PAUSE;
+```
+
+### `STATE_DEF_SETTINGS`
+
+*No comment in the header.*
+
+```c
 extern const StateDef STATE_DEF_SETTINGS;
+```
+
+### `STATE_DEF_ACHIEVEMENTS`
+
+*No comment in the header.*
+
+```c
 extern const StateDef STATE_DEF_ACHIEVEMENTS;
+```
+
+### `STATE_DEF_CONTROLS`
+
+*No comment in the header.*
+
+```c
 extern const StateDef STATE_DEF_CONTROLS;
+```
+
+### `STATE_DEF_ACCESS`
+
+*No comment in the header.*
+
+```c
 extern const StateDef STATE_DEF_ACCESS;
+```
+
+### `STATE_DEF_LAUNCH`
+
+*No comment in the header.*
+
+```c
 extern const StateDef STATE_DEF_LAUNCH;
+```
+
+### `STATE_DEF_DEMO`
+
+*No comment in the header.*
+
+```c
 extern const StateDef STATE_DEF_DEMO;
+```
+
+### `STATE_DEF_NAME_ENTRY`
+
+*No comment in the header.*
+
+```c
 extern const StateDef STATE_DEF_NAME_ENTRY;
+```
+
+### `STATE_DEF_HISCORES`
+
+*No comment in the header.*
+
+```c
 extern const StateDef STATE_DEF_HISCORES;
+```
+
+### `STATE_DEF_HOWTO`
+
+*No comment in the header.*
+
+```c
 extern const StateDef STATE_DEF_HOWTO;
+```
+
+### `STATE_DEF_SLOTS`
+
+*No comment in the header.*
+
+```c
 extern const StateDef STATE_DEF_SLOTS;
 ```
 

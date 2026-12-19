@@ -344,7 +344,7 @@ static int take_rows(Depth3 *d, Uint32 rows)
 
 Uint32 skin3_put_pose(Depth3 *d, const Skin3Matrix *matrices, int count)
 {
-    if (matrices == NULL || count < 1 || count > SKIN3_MAX_BONES) {
+    if (matrices == NULL || count < 1 || count > SKIN3_MAX_POSE_BONES) {
         if (d->skin != NULL) d->skin->dropped++;
         return 0;
     }
@@ -354,6 +354,16 @@ Uint32 skin3_put_pose(Depth3 *d, const Skin3Matrix *matrices, int count)
     SDL_memcpy(d->skin->rows[first], matrices, (size_t)count * sizeof *matrices);
     d->skin->pose_bones[first] = (Uint8)count;
     return (Uint32)first + 1u;   /* 0 means none: the handle is the first row plus one */
+}
+
+const Skin3Matrix *skin3_pass_pose(const Depth3 *d, Uint32 handle, int *bones)
+{
+    const struct Skin3Pass *p = d->skin;
+    *bones = 0;
+    if (p == NULL || handle == 0 || handle > p->row_count || p->pose_bones[handle - 1] == 0) return NULL;
+    *bones = p->pose_bones[handle - 1];
+    /* Three rows of four floats a bone: a Skin3Matrix each, as skin3_put_pose copied them. */
+    return (const Skin3Matrix *)(const void *)p->rows[handle - 1];
 }
 
 Uint32 skin3_put_palette(Depth3 *d, const Skin3Palette *palette)

@@ -99,7 +99,7 @@ static const double STREET_FREQ = 4000.0;     /* their streets and dark blocks (
 static const float  TOWN_SHARE  = 0.72f;      /* the town noise over which there is a town (a few percent of the land) */
 static const float  TOWN_GLOW   = 1.6f;       /* the brightest street's glow */
 static const Uint64 SEED        = 2027u;
-enum { SLOTS = 1536, BUILDS = 10, WORKERS = 4, MAX_OCTAVES = 14 };   /* the pool (58 KB a patch on the GPU) */
+enum { SLOTS = 1536, BUILDS = 10, WORKERS = 4, MAX_OCTAVES = 14 };   /* the pool (63 KB a patch on the GPU) */
 static const double LAT         = 0.21;       /* the place under the eye (planet3_turn_below) */
 static const double LON         = 1.95;
 static const double HIGH        = 800000.0;   /* the eye's greatest height above the ground */
@@ -332,12 +332,12 @@ static void draw_hud(const LabPlanetAir *s, Renderer *r, bool drawn)
         snprintf(line, sizeof line, "%.0f M UP   SHELL %.0f%%   SUN: %s   %s", height, (double)space * 100.0, sun,
                  drawn ? "NO PLANET (SEE THE LOG)" : "NO LIT PASS HERE (NO GPU): NOTHING 3D IS DRAWN");
     }
-    font_draw_text(r, line, vec2(HUD_X, y), HUD_SIZE, FONT_ALIGN_LEFT, HUD_TEXT);
+    lab_text(r, line, vec2(HUD_X, y), HUD_SIZE, FONT_ALIGN_LEFT, HUD_TEXT);
     y += HUD_STEP;
-    font_draw_text(r, "THE AIR FROM ORBIT TO THE STREET - THE LIMB, THE HAZE, THE TERMINATOR, TOWN LIGHTS BY NIGHT",
+    lab_text(r, "THE AIR FROM ORBIT TO THE STREET - THE LIMB, THE HAZE, THE TERMINATOR, TOWN LIGHTS BY NIGHT",
                    vec2(HUD_X, y), HUD_SIZE, FONT_ALIGN_LEFT, HUD_DIM);
     y += HUD_STEP;
-    font_draw_text(r, "FIRE: THE SUN - DAY / DUSK / NIGHT", vec2(HUD_X, y), HUD_SIZE, FONT_ALIGN_LEFT, HUD_DIM);
+    lab_text(r, "FIRE: THE SUN - DAY / DUSK / NIGHT", vec2(HUD_X, y), HUD_SIZE, FONT_ALIGN_LEFT, HUD_DIM);
 }
 
 static void lab_planet_air_draw(const LabPlanetAir *s, Renderer *r, float alpha, float time)

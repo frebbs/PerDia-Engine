@@ -6,7 +6,7 @@
 
 - [About](#about) · [Example](#example)
 - Types: [`ScreenDraw`](#screendraw)
-- Functions: [`screen_open`](#screen_open), [`screen_draw_lights`](#screen_draw_lights), [`screen_draw_title_loop`](#screen_draw_title_loop), [`screen_draw_game_part`](#screen_draw_game_part), [`screen_table_add`](#screen_table_add)
+- Functions: [`screen_open`](#screen_open), [`screen_draw_lights`](#screen_draw_lights), [`screen_draw_title_loop`](#screen_draw_title_loop), [`screen_draw_game_part`](#screen_draw_game_part), [`screen_draw_game_row`](#screen_draw_game_row), [`screen_row_hook`](#screen_row_hook), [`screen_table_add`](#screen_table_add)
 
 ## About
 
@@ -44,6 +44,7 @@ const ScreenContent content = {
     .time    = app->ui_time,
     .draw_backdrop = screen_draw_lights,
     .draw_game     = screen_draw_game_part,
+    .draw_row      = screen_row_hook(),
     .user    = &draw,
 };
 screen_layout_draw(&app->renderer, &app->screens.settings.layout, &content);
@@ -94,6 +95,22 @@ ScreenContent.draw_game: the game's GAME_SCREEN_DRAW hook draws the part.
 
 ```c
 void screen_draw_game_part(Renderer *r, int part_id, ScreenBox box, float time, void *user);
+```
+
+### `screen_draw_game_row`
+
+ScreenContent.draw_row: the game's GAME_SCREEN_ROW_DRAW hook may draw the row's words (true when it did).
+
+```c
+bool screen_draw_game_row(Renderer *r, const MenuRow *row, float time, void *user);
+```
+
+### `screen_row_hook`
+
+What a state puts in ScreenContent.draw_row: screen_draw_game_row when the game names GAME_SCREEN_ROW_DRAW, NULL when it does not (the menu then never works out a row only to be told the engine draws it).
+
+```c
+MenuRowDraw screen_row_hook(void);
 ```
 
 ### `screen_table_add`

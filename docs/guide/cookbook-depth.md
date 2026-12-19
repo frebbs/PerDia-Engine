@@ -19,6 +19,9 @@ game](cookbook-shared.md).
 | many point lights, spot lights (a torch, headlights) | `render3d/depth3d_lights.h` | `depth3_add_light`, `depth3_spot`, `Depth3Lamp` | `halls/game/lights_demo.c` |
 | a mesh copy glowing in its own colour, or see-through | `render3d/depth3d_mesh.h` | `depth3_mesh_draw_look`, `Depth3InstanceLook` | `halls/game/lights_demo.c` |
 | a thing whose detail is in pictures (colour, relief, shine, glow): a face, a prop | `render3d/depth3d_model.h` | `Depth3Model`, `Depth3Material`, `depth3_model_tangents`, `depth3_model_init`, `depth3_material_init`, `depth3_model_draw`, `depth3_model_refill`, `depth3_material_refill` | `labs/game/lab_model.c` |
+| a model made in a modelling tool or a generator, read from a glTF file (.glb, .gltf), drawn lit, many copies | `systems/gltf_read.h`, `render3d/depth3d_gltf.h` | `GltfModel`, `gltf_model_load`, `gltf_model_read`, `gltf_model_free`, `Depth3Gltf`, `depth3_gltf_init`, `depth3_gltf_draw`, `depth3_gltf_release` | `labs/game/lab_gltf.c` |
+| a model with morph targets: a face that blinks, talks or swells, on the GPU, still or skinned | `systems/gltf_read.h`, `systems/gltf_anim.h`, `render3d/depth3d_model_morph.h` | `gltf_model_target`, `gltf_anim_rig_morph`, `GltfAnim`, `depth3_model_vertex_morphed`, `depth3_gltf_draw_posed` | `labs/game/lab_morph.c` |
+| a model that is animated: its clips played, crossfaded, a thing held at a joint; bent on the GPU | `systems/gltf_pose.h`, `render3d/depth3d_gltf.h`, `render3d/depth3d_model_skin.h` | `GltfPose`, `gltf_pose_clip`, `gltf_pose_crossfade`, `gltf_pose_blend`, `gltf_pose_world`, `gltf_matrix_point`, `gltf_model_clip`, `gltf_model_joint`, `depth3_gltf_put_pose`, `depth3_gltf_draw_posed` | `labs/game/lab_gltf.c` |
 | brick, tiles, plaster or metal on walls, floors and ceilings: surfaces from pictures, no texture coordinates | `render3d/depth3d_surface.h` | `Depth3SurfaceSource`, `depth3_surface_sources_default`, `depth3_load_surfaces` (or `depth3_load_surfaces_begin`: on worker threads, not waited for; `depth3_surfaces_loading`), `depth3_set_surface`, `depth3_material_surface`, `Depth3SurfaceLook`, `depth3_surface_set_look` | `labs/game/lab_surface.c` |
 | a sea with waves, a boat bobbing on it | `render3d/depth3d_water.h` | `Depth3Water`, `depth3_water_default`, `depth3_water_sea`, `depth3_water_init`, `depth3_water_draw`, `depth3_water_height_at`, `depth3_water_normal_at`, `depth3_water_ripple` | `halls/game/water_demo.c` |
 | a black hole in the sky: bent light, a turning disc | `render3d/depth3d.h`, `render3d/blackhole3d.h` | `Depth3BlackHole`, `depth3_black_hole_default`, `Depth3Scene.hole` | `labs/game/lab_black_hole.c` |
@@ -64,6 +67,13 @@ memory, never on the stack.
     Hazards3   hazards;
     Walkers3   walkers;
     Nav3d      nav;             /* the walkers' map, built with the level */
+    /* The level's living parts (data/halls.level, game/level_text.c): */
+    Lamps3     lamps;           /* its lights, on or off, steady or not */
+    Switches3  switches;
+    Lifts3     lifts;
+    Areas3     areas;
+    Links3     links;           /* what drives what */
+    Vec3       carry;           /* this tick's move of the lift the player stands on (lifts3_tick) */
     PmoveTuning move;           /* the bodies' numbers (pmove3_default_tuning, the engine's speed) */
 ```
 
@@ -103,6 +113,7 @@ void world_trace(const World *w, Vec3 start, Vec3 end, Vec3 half, Trace3 *t)
     brush3_trace_begin(t);
     level_trace_brushes(&w->level, start, end, half, t);
     doors3_trace(&w->doors, t, HIT_DOORS, start, end, half);
+    lifts3_trace(&w->lifts, t, HIT_LIFTS, start, end, half);
     hazards3_trace_box(&w->hazards, t, HIT_BARRELS, start, end, half);
     brush3_trace_finish(t, start, end);
 }
@@ -113,6 +124,7 @@ bool world_open_line(const World *w, Vec3 a, Vec3 b)
     brush3_trace_begin(&t);
     level_trace_brushes(&w->level, a, b, vec3(0, 0, 0), &t);
     doors3_trace(&w->doors, &t, HIT_DOORS, a, b, vec3(0, 0, 0));
+    lifts3_trace(&w->lifts, &t, HIT_LIFTS, a, b, vec3(0, 0, 0));
     brush3_trace_finish(&t, a, b);
     return !t.start_solid && t.fraction >= 0.999f;
 }
@@ -130,8 +142,8 @@ void level_trace_brushes(const Level *l, Vec3 start, Vec3 end, Vec3 half, Trace3
 ```
 
 ## Fast traces in a big level
-A level with hundreds of brushes keeps a `BrushGrid3` (`physics/brushgrid3d.h`) beside them: `brushgrid3_build` once the
-brushes stand, then `brushgrid3_trace` in place of the loop above, with the same results. It is about 75 KB: keep it in
+A level with hundreds or thousands of brushes (up to 8192) keeps a `BrushGrid3` (`physics/brushgrid3d.h`) beside them: `brushgrid3_build` once the
+brushes stand, then `brushgrid3_trace` in place of the loop above, with the same results. It is about 274 KB: keep it in
 the level, not on the stack. `brushgrid3_floors` is the same gather for the walking map's `Nav3dWorld.floors`: the walkable
 tops straight under a point (`brush3_top_at` for each brush near it), so a game's `my_floors` is one call. `halls/` is small
 enough to test every brush; the declarations:
@@ -141,7 +153,7 @@ enough to test every brush; the declarations:
  * 'brushes' is read during the call only. Leaves the grid unbuilt (every brush
  * tested) when there are none, more than BRUSHGRID3_MAX_BRUSHES, or more
  * listings than BRUSHGRID3_REFS. On purpose, not for two threads at once:
- * it sorts and counts in 'static' scratch arrays of its own (36 KB, too big
+ * it sorts and counts in 'static' scratch arrays of its own (64 KB, too big
  * for the stack of a small thread), as a level is built once, on one thread,
  * before play. The traces and gathers after it only read and are safe. */
 void brushgrid3_build(BrushGrid3 *g, const Brush3 *brushes, int count);
@@ -188,6 +200,7 @@ static void look_and_move(World *w, const Input *in, float dt)
     b->prev_yaw = b->yaw;
     b->prev_pitch = b->pitch;
     b->prev_eye = b->eye;
+    b->pos = vec3_add(b->pos, w->carry);   /* the lift under the feet moved this tick: after prev_, so drawing glides */
     b->yaw = angle_delta(0.0f, b->yaw + in->mouse_dx * tune.mouse_turn + in->axis[AXIS_LOOK_X] * tune.turn_rate * dt);
     b->pitch = SDL_clamp(b->pitch + in->mouse_dy * tune.mouse_turn + in->axis[AXIS_LOOK_Y] * tune.turn_rate * dt,
                          -tune.pitch_limit, tune.pitch_limit);
@@ -261,7 +274,8 @@ void halls_gpu_shutdown(struct SDL_GPUDevice *gpu);
 ## A frame of the lit pass
 `depth3_begin` opens the frame; everything that casts shadows is drawn; `depth3_end_casters` closes that part (the gun in
 hand casts none); `depth3_end` draws it all with the scene's light and air (`Depth3Scene`) into the HDR picture, so
-bloom applies. The HUD is drawn after, through the 2D batch.
+bloom applies. The HUD is drawn after, in the interface layer (`render/layer.h`), so it gets no bloom and a saved frame
+takes the scene alone.
 <!-- from: halls/game/world_draw.c -->
 ```c
 void world_draw(const World *w, Renderer *r, const Art *art, Uint64 ui_tick, float alpha)
@@ -292,10 +306,14 @@ void world_draw(const World *w, Renderer *r, const Art *art, Uint64 ui_tick, flo
         for (int i = 0; i < lamp_count; i++) {
             if (vec3_length(vec3_sub(lamps[i].pos, eye)) < 40.0f) add_light(&scene, lamps[i].pos, lamps[i].radius, lamps[i].color);
         }
-        nearest_lights(&scene, &w->level, eye, DEPTH3_MAX_LIGHTS - scene.light_count);
+        nearest_lights(&scene, &w->lamps, eye, alpha, DEPTH3_MAX_LIGHTS - scene.light_count);
+        halls_probes_frame(d, r, w, &scene, alpha);   /* the bounced light, baked (off unless asked for: game/probes.h) */
         depth3_end(d, r, &scene);
     }
+    /* The HUD is the interface: its layer, so a saved frame takes the scene alone unless PERDIA_SNAP_HUD asks for it (render/layer.h). */
+    const RenderLayer before = renderer_set_layer(r, RENDER_LAYER_UI);
     hud_draw(w, r);
+    renderer_set_layer(r, before);
 }
 ```
 
@@ -380,23 +398,25 @@ static void add_light(Depth3Scene *s, Vec3 pos, float radius, Color c)
     if (radius > 0.0f && s->light_count < DEPTH3_MAX_LIGHTS) s->lights[s->light_count++] = (Depth3Light){ pos, radius, c };
 }
 
-/* The level's own lights nearest the eye first, up to 'room' of them. */
-static void nearest_lights(Depth3Scene *s, const Level *l, Vec3 eye, int room)
+/* The level's own lamps (systems/lamps3d.h: on or off, fading, flickering) nearest the eye
+ * first, up to 'room' of them, each at its brightness between the last tick and this. */
+static void nearest_lights(Depth3Scene *s, const Lamps3 *lamps, Vec3 eye, float alpha, int room)
 {
-    bool used[LEVEL_MAX_LIGHTS] = { false };
+    bool used[LAMPS3_MAX] = { false };
     for (int n = 0; n < room; n++) {
         int best = -1;
         float best_d = 1e30f;
-        for (int i = 0; i < l->light_count; i++) {
-            const float d = vec3_length(vec3_sub(l->lights[i].pos, eye));
-            if (!used[i] && d < best_d) {
+        for (int i = 0; i < lamps->count; i++) {
+            const float d = vec3_length(vec3_sub(lamps->items[i].lamp.light.pos, eye));
+            if (!used[i] && lamps3_brightness(lamps, i, alpha) > 0.0f && d < best_d) {
                 best = i;
                 best_d = d;
             }
         }
         if (best < 0) return;
         used[best] = true;
-        add_light(s, l->lights[best].pos, l->lights[best].radius, l->lights[best].color);
+        Depth3Lamp lamp;
+        if (lamps3_lamp(lamps, best, alpha, &lamp)) add_light(s, lamp.light.pos, lamp.light.radius, lamp.light.color);
     }
 }
 ```
@@ -464,6 +484,80 @@ Each frame, the ground, the boat, then the water (once made, with `depth3_water_
 ```
 A game's World keeps the sea (its level and waves) and its time in seconds as a double; a ship far from the eye is drawn on
 `depth3_water_height_seen` (the surface as drawn there, its short waves faded) while the rules keep `depth3_water_height_at`.
+
+## Models from glTF files
+A model made in a modelling tool, or by a generator, comes as a glTF 2.0 file: a binary `.glb`, or a `.gltf` text with
+its buffers inside it or beside it. `systems/gltf_read.h` reads one into a `GltfModel` (plain arrays: parts, materials,
+a skeleton, clips; no GPU, so the tests read models headless), and `render3d/depth3d_gltf.h` turns that into the lit
+pass's own textured models (`render3d/depth3d_model.h`): each part a `Depth3Model`, each material a `Depth3Material`
+whose numbers and pictures are glTF's metallic-roughness material (the base colour, metallic and roughness, normal, occlusion and emissive). The model is then lit, shadowed and
+culled as every textured model is. A missing or broken file is never fatal: the reader logs why and returns false, and
+the game draws its vector shape instead. The GLTF lab reads its models from beside the program, as a game reads its own:
+<!-- from: labs/game/lab_gltf.c -->
+```c
+    static GltfModel file;   /* the CPU copy, only while the pass's is made */
+    const bool ok = gltf_model_load(&file, path) && depth3_gltf_init(out, d, &file);
+    gltf_model_free(&file);
+    return ok;
+```
+and draws one model many times a frame, each copy placed by its own `Depth3Instance` (every part of every copy counts
+against `DEPTH3_MAX_MODEL_DRAWS`, 1024 a frame):
+<!-- from: labs/game/lab_gltf.c -->
+```c
+        Depth3Instance in = depth3_instance(at, spin + a, BOX_SCALE);
+        const float shade = 0.7f + 0.3f * (float)(i % 3) / 2.0f;   /* each copy its own tint */
+        in.tint = (Color){ shade, 1.0f, 1.0f - 0.25f * (float)(i % 2), 1.0f };
+        depth3_gltf_draw(d, &g_box, &in);
+```
+`depth3_gltf_release` frees the pass's copies before `depth3_shutdown`. What is read and what is left out (a texture
+coordinate set other than 0, texture transforms, other material extensions, compressed meshes) is listed in
+`systems/gltf_read.h`; how a glTF material's numbers and pictures become the pass's is in `render3d/depth3d_gltf.h`. The engine's
+own writer, `systems/gltf_write.h`, writes the same format (with materials, a skin and clips if asked), and
+`systems/gltf_samples.h` uses it to write the small models the labs and the tests read.
+
+### Animated models: poses, crossfades and a thing held at a joint
+A model with a skin keeps its `GltfModel` (the skeleton and the clips) beside its `Depth3Gltf`. Each frame the game
+POSES the skeleton (`systems/gltf_pose.h`: a pure function of the clip, the time and the blend, so the World keeps the
+times and a replay poses the same), PUTS the pose in the frame (`depth3_gltf_put_pose`: one matrix a joint in the
+frame's rows; any number of copies may share a pose) and draws with `depth3_gltf_draw_posed`: the skinned parts are bent
+on the GPU, their shadows too. The GLTF lab crossfades from the clip that was playing into the next over half a second:
+<!-- from: labs/game/lab_gltf.c -->
+```c
+        gltf_pose_crossfade(&pose, &g_bar_file, s->from, s->from_time - lag, s->clip, s->time - lag, fade);
+        const Uint32 posed = depth3_gltf_put_pose(d, &g_bar_file, &pose);
+        const Depth3Instance in = depth3_instance(vec3(BAR_APART * (float)(b - 1), 0.0f, 0.0f), 0.0f, 1.0f);
+        depth3_gltf_draw_posed(d, &g_bar, &in, posed, pose.weights);
+```
+and puts a small glowing box on a bar's tip from the tip joint's world matrix (a muzzle flash on a gun, a torch in a
+hand: `gltf_model_joint` finds a joint by name):
+<!-- from: labs/game/lab_gltf.c -->
+```c
+        const Vec3 top = gltf_matrix_point(&world[1], vec3(0.0f, 1.15f, 0.0f));
+```
+The budget: up to 128 joints a skeleton (`GLTF_MODEL_MAX_JOINTS`); the frame's rows are shared with the skinned figures
+of `render3d/skin3d.h` (`SKIN3_MAX_ROWS`, three a joint: 682 poses of 128 joints a frame); every part of every copy,
+still or bent, counts against `DEPTH3_MAX_MODEL_DRAWS`.
+
+### Morph targets: a face that blinks and talks
+A glTF mesh may carry morph targets: named deltas of the points and normals (`blink`, `open`, `swell`), each mixed in by a
+weight from 0 to 1. A model keeps its `GltfModel` and finds a target by name (`gltf_model_target`). A clip with a "weights"
+channel moves the weights in a `GltfPose`, which `depth3_gltf_draw_posed` takes beside the skin, so one head is morphed and
+bent in a draw, its shadow too. A weight the game drives (a blink on a key, a wound that swells over a second) is a slot of
+the `GltfAnim`, found once from the target's name; the step fades it and the pose adds it to the clips':
+<!-- from: labs/game/lab_morph.c -->
+```c
+    if (input_pressed(t->in, ACTION_ALT)) {   /* a blink: shut, then (below) open again */
+        blink->goal = 1.0f;
+```
+and the draw takes the pose's weights with its joints:
+<!-- from: labs/game/lab_morph.c -->
+```c
+    depth3_gltf_draw_posed(d, &g_face, &left, depth3_gltf_put_pose(d, &g_file, pose), pose->weights);
+```
+The budget: up to 64 targets a model, all active at once; each costs 24 bytes a vertex on the GPU and as much on the CPU, and
+a model's deltas are one storage buffer, so a very large face can exceed what a device binds whole. Tangents are not morphed.
+`depth3_model_vertex_morphed` (`render3d/depth3d_model_morph.h`) does the same sum on the CPU for a pass that collects
+vertices.
 
 ## Trees, bushes, grass, mushrooms and rocks
 `render3d/props3d.h` draws plants and rocks into a Depth3. Each look starts from the engine's default
@@ -624,8 +718,10 @@ static void draw_doors(Depth3 *d, const World *w, float alpha, float time)
         const Vec3 offset = mover3_slide_offset(door->slide, doors3_open_between(&w->doors, k, alpha));
         Vec3 h;
         const Frame3 f = props3_door_frame(door->mover.shape.mins, door->mover.shape.maxs, offset, &h);
-        Props3Door p = props3_door_default(level_key_color(door->key), door->key != 0);
-        p.strip_glow = props3_door_strip_glow(door->key != 0, keys3_has(w->player.keys, door->key), time);
+        /* A door a link holds shut (the closet's, until its switch) reads as locked: red, no key opens it. */
+        const bool shut = door->held == DOOR3_HELD_SHUT, locked = door->key != 0 || shut;
+        Props3Door p = props3_door_default(level_key_color(shut ? LEVEL_RED_KEY : door->key), locked);
+        p.strip_glow = props3_door_strip_glow(locked, !shut && keys3_has(w->player.keys, door->key), time);
         props3_door(d, &f, h, &p);
     }
 }
@@ -958,21 +1054,22 @@ it the area and the body's size (`Nav3dConfig`). Build it with the level; each t
     nc.hi_z = 29.0f;
     nc.half = pmove3_half(&w->move, false);
     nc.step_height = w->move.step_height;
-    const Nav3dWorld nw = { .user = w, .trace = nav_trace, .floors = nav_floors, .barrier = nav_barrier,
-                            .barrier_count = w->doors.count };
+    const Nav3dWorld nw = world_nav_world(w);
     nav3d_build(&w->nav, &nc, &nw);
 ```
 
 The callbacks answer from the level's brushes alone:
 <!-- from: halls/game/world.c -->
 ```c
-/* The walking map's questions, answered from the level's brushes alone (doors open; the locked one is a barrier). */
+/* The walking map's questions, answered from the level's brushes and the lifts at every stop (doors open;
+ * a locked door, and a lift's stop it is away from, are barriers). */
 static void nav_trace(void *user, Vec3 start, Vec3 end, Vec3 half, Nav3dTrace *out)
 {
     const World *w = user;
     Trace3 t;
     brush3_trace_begin(&t);
     level_trace_brushes(&w->level, start, end, half, &t);
+    lifts3_trace_stops(&w->lifts, &t, HIT_LIFTS, start, end, half);   /* every stop's top is a floor of the map */
     brush3_trace_finish(&t, start, end);
     *out = (Nav3dTrace){ t.fraction, t.start_solid, t.end, t.normal };
 }
@@ -980,13 +1077,15 @@ static void nav_trace(void *user, Vec3 start, Vec3 end, Vec3 half, Nav3dTrace *o
 static int nav_floors(void *user, float x, float z, float min_normal_y, float *tops, int max)
 {
     const World *w = user;
-    return level_floors(&w->level, x, z, min_normal_y, tops, max);
+    const int n = level_floors(&w->level, x, z, min_normal_y, tops, max);
+    return n + lifts3_floors(&w->lifts, x, z, tops + n, max - n);   /* a lift's top at every stop: a node at each */
 }
 
 static bool nav_barrier(void *user, int i, Vec3 *lo, Vec3 *hi)
 {
     const World *w = user;
-    return doors3_barrier(&w->doors, i, lo, hi);
+    if (i < w->doors.count) return doors3_barrier(&w->doors, i, lo, hi);
+    return lifts3_barrier(&w->lifts, i - w->doors.count, lo, hi);   /* a lift's stop it is away from */
 }
 ```
 
@@ -998,6 +1097,8 @@ The level is a list of things (a type, a place, a kind, a seed); starting it tur
 static void start_level(World *w)
 {
     level_build(&w->level, &w->doors);
+    char error[256];   /* a level mistake's message (systems/level3d_text.h: LEVEL3_ERROR_SIZE) */
+    if (!level_text_load(w, error, sizeof error)) SDL_Log("halls: %s", error);   /* the halls' tests catch it */
     w->doors.cfg = (Doors3Config){ tune.door_speed, tune.door_hold_time, tune.door_trigger_range, tune.door_lock_range };
     Pickups3Config pc = pickups3_config_default();
     pc.radius = tune.pickup_radius;
@@ -1100,8 +1201,9 @@ with the move axis and fires when it is on target. It keeps no state of its own:
 same World always gets the same input and a demo replays.
 <!-- from: halls/game/demo_bot.c -->
 ```c
-void demo_bot_input(const World *w, Input *in, Uint64 tick)
+void demo_bot_input(const World *w, int player, Input *in, Uint64 tick)
 {
+    (void)player;   /* one player */
     for (int a = 0; a < ACTION_COUNT; a++) {
         in->was_down[a] = in->down[a];
         in->down[a] = false;

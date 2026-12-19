@@ -7,7 +7,7 @@
 - [About](#about) · [Example](#example)
 - Types: [`SlotStatus`](#slotstatus), [`SlotValue`](#slotvalue), [`SlotString`](#slotstring), [`SlotData`](#slotdata), [`SlotSummaryKeys`](#slotsummarykeys), [`SlotSummary`](#slotsummary), [`SlotFilter`](#slotfilter), [`SaveSlots`](#saveslots)
 - Constants: [`SLOT_FORMAT`](#slot_format-slot_max_values-slot_max_strings-), [`SLOT_MAX_VALUES`](#slot_format-slot_max_values-slot_max_strings-), [`SLOT_MAX_STRINGS`](#slot_format-slot_max_values-slot_max_strings-), [`SLOT_STR_LEN`](#slot_format-slot_max_values-slot_max_strings-), [`SLOT_SUMMARY_NUMBERS`](#slot_format-slot_max_values-slot_max_strings-), [`SLOT_NAME_LEN`](#slot_format-slot_max_values-slot_max_strings-), [`SLOT_LABEL_LEN`](#slot_format-slot_max_values-slot_max_strings-), [`SLOT_TEXT_MAX`](#slot_format-slot_max_values-slot_max_strings-), [`SAVE_SLOTS_MAX`](#slot_format-slot_max_values-slot_max_strings-), [`SAVE_SLOTS_PATH`](#slot_format-slot_max_values-slot_max_strings-), [`SAVE_SLOTS_PREFIX`](#slot_format-slot_max_values-slot_max_strings-)
-- Functions: [`slot_data_clear`](#slot_data_clear), [`slot_name_ok`](#slot_name_ok), [`slot_data_set`](#slot_data_set), [`slot_data_get`](#slot_data_get), [`slot_data_add`](#slot_data_add), [`slot_data_set_str`](#slot_data_set_str), [`slot_data_get_str`](#slot_data_get_str), [`slot_data_set_text`](#slot_data_set_text), [`slot_data_set_id`](#slot_data_set_id), [`slot_encode`](#slot_encode), [`slot_decode`](#slot_decode), [`slot_summary_make`](#slot_summary_make), [`slot_latest`](#slot_latest), [`slot_time_text`](#slot_time_text), [`save_slots_init`](#save_slots_init), [`save_slots_summary_keys`](#save_slots_summary_keys), [`save_slots_scan`](#save_slots_scan), [`save_slots_save`](#save_slots_save), [`save_slots_load`](#save_slots_load), [`save_slots_delete`](#save_slots_delete), [`save_slots_continue`](#save_slots_continue)
+- Functions: [`slot_data_clear`](#slot_data_clear), [`slot_name_ok`](#slot_name_ok), [`slot_data_set`](#slot_data_set), [`slot_data_get`](#slot_data_get), [`slot_data_add`](#slot_data_add), [`slot_data_set_str`](#slot_data_set_str), [`slot_data_get_str`](#slot_data_get_str), [`slot_data_set_text`](#slot_data_set_text), [`slot_data_set_id`](#slot_data_set_id), [`slot_encode`](#slot_encode), [`slot_decode`](#slot_decode), [`slot_summary_make`](#slot_summary_make), [`slot_latest`](#slot_latest), [`slot_time_text`](#slot_time_text), [`save_slots_init`](#save_slots_init), [`save_slots_set_writable`](#save_slots_set_writable), [`save_slots_summary_keys`](#save_slots_summary_keys), [`save_slots_scan`](#save_slots_scan), [`save_slots_save`](#save_slots_save), [`save_slots_load`](#save_slots_load), [`save_slots_delete`](#save_slots_delete), [`save_slots_continue`](#save_slots_continue)
 
 ## About
 
@@ -61,7 +61,7 @@ DAMAGE IS REPORTED, NEVER HALF-LOADED. A text that is cut short, has a key this 
 
 THE CLOCK. A World has no clock (its rules are a pure function of seed and input), so this module never reads one: 'saved_at' is a stamp the CALLER puts in (seconds since 1970 from SDL_GetCurrentTime / 1e9, say, in the hook that saves; or a tick count, in a test). slot_latest picks the largest. 'play_time' is the seconds the World counted.
 
-WHERE THE FILES GO. save_slots_init takes the folder the engine hands the game's GAME_STARTED_UP hook (core/app.h): the save folder, or NULL in an unattended run (a snapshot, a benchmark, a --check). With NULL every read and write fails quietly and every slot is empty, so such a run never touches the player's files. Writes are atomic (kv_write_file: a ".tmp" renamed over the old file, systems/kvfile.h); reads go into a buffer on the stack, so nothing is allocated.
+WHERE THE FILES GO. save_slots_init takes the folder the engine hands the game's GAME_STARTED_UP hook (core/app.h): the save folder, or NULL in an unattended run (a snapshot, a benchmark, a --check). With NULL every read and write fails quietly and every slot is empty, so such a run never touches the player's files. A folder that may be READ but not written (the 'writable' the hook is also handed: false in an unattended run given a throwaway profile) is told to the slots by save_slots_set_writable. Writes are atomic (kv_write_file: a ".tmp" renamed over the old file, systems/kvfile.h); reads go into a buffer on the stack, so nothing is allocated.
 
 OWNERSHIP. Every type here is plain data with no pointer inside: copy it with '=', keep it in the World or in a static. A SaveSlots is about 2 KB; a SlotData about 3.5 KB (pass it by pointer). Strings handed in are borrowed for the call and copied.
 
@@ -210,6 +210,7 @@ typedef struct SaveSlots {
     int         count;                     /* slots in use, 1 .. SAVE_SLOTS_MAX */
     SlotSummaryKeys keys;                  /* the numbers the summaries carry (save_slots_summary_keys) */
     int         game_version;              /* the newest version this build reads */
+    bool        read_only;                 /* true: save and delete do nothing and return false (save_slots_set_writable) */
     SlotSummary summary[SAVE_SLOTS_MAX];   /* one per slot, from the last scan, save or delete */
 } SaveSlots;
 ```
@@ -338,6 +339,14 @@ Sets '\*s' up for 'count' slots (clamped to 1 .. SAVE_SLOTS_MAX) as files "&lt;f
 void save_slots_init(SaveSlots *s, const char *folder, const char *prefix, int first, int count, int game_version);
 ```
 
+### `save_slots_set_writable`
+
+Tells the slots whether they may write: pass the 'writable' the GAME_STARTED_UP hook was handed. With 'writable' false the folder is still read (scan, load, continue work), but save_slots_save and save_slots_delete touch nothing and return false, so a game needs no guard of its own in an unattended run that was given a profile to read. A fresh SaveSlots is writable (when it has a folder). May be called any time after save_slots_init; calling save_slots_init again resets it.
+
+```c
+void save_slots_set_writable(SaveSlots *s, bool writable);
+```
+
 ### `save_slots_summary_keys`
 
 Says which two named values of a slot the summaries carry (a name that is NULL, "" or not a sound name asks for none): set it BEFORE save_slots_scan (the summaries are not changed here).
@@ -356,7 +365,7 @@ int save_slots_scan(SaveSlots *s);
 
 ### `save_slots_save`
 
-Writes '\*d' to slot number 'slot' atomically and notes its summary. False (and logged unless unattended) if the run is unattended, the slot is out of range, the data does not encode, or the write failed.
+Writes '\*d' to slot number 'slot' atomically and notes its summary. False (and logged unless unattended) if the run is unattended, the slots are read-only (save_slots_set_writable), the slot is out of range, the data does not encode, or the write failed.
 
 ```c
 bool save_slots_save(SaveSlots *s, int slot, const SlotData *d);
@@ -372,7 +381,7 @@ SlotStatus save_slots_load(SaveSlots *s, int slot, SlotData *out);
 
 ### `save_slots_delete`
 
-Removes slot 'slot's file; its summary becomes SLOT_EMPTY. True if there is no file now (a slot already empty is fine); false if unattended, out of range, or the file could not be removed.
+Removes slot 'slot's file; its summary becomes SLOT_EMPTY. True if there is no file now (a slot already empty is fine); false if unattended, read-only (save_slots_set_writable), out of range, or the file could not be removed.
 
 ```c
 bool save_slots_delete(SaveSlots *s, int slot);

@@ -33,7 +33,8 @@
  *   mech3_<rig> does 3 and 4 in one call.
  *
  * LEGS PLANT. A leg is two bones from a hip to a foot target, solved by
- * mech3_ik2 (the knee's place from two lengths and the side it bends to).
+ * ik2_solve (systems/ik2.h: the knee's place from two lengths and the side
+ * it bends to).
  * The foot target comes from the GAIT: mech3_gait_step says, for a phase,
  * whether a foot is on the ground (moving back under the body at the
  * body's speed, so it stays put in the world) or swinging forward in an
@@ -91,6 +92,7 @@
 #include "render3d/depth3d.h"
 #include "render3d/shape3d.h"
 #include "render3d/props3d.h"   /* Props3Solid: a rig's hit box */
+#include "systems/ik2.h"          /* ik2_solve: a leg's knee from its two bones */
 
 /* ---- What every rig shares ----------------------------------------------------- */
 
@@ -179,21 +181,8 @@ void mech3_aim_angles(const Frame3 *root, Vec3 pivot, Vec3 target, float *yaw, f
 
 /* ---- Legs: two-bone IK and the gait (pure; the tests check them) -------------- */
 
-/* One solved leg: where its knee is, where its foot really is (the target,
- * or as near as the leg reaches), and whether it reached. */
-typedef struct Mech3Leg {
-    Vec3 knee, foot;
-    bool reached;
-} Mech3Leg;
-
-/* A leg of two bones, 'upper' long from 'hip' to the knee and 'lower' from
- * the knee to the foot, placed so the foot is at 'foot' with the knee out
- * on the side 'bend' points to (any direction not along the leg: forward
- * for a knee, back for a bird's ankle, up for a spider's). A target too
- * far (or too near) is reached as nearly as the bones allow: the foot
- * returned is then short of it, and 'reached' false. Both bones keep their
- * lengths exactly, always. */
-Mech3Leg mech3_ik2(Vec3 hip, Vec3 foot, float upper, float lower, Vec3 bend);
+/* A leg of two bones is solved by systems/ik2.h (ik2_solve: the knee is
+ * its middle, the foot its end). */
 
 /* Where one foot is in its step. */
 typedef struct Mech3Step {

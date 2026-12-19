@@ -187,7 +187,7 @@ static void test_light_pick(void)
 static void test_instance_look(void)
 {
     const Depth3Instance at = depth3_instance(vec3(1.0f, 2.0f, 3.0f), 0.3f, 1.5f);
-    Depth3Vertex v = { 0.5f, 0.2f, -0.1f, 0, 1, 0, 0.4f, 0.5f, 0.6f, 2.0f, 1.0f, 0.0f };
+    Depth3Vertex v = { 0.5f, 0.2f, -0.1f, 0, 1, 0, 0.4f, 0.5f, 0.6f, 2.0f, 1.0f, 0.0f, 0.0f };
     const Depth3InstanceLook none = { { 0, 0, 0, 0 }, 0.0f };
     const Depth3Vertex a = depth3_instance_vertex(&at, &v), b = depth3_instance_vertex_look(&at, &none, &v);
     const Depth3Vertex c = depth3_instance_vertex_look(&at, NULL, &v);
@@ -201,7 +201,7 @@ static void test_instance_look(void)
     CHECK(depth3_instance_vertex_look(&at, &half, &v).emissive == a.emissive);   /* the glow's strength is unchanged */
 
     static Depth3Vertex shape[3], out[9];
-    for (int i = 0; i < 3; i++) shape[i] = (Depth3Vertex){ (float)i, 0, (float)(i % 2), 0, 1, 0, 1, 1, 1, 0, 0, 0 };
+    for (int i = 0; i < 3; i++) shape[i] = (Depth3Vertex){ (float)i, 0, (float)(i % 2), 0, 1, 0, 1, 1, 1, 0, 0, 0, 0 };
     Depth3 d;
     depth3_begin_collect(&d, out, 9);
     Depth3Mesh m;

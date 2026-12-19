@@ -52,7 +52,7 @@
 
 /* The pool's fixed sizes (they size the arrays in a Projectiles3 and a config). */
 enum {
-    PROJECTILES3_MAX = 64,         /* projectiles a pool holds at once */
+    PROJECTILES3_MAX = 256,        /* projectiles a pool holds at once (was 64 before 0.141) */
     PROJECTILES3_KINDS_MAX = 8,    /* kinds a config describes */
 };
 

@@ -3,9 +3,9 @@
  *
  * The lab of render3d/depth3d_model.h. Two balls of the SAME few triangles
  * turn side by side under the sun and a lamp that circles them: the left
- * one is a MODEL, its colour, relief, shine and glow read from two pictures
- * baked here from a few lines of arithmetic (tiles with rounded edges, a
- * glowing band); the right one is a plain retained MESH, one colour a
+ * one is a MODEL, its colour, relief, roughness, glow and occlusion read
+ * from three pictures baked here from a few lines of arithmetic (glazed
+ * tiles with rounded edges in matt grout, a glowing band); the right one is a plain retained MESH, one colour a
  * vertex. FIRE turns the model's relief (its normal picture) off and on;
  * ALT stops and starts the turning; MOVE or LOOK turns the camera.
  *
@@ -66,10 +66,11 @@ static void lab_model_bot(const LabModel *s, Input *in, Uint64 tick);
  * vertex numbers into 'indices'. */
 static void lab_model_ball(Depth3ModelVertex *vertices, Uint32 *indices);
 
-/* Bakes the two pictures (each LAB_MODEL_PICTURE x LAB_MODEL_PICTURE x 4
- * bytes): 'colour' the tiles' albedo, 'surface' their rounded edges as a
- * lean, their shine, and a glowing band round the middle. */
-static void lab_model_bake(Uint8 *colour, Uint8 *surface);
+/* Bakes the three pictures (each LAB_MODEL_PICTURE x LAB_MODEL_PICTURE x 4
+ * bytes): 'colour' the tiles' base colour, 'finish' their rounded edges as a
+ * lean and their roughness (smooth glaze, rough grout), 'light' a glowing
+ * band round the middle and the grout's occlusion. */
+static void lab_model_bake(Uint8 *colour, Uint8 *finish, Uint8 *light);
 
 /* The lab's numbers: metres, seconds and radians. */
 static const float BALL_APART   = 1.3f;     /* each ball's middle from the centre line */
@@ -89,8 +90,10 @@ static const float EDGE         = 0.14f;    /* a tile's rounded edge, as a share
 static const float EDGE_LEAN    = 0.75f;    /* the normal's lean at the very edge */
 static const float BAND_LOW     = 0.47f;    /* the glowing band: v from here ... */
 static const float BAND_HIGH    = 0.53f;    /* ... to here */
-static const float GLOSS        = 60.0f;    /* the model's highlight: tight, like glazed tile */
-static const float SPECULAR     = 0.4f;     /* ... and its strength: bright, not blinding */
+static const float GLAZE        = 0.22f;    /* the tiles' roughness: a glaze's tight highlight */
+static const float GROUT_ROUGH  = 0.9f;     /* the grout's: matt */
+static const float GROUT_SHADE  = 0.45f;    /* how much of the light from all round reaches down into the grout */
+static const float ROUGHNESS    = 1.0f;     /* the material's roughness number: the picture's as it is */
 static const float HUD_X        = 40.0f;
 static const float HUD_Y        = 930.0f;
 static const float HUD_SIZE     = 20.0f;
@@ -190,7 +193,7 @@ static float edge_lean(float f)
     return 0.0f;
 }
 
-static void lab_model_bake(Uint8 *colour, Uint8 *surface)
+static void lab_model_bake(Uint8 *colour, Uint8 *finish, Uint8 *light)
 {
     const int size = LAB_MODEL_PICTURE;
     for (int y = 0; y < size; y++) {
@@ -204,13 +207,19 @@ static void lab_model_bake(Uint8 *colour, Uint8 *surface)
             const bool band = v > BAND_LOW && v < BAND_HIGH;
             const Color tile = (cu + cv) % 2 == 0 ? TILE_A : TILE_B;
             const Color c = band ? BAND : grout ? GROUT : tile;
-            Uint8 *px = &colour[((size_t)y * (size_t)size + (size_t)x) * 4u];
+            const size_t at = ((size_t)y * (size_t)size + (size_t)x) * 4u;
+            Uint8 *px = &colour[at];
             px[0] = to_byte(c.r); px[1] = to_byte(c.g); px[2] = to_byte(c.b); px[3] = 255;
-            Uint8 *sf = &surface[((size_t)y * (size_t)size + (size_t)x) * 4u];
-            sf[0] = depth3_model_lean_byte(band ? 0.0f : lean_u);
-            sf[1] = depth3_model_lean_byte(band ? 0.0f : lean_v);
-            sf[2] = grout || band ? 0 : 255;   /* glazed tiles shine; the grout is matt */
-            sf[3] = band ? 255 : 0;            /* only the band glows */
+            Uint8 *fn = &finish[at];
+            fn[0] = depth3_model_lean_byte(band ? 0.0f : lean_u);
+            fn[1] = depth3_model_lean_byte(band ? 0.0f : lean_v);
+            fn[2] = to_byte(grout || band ? GROUT_ROUGH : GLAZE);   /* glazed tiles shine; the grout is matt */
+            fn[3] = 0;                                              /* no metal */
+            Uint8 *lt = &light[at];
+            lt[0] = band ? to_byte(BAND.r) : 0;   /* only the band glows, in its own colour */
+            lt[1] = band ? to_byte(BAND.g) : 0;
+            lt[2] = band ? to_byte(BAND.b) : 0;
+            lt[3] = to_byte(grout ? GROUT_SHADE : 1.0f);
         }
     }
 }
@@ -227,7 +236,8 @@ static Depth3ModelVertex g_vertices[LAB_MODEL_VERTICES];
 static Uint32            g_indices[LAB_MODEL_INDICES];
 static Depth3Vertex      g_plain[LAB_MODEL_INDICES];
 static Uint8             g_colour[LAB_MODEL_PICTURE * LAB_MODEL_PICTURE * 4];
-static Uint8             g_surface[LAB_MODEL_PICTURE * LAB_MODEL_PICTURE * 4];
+static Uint8             g_finish[LAB_MODEL_PICTURE * LAB_MODEL_PICTURE * 4];
+static Uint8             g_light[LAB_MODEL_PICTURE * LAB_MODEL_PICTURE * 4];
 
 static void release_all(void)
 {
@@ -246,16 +256,15 @@ static void make_all(Depth3 *d)
     lab_model_ball(g_vertices, g_indices);
     depth3_model_tangents(g_vertices, LAB_MODEL_VERTICES, g_indices, LAB_MODEL_INDICES);
     (void)depth3_model_init(&g_model, d, g_vertices, LAB_MODEL_VERTICES, g_indices, LAB_MODEL_INDICES);
-    lab_model_bake(g_colour, g_surface);
-    const Depth3MaterialPixels px = { .size = LAB_MODEL_PICTURE, .colour = g_colour, .surface = g_surface };
+    lab_model_bake(g_colour, g_finish, g_light);
+    const Depth3ModelPictures px = { .size = LAB_MODEL_PICTURE, .colour = g_colour, .finish = g_finish, .light = g_light };
     if (depth3_material_init(&g_material, d, &px)) {
-        g_material.gloss = GLOSS;   /* the numbers are the game's to set once it is made */
-        g_material.specular = SPECULAR;
+        g_material.roughness = ROUGHNESS;   /* the numbers are the game's to set once it is made */
     }
     /* The same triangles as a plain mesh: each corner written out, one colour. */
     for (Uint32 i = 0; i < LAB_MODEL_INDICES; i++) {
         const Depth3ModelVertex *v = &g_vertices[g_indices[i]];
-        g_plain[i] = (Depth3Vertex){ v->x, v->y, v->z, v->nx, v->ny, v->nz, MESH_COLOR.r, MESH_COLOR.g, MESH_COLOR.b, 0.0f, 0.0f, 0.0f };
+        g_plain[i] = (Depth3Vertex){ v->x, v->y, v->z, v->nx, v->ny, v->nz, MESH_COLOR.r, MESH_COLOR.g, MESH_COLOR.b, 0.0f, 0.0f, 0.0f, 0.0f };
     }
     (void)depth3_mesh_init(&g_mesh, d, g_plain, LAB_MODEL_INDICES);
     (void)lab_gpu_on_release(release_all);
@@ -299,10 +308,10 @@ static void draw_hud(const LabModel *s, Renderer *r, bool drawn)
 {
     renderer_rect(r, vec2((float)GAME_WIDTH * 0.5f, HUD_Y + HUD_STEP * 0.9f), (float)GAME_WIDTH, HUD_STEP * 2.8f, (Color){ 0, 0, 0, 0.55f });
     const char *first = !drawn ? "NO LIT PASS HERE (NO GPU): NOTHING 3D IS DRAWN"
-                      : s->flat ? "LEFT: A MODEL, ITS RELIEF OFF (COLOUR, SHINE AND GLOW STILL FROM ITS PICTURES)   RIGHT: A PLAIN MESH"
-                                : "LEFT: A MODEL, ITS DETAIL IN TWO PICTURES   RIGHT: THE SAME 1024 TRIANGLES AS A PLAIN MESH";
-    font_draw_text(r, first, vec2(HUD_X, HUD_Y), HUD_SIZE, FONT_ALIGN_LEFT, HUD_TEXT);
-    font_draw_text(r, "FIRE: RELIEF OFF / ON   ALT: STOP / START THE TURNING   ARROWS: TURN THE CAMERA",
+                      : s->flat ? "LEFT: A MODEL, ITS RELIEF OFF (COLOUR, ROUGHNESS AND GLOW STILL FROM ITS PICTURES)   RIGHT: A PLAIN MESH"
+                                : "LEFT: A MODEL, ITS DETAIL IN THREE PICTURES   RIGHT: THE SAME 1024 TRIANGLES AS A PLAIN MESH";
+    lab_text(r, first, vec2(HUD_X, HUD_Y), HUD_SIZE, FONT_ALIGN_LEFT, HUD_TEXT);
+    lab_text(r, "FIRE: RELIEF OFF / ON   ALT: STOP / START THE TURNING   ARROWS: TURN THE CAMERA",
                    vec2(HUD_X, HUD_Y + HUD_STEP), HUD_SIZE, FONT_ALIGN_LEFT, HUD_DIM);
 }
 

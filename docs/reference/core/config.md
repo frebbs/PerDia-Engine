@@ -19,7 +19,7 @@ Several modules need these numbers (the renderer, the game world, the main loop)
 ```c
 add_score(w, tune.wave_clear_bonus * w->wave, (float)GAME_WIDTH * 0.5f);
 for (int t = 0; t < GAME_TICK_RATE * 90; t++) {
-    world_update(&w, &in, GAME_TICK_DT);
+    world_update(&w, &in, 1, GAME_TICK_DT);
 }
 ```
 

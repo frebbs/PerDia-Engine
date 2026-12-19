@@ -5,9 +5,9 @@
 **Contents**
 
 - [About](#about) · [Example](#example)
-- Types: [`Depth3Sea`](#depth3sea), [`Depth3SeaShore`](#depth3seashore)
+- Types: [`Depth3Sea`](#depth3sea), [`Depth3SeaShore`](#depth3seashore), [`Depth3SeaRaised`](#depth3searaised)
 - Constants: [`DEPTH3_MAX_SEAS`](#depth3_max_seas)
-- Functions: [`depth3_sea_default`](#depth3_sea_default), [`depth3_sea_init`](#depth3_sea_init), [`depth3_sea_draw`](#depth3_sea_draw), [`depth3_sea_altitude`](#depth3_sea_altitude), [`depth3_sea_near`](#depth3_sea_near), [`depth3_sea_near_sane`](#depth3_sea_near_sane), [`depth3_sea_handover`](#depth3_sea_handover), [`depth3_sea_shore`](#depth3_sea_shore), [`depth3_sea_normal`](#depth3_sea_normal)
+- Functions: [`depth3_sea_default`](#depth3_sea_default), [`depth3_sea_init`](#depth3_sea_init), [`depth3_sea_draw`](#depth3_sea_draw), [`depth3_sea_altitude`](#depth3_sea_altitude), [`depth3_sea_near`](#depth3_sea_near), [`depth3_sea_near_sane`](#depth3_sea_near_sane), [`depth3_sea_handover`](#depth3_sea_handover), [`depth3_sea_surface_point`](#depth3_sea_surface_point), [`depth3_sea_raised`](#depth3_sea_raised), [`depth3_sea_shore`](#depth3_sea_shore), [`depth3_sea_normal`](#depth3_sea_normal)
 
 ## About
 
@@ -36,6 +36,8 @@ EVERYWHERE, in the lit pass's own pixel shader (engine_sea3d.glsl), any
 ```
 
 By night (the sun behind the planet where the point is) there is no glint and no sky to reflect: the sea is dark.
+
+RAISED WATER: LAKES. A face's vertices may carry a water level of their own above the sea's (Depth3Vertex.water; a planet's surface gives it per place, Planet3Sample.water), interpolated across the face like its colour: every point below THAT level is shaded as under water, exactly as below the sea (the bed seen through the water, its colour by depth, the shore wet just above it). The near mesh lies at the sea's level only, so over raised water the shading always draws the surface (depth3_sea_handover), its waves placed where the line of sight meets the flat water (depth3_sea_surface_point), not on the bed seen through it. What the host gives decides where a lake ends: within a face, the height above the water is the interpolation of the corners' heights above THEIR levels, so a corner on land must carry a level below its ground (the lake's, where the ground is above it, gives the shoreline exactly where the ground crosses the lake's level), and only corners in the lake one above it. A game with no sea drawn has no lakes either. Raised water has COLOURS OF ITS OWN (Depth3Sea.lake_\*: fresh water is greener and murkier than the sea), taken over from the sea's over the same 0.5 m of level as its calm (depth3_sea_raised).
 
 THE SEA LEVEL is a sphere of 'radius' round 'centre' (the scene's world, as Depth3Air's); a point's height above it is worked out without the loss of a float's last digits (depth3_sea_altitude), so the coast is exact to centimetres on a planet of thousands of kilometres. The near mesh needs the world placed as depth3_air.h's convenient one: the planet's centre straight below the world's origin (centre = (0, -radius, 0)) with the eye near the top, as planet3_turn_below gives; the waves are fixed in that world, so keep the turn while the eye wanders a few kilometres. The mesh drops by distance^2 / (2 radius), whose error grows as distance^4: its reach is kept where that error is under a few centimetres.
 
@@ -97,6 +99,11 @@ typedef struct Depth3Sea {
     Color sky_zenith;        /* ... and straight up (the scene's own sky is mirrored near the ground) */
     float near_top;          /* metres above the sea: higher eyes get no near mesh (the shading alone) */
     float near_reach;        /* metres: the farthest the near mesh reaches (also kept by the curve's error) */
+    float raised_waves;      /* RAISED WATER (a lake): the share of the waves' slope it keeps (calm water); raised water has no surf and no foam on its crests (depth3_sea_raised) */
+    Color lake_shallow;      /* raised water's own colour where it is shallow (fresh water: greener) ... */
+    Color lake_deep;         /* ... and where it is deep */
+    float lake_colour_depth; /* metres over which raised water's shallow colour turns deep */
+    float lake_clarity;      /* metres: how deep the eye sees a lake's bed (fresh water is murkier) */
 } Depth3Sea;
 ```
 
@@ -114,7 +121,7 @@ typedef struct Depth3SeaShore {
 
 ### `depth3_sea_default`
 
-Fills '\*sea' (out: every byte written) with a sea round 'centre' of 'radius' metres: a moderate sea (depth3_water_sea(water, 0.3, 0)), clear turquoise shallows to deep blue (colour over 30 m, the seabed seen to 12 m), foam in the last 0.5 m, sand wet 0.4 m up, a blue sky, a near mesh up to 4 km above the sea reaching at most 20 km.
+Fills '\*sea' (out: every byte written) with a sea round 'centre' of 'radius' metres: a moderate sea (depth3_water_sea(water, 0.3, 0)), clear turquoise shallows to deep blue (colour over 30 m, the seabed seen to 12 m), foam in the last 0.5 m, sand wet 0.4 m up, a blue sky, a near mesh up to 4 km above the sea reaching at most 20 km; raised water keeps 15 % of the waves' slope and is fresh water: olive-green shallows to a dark blue-green (colour over 12 m, the bed seen to 5 m).
 
 ```c
 void depth3_sea_default(Depth3Sea *sea, Vec3 centre, float radius);
@@ -164,10 +171,41 @@ bool depth3_sea_near_sane(const Depth3Water *w);
 
 ### `depth3_sea_handover`
 
-How much of the SURFACE the lit pass's sea shading adds at 'dist' metres from the eye: 0 where the near mesh draws it (nearer than 'fade_from'), 1 beyond 'fade_to' (where it is gone), smooth between; 1 everywhere when fade_to is 0 (no mesh). Pure: the shader's own.
+How much of the SURFACE the lit pass's sea shading adds at 'dist' metres from the eye over water whose level is 'water' metres above the sea's (Depth3Vertex.water): 0 where the near mesh draws it (nearer than 'fade_from'), 1 beyond 'fade_to' (where it is gone), smooth between; 1 everywhere when fade_to is 0 (no mesh). Raised water has no mesh: from 'water' 0 to 0.5 m (either way) the share rises to 1 wherever the point is. Pure: the shader's own.
 
 ```c
-float depth3_sea_handover(float fade_from, float fade_to, float dist);
+float depth3_sea_handover(float fade_from, float fade_to, float dist, float water);
+```
+
+### `depth3_sea_surface_point`
+
+Where the line of sight from 'eye' to 'p' meets the surface of water whose level is 'water' metres above the sea's, for a 'p' under it: what the shading places the surface's waves and foam at. 'p' itself when it is not under that water, when the eye is not above it, or with no sea. Measured with depth3_sea_altitude, along the straight line (right while the sphere's curve over the distance is small next to the depth). Pure: the shader's own.
+
+```c
+Vec3 depth3_sea_surface_point(const Depth3Sea *sea, Vec3 eye, Vec3 p, float water);
+```
+
+### `Depth3SeaRaised`
+
+How the sea's waves, foam and colours are kept over water whose level is 'water' metres above the sea's (Depth3Vertex.water).
+
+```c
+typedef struct Depth3SeaRaised {
+    float waves;        /* the share of the waves' slope: 1 at the sea's level, raised_waves over raised water */
+    float foam;         /* the share of the shore's surf and the crests' foam: 1 at the sea's level, 0 over raised water */
+    Color shallow;      /* the water's colour where shallow: the sea's at its level, lake_shallow over raised water */
+    Color deep;         /* where deep: the sea's deep, or lake_deep */
+    float colour_depth; /* metres over which shallow turns deep: colour_depth, or lake_colour_depth */
+    float clarity;      /* metres the bed is seen: clarity, or lake_clarity */
+} Depth3SeaRaised;
+```
+
+### `depth3_sea_raised`
+
+The shares and colours at 'water', each going smoothly from the sea's to raised water's over 0.5 m of level (either way), as the hand-over does. Pure: the shader's own.
+
+```c
+Depth3SeaRaised depth3_sea_raised(const Depth3Sea *sea, float water);
 ```
 
 ### `depth3_sea_shore`

@@ -16,7 +16,7 @@ cmake_minimum_required(VERSION 3.26)
 # configure (perdia_add_game). CHANGELOG.md says what each version changed for
 # a game.
 project(PerDiaEngine
-        VERSION 0.131
+        VERSION 0.192
         DESCRIPTION "An engine for building worlds and games in code"
         LANGUAGES C)
 
@@ -156,7 +156,12 @@ endfunction()
 # A game folder holds game.cmake (its id, its executable's name, its source
 # list), game/ (its code and manifest headers) and data/ (tuning.cfg,
 # achievements.txt). Everything a game needs at run time lands in
-# <build>/<id>/, next to its executable.
+# <build>/<id>/, next to its executable. A game that links code which is not the
+# engine's names it in game.cmake: PERDIA_GAME_LIBRARY_DIRS (folders of CMake
+# projects, built with the game), PERDIA_GAME_LIBRARIES (the targets, or built
+# libraries, its program and tests link), PERDIA_GAME_INCLUDE_DIRS (more headers)
+# and PERDIA_GAME_LIBRARY_NEEDS (a version asked of a folder); see
+# perdia_outside_dir below. The engine's own libraries link none of them.
 # (The gate, tools/check_games.sh, names every folder of this repository in its
 # own 'games' line: a game folder added to or taken from the repository is
 # changed there too.) Decided 2026-12-03: two folders, not seven, so a change
@@ -226,25 +231,31 @@ endif()
 # includes nothing but core/math.h, so a 2D game pays nothing for it.)
 set(PERDIA_ENGINE_PART_CORE
         src/core/app.c src/core/app_dev.c src/core/app_hooks.c src/core/rng.c src/core/snap.c src/core/bench.c src/core/events.c src/core/paths.c src/core/startup.c src/core/tuning.c src/core/game_mode.c src/core/difficulty.c src/core/noise.c src/core/noise3d.c src/core/pacing.c
-        src/core/heapcount.c src/core/heapcount.h src/core/bench_soak.c src/core/sort.c src/core/sort.h
+        src/core/heapcount.c src/core/heapcount.h src/core/bench_soak.c src/core/budget.c src/core/budget.h src/core/sort.c src/core/sort.h
         src/core/host.c src/core/host_input.c src/core/host.h src/core/startup_fail.c
         src/core/host_settings.c src/core/host_settings.h src/ui/ui_settings.c src/ui/ui_settings.h
         src/core/jobs.c src/core/jobs.h
         src/core/filewatch.c src/core/filewatch.h
         src/core/app.h src/core/bench.h src/core/config.h src/core/difficulty.h src/core/events.h src/core/game_mode.h src/core/hash.h src/core/math.h src/core/noise.h src/core/noise3d.h src/core/paths.h src/core/rng.h src/core/snap.h
         src/core/startup.h src/core/tuning.h src/core/tuning_engine_list.h src/core/words.h src/core/pacing.h
-        src/input/input.c src/input/actions.c src/input/input.h
-        src/audio/sfx.c src/audio/audio.c src/audio/music.c src/audio/music_stream.c src/audio/stb_vorbis_impl.c src/audio/wav.c src/audio/sound_events.c
-        src/audio/audio.h src/audio/music.h src/audio/music_stream.h src/audio/sfx.h src/audio/sfx_internal.h src/audio/sound_events.h src/audio/wav.h
+        src/input/input.c src/input/actions.c src/input/input.h src/input/agent.c src/input/agent.h src/core/players.c src/core/players.h
+        src/input/tape_file.c src/input/tape_file.h src/core/playtest.c src/core/playtest_report.c src/core/playtest_command.c src/core/playtest.h
+        src/core/app_tape.c src/core/app_tape.h
+        src/audio/sfx.c src/audio/audio.c src/audio/stb_vorbis_impl.c src/audio/wav.c src/audio/sound_events.c
+        src/audio/audio.h src/audio/music_list.h src/audio/sfx.h src/audio/sfx_internal.h src/audio/sound_events.h src/audio/wav.h
         src/audio/audio_out.h src/audio/duck.c src/audio/duck.h src/audio/narration.c src/audio/narration.h src/audio/host_audio.c src/audio/host_audio.h
+        src/audio/mixer.c src/audio/mixer_voices.c src/audio/mixer.h src/audio/mixer_music.c src/audio/mixer_music.h
+        src/audio/music_file.c src/audio/music_file.h src/audio/music_synth.c src/audio/music_synth.h
         src/systems/kvfile.c src/systems/kvfile_pref.c src/systems/kvfile.h src/systems/save.c src/systems/save.h src/systems/rack.c src/systems/rack.h src/systems/worldchanges.c src/systems/worldchanges.h src/systems/run.c src/systems/run.h
         src/systems/achievements.c src/systems/achievements.h src/systems/stats.c src/systems/stats.h src/systems/scores.c src/systems/scores.h src/systems/lineparse.c src/systems/lineparse.h
+        src/systems/items.c src/systems/items.h src/systems/recipes.c src/systems/recipes_read.c src/systems/recipes.h
+        src/ui/item_screen.c src/ui/item_screen_input.c src/ui/item_screen.h src/ui/item_draw.c src/ui/item_draw.h src/ui/hotbar.c src/ui/hotbar.h
         src/states/state.c src/states/title.c src/states/launch.c src/states/name_entry.c src/states/hiscores.c src/states/slots.c src/states/howto.c src/states/play.c src/states/pause.c src/states/settings.c
         src/states/achievements.c src/states/controls.c src/states/access.c src/states/demo.c src/states/state.h src/states/screens.h src/states/howto.h
         src/states/play_back.c src/states/play_back.h
         src/states/launch_lines.c src/states/launch_lines.h
         src/states/screen_draw.c src/states/screen_draw.h src/states/screen_tables.h
-        src/ui/menu.c src/ui/menu.h src/ui/toast.c src/ui/toast.h src/ui/theme.c src/ui/theme.h src/ui/hud.c src/ui/hud.h src/ui/hud_parts.c src/ui/hud_parts.h src/ui/inventory.c src/ui/inventory.h src/ui/pack.c src/ui/pack.h src/ui/pack_draw.c src/ui/pack_draw.h src/ui/speech.c src/ui/speech.h src/ui/perf_overlay.c src/ui/perf_overlay.h
+        src/ui/menu.c src/ui/menu.h src/ui/toast.c src/ui/toast.h src/ui/theme.c src/ui/theme.h src/ui/hud.c src/ui/hud.h src/ui/hud_parts.c src/ui/hud_parts.h src/ui/inventory.c src/ui/inventory.h src/ui/speech.c src/ui/speech.h src/ui/perf_overlay.c src/ui/perf_overlay.h
         src/render/shader.c src/render/texture.c src/render/renderer.c src/render/renderer_collect.c src/render/renderer_timing.c src/render/postfx.c src/render/neon.c src/render/font.c src/render/art.c src/render/shake.c
         src/render/backdrop_lights.c src/render/particle.c src/render/shader.h src/render/texture.h src/render/renderer.h src/render/postfx.h src/render/neon.h src/render/font.h src/render/art.h
         src/render/shake.h src/render/backdrop_lights.h src/render/particle.h src/render/color.h
@@ -270,10 +281,16 @@ set(PERDIA_ENGINE_PART_CORE
         src/ui/slot_list.c src/ui/slot_list_draw.c src/ui/slot_list.h
         src/ui/screen_layout.c src/ui/screen_layout_draw.c src/ui/screen_layout.h src/ui/title_layout.c src/ui/title_layout.h
         src/systems/journal.c src/systems/journal.h src/ui/journal_draw.c src/ui/journal_draw.h
-        src/systems/gltf_write.c src/systems/gltf_write.h
+        src/systems/gltf_write.c src/systems/gltf_write_json.c src/systems/gltf_write.h src/systems/gltf_write_internal.h
+        src/systems/gltf_read.c src/systems/gltf_read_skin.c src/systems/gltf_read_morph.c src/systems/gltf_read.h src/systems/gltf_read_internal.h src/systems/cgltf_impl.c
+        src/systems/gltf_samples.c src/systems/gltf_samples.h src/systems/gltf_pose.c src/systems/gltf_pose.h
+        src/systems/gltf_samples_figure.c src/systems/gltf_samples_face.c src/systems/ik2.c src/systems/ik2.h
+        src/systems/gltf_read_material.c src/systems/gltf_samples_materials.c
+        src/systems/gltf_layers.c src/systems/gltf_layers.h src/systems/gltf_ik.c src/systems/gltf_ik.h src/systems/gltf_anim.c src/systems/gltf_anim.h
         src/systems/cityplan.c src/systems/cityplan_roads.c src/systems/cityplan_lots.c src/systems/cityplan_graph.c src/systems/cityplan.h src/systems/cityplan_internal.h
         src/systems/traffic.c src/systems/traffic_cars.c src/systems/traffic_people.c src/systems/traffic.h src/systems/traffic_internal.h
-        src/core/png_write.c src/core/png_write.h
+        src/core/png_write.c src/core/png_write.h src/core/png_read.c src/core/png_read.h
+        src/core/picture_check.c src/core/picture_check.h
         src/render/sdffont.c src/render/sdffont_gpu.c src/render/sdffont.h src/render/sdffont_baked.h
         src/render/renderer_patch.c src/render/renderer_patch.h
         src/ui/ui.c src/ui/ui_layout.c src/ui/ui_style.c src/ui/ui_pieces.c src/ui/ui_act.c src/ui/ui_input_host.c src/ui/ui_input_actions.c src/ui/ui.h src/ui/ui_internal.h
@@ -287,6 +304,19 @@ set(PERDIA_ENGINE_PART_CORE
         src/render/formula.h src/render/formula_internal.h src/render/formula_parse.c src/render/formula_box.c
         src/render/formula_layout.c src/render/formula_draw.c
         src/ui/ui_formula.c src/ui/ui_formula.h
+        src/audio/narration_name.c src/audio/narration_name.h src/audio/transcript.c src/audio/transcript.h
+        src/audio/voice_pace.c src/audio/voice_pace.h src/audio/tone_note.c src/audio/tone_note.h
+        src/audio/sound3d.c src/audio/sound3d.h src/audio/reverb.c src/audio/reverb.h src/audio/audio3d.c src/audio/audio3d.h
+        src/ui/ui_names.c src/ui/ui_names.h
+        src/core/describe.c src/core/describe.h src/core/dump.c src/core/dump_diff.c src/core/dump.h src/core/why.c src/core/why.h
+        src/core/world_open.c src/core/world_open.h
+        src/systems/dayclock.c src/systems/dayclock.h src/systems/daylight.c src/systems/daylight.h
+        src/systems/spawn3d.c src/systems/spawn3d_try.c src/systems/spawn3d.h src/systems/spawn3d_internal.h
+        src/core/compress.c src/core/compress.h src/core/lz4_impl.c
+        src/systems/savefs.c src/systems/savefs.h src/systems/binfile.c src/systems/binfile.h src/systems/chunk_sample.c src/systems/chunk_sample.h
+        src/systems/regions.c src/systems/regions_file.c src/systems/regions_compact.c src/systems/regions.h src/systems/regions_internal.h
+        src/systems/chunkstore.c src/systems/chunkstore.h
+        src/systems/worldrec.c src/systems/worldrec_decode.c src/systems/worldrec.h src/systems/worldrec_internal.h
 )
 # Two files of core are compiled into each PROGRAM (the game, each test, each
 # tool), not into the library: main.c (the game's main) and
@@ -332,12 +362,19 @@ set(PERDIA_ENGINE_PART_3D
         src/render3d/planet_cam3d.c src/render3d/planet_cam3d.h
         src/render3d/speedfx3d.c src/render3d/speedfx3d.h
         src/render3d/flight3d.c src/render3d/flight3d.h
+        src/render3d/orbitcam3d.c src/render3d/orbitcam3d.h src/render3d/ballcam3d.c src/render3d/ballcam3d.h
         src/physics/aim3d.c src/physics/aim3d.h src/physics/collide3d.c src/physics/collide3d.h src/physics/sdf3d.c src/physics/sdf3d.h src/physics/heightmap.c src/physics/heightmap.h src/physics/scatter.c src/physics/scatter.h
         src/ui/minimap.c src/ui/minimap.h src/ui/radar.c src/ui/radar.h src/ui/reticle.c src/ui/reticle.h src/ui/blip.h
         src/render3d/sphere3d.c src/render3d/sphere3d_near.c src/render3d/sphere3d.h src/render3d/sphere3d_internal.h
         src/render3d/farscale3d.c src/render3d/farscale3d.h
+        src/physics/blocklight3d_stream.c src/physics/blocklight3d_stream.h src/physics/blocklight3d.c src/physics/blocklight3d_column.c src/physics/blocklight3d_flow.c src/physics/blocklight3d.h src/physics/blocklight3d_internal.h
         src/render3d/vast3d.c src/render3d/vast3d_fly.c src/render3d/vast3d_scale.c src/render3d/vast3d.h src/render3d/vast3d_internal.h
         src/ui/cockpit.c src/ui/cockpit.h
+        src/physics/block3d.c src/physics/block3d_section.c src/physics/block3d_region.c src/physics/block3d_blob.c src/physics/block3d_kinds.c src/physics/block3d_gen.c src/physics/block3d.h src/physics/block3d_internal.h src/physics/block3d_blob.h src/physics/block3d_kinds.h src/physics/block3d_gen.h
+        src/physics/block3d_stream.c src/physics/block3d_stream_work.c src/physics/block3d_store.c src/physics/block3d_chunkstore.c src/physics/block3d_chunkstore.h src/physics/block3d_stream.h src/physics/block3d_stream_internal.h src/physics/block3d_store.h
+        src/physics/block3d_origin.c src/physics/block3d_origin.h
+        src/physics/block3d_ray.c src/physics/block3d_ray.h src/physics/block3d_sweep.c src/physics/block3d_sweep.h src/physics/block3d_read_internal.h
+        src/render3d/block3d_mesh.c src/render3d/block3d_mesh.h
 )
 
 # fps: the first-person part, for a world you walk through ("depth"). The lit
@@ -346,10 +383,13 @@ set(PERDIA_ENGINE_PART_3D
 # convex brushes, box traces, movers and the grid that speeds them up; Quake's
 # player movement; the walking map, doors, pickups, barrels and walkers, and
 # the table that turns their events into a game's; a level as a text file
-# (systems/level3d_text.h).
+# (systems/level3d_text.h); switches, lifts, living lamps, areas and the
+# links that make a level respond to them (systems/links3d.h).
 # Needs: core and 3d.
 set(PERDIA_ENGINE_PART_FPS
-        src/render3d/depth3d.c src/render3d/depth3d_defaults.c src/render3d/depth3d_blend.c src/render3d/depth3d_blend_gpu.c src/render3d/depth3d_ao.c src/render3d/depth3d_volume.c src/render3d/depth3d_volume_gpu.c src/render3d/depth3d_points.c src/render3d/depth3d_points_gpu.c src/render3d/depth3d_field.c src/render3d/depth3d_field_gpu.c src/render3d/depth3d_vast.c src/render3d/depth3d_reflect.c src/render3d/depth3d_shadow.c src/render3d/depth3d_detail.c src/render3d/depth3d_mesh.c src/render3d/depth3d_mesh_gpu.c src/render3d/depth3d_cull.c src/render3d/depth3d_lights.c src/render3d/depth3d_terrain.c src/render3d/depth3d_terrain_gpu.c src/render3d/depth3d_water.c src/render3d/depth3d_water_gpu.c src/render3d/depth3d_model.c src/render3d/depth3d_surface.c src/render3d/depth3d_surface_load.c src/render3d/depth3d_space.c src/render3d/depth3d_air.c src/render3d/depth3d_clouds.c src/render3d/shape3d.c src/render3d/props3d.c src/render3d/props3d_build.c src/render3d/props3d_skin.c src/render3d/props3d_fittings.c src/render3d/props3d_wreck.c src/render3d/mech3d.c src/render3d/mech3d_walker.c src/render3d/mech3d_crawler.c src/render3d/mech3d_turret.c src/render3d/mech3d_strider.c src/render3d/viewmodel3d.c src/render3d/props3d_rig.c
+        src/render3d/depth3d.c src/render3d/depth3d_defaults.c src/render3d/depth3d_blend.c src/render3d/depth3d_blend_gpu.c src/render3d/depth3d_ao.c src/render3d/depth3d_volume.c src/render3d/depth3d_volume_gpu.c src/render3d/depth3d_volume_optics.c src/render3d/depth3d_volume_compute.c src/render3d/depth3d_points.c src/render3d/depth3d_points_gpu.c src/render3d/depth3d_particles.c src/render3d/depth3d_particles_sums.c src/render3d/depth3d_particles_gpu.c src/render3d/depth3d_particles_check.c src/render3d/depth3d_decals.c src/render3d/depth3d_decals_bin.c src/render3d/depth3d_decals_sums.c src/render3d/depth3d_lens.c src/render3d/depth3d_glow.c src/render3d/depth3d_field.c src/render3d/depth3d_field_gpu.c src/render3d/depth3d_vast.c src/render3d/depth3d_reflect.c src/render3d/depth3d_shadow.c src/render3d/depth3d_lamp_shadow.c src/render3d/depth3d_lamp_shadow_gpu.c src/render3d/depth3d_lamp_shadow_pass.c src/render3d/depth3d_detail.c src/render3d/depth3d_mesh.c src/render3d/depth3d_mesh_gpu.c src/render3d/depth3d_cull.c src/render3d/depth3d_lights.c src/render3d/depth3d_terrain.c src/render3d/depth3d_terrain_gpu.c src/render3d/depth3d_water.c src/render3d/depth3d_water_gpu.c src/render3d/depth3d_model.c src/render3d/depth3d_surface.c src/render3d/depth3d_surface_load.c src/render3d/depth3d_space.c src/render3d/depth3d_air.c src/render3d/depth3d_clouds.c src/render3d/shape3d.c src/render3d/props3d.c src/render3d/props3d_build.c src/render3d/props3d_skin.c src/render3d/props3d_fittings.c src/render3d/props3d_wreck.c src/render3d/props3d_hulls.c src/render3d/props3d_hulls_fittings.c src/render3d/mech3d.c src/render3d/mech3d_walker.c src/render3d/mech3d_crawler.c src/render3d/mech3d_turret.c src/render3d/mech3d_strider.c src/render3d/viewmodel3d.c src/render3d/props3d_rig.c src/render3d/depth3d_gltf.c src/render3d/depth3d_model_skin.c src/render3d/depth3d_model_morph.c
+        src/render3d/depth3d_gltf.h src/render3d/depth3d_model_skin.h src/render3d/depth3d_model_morph.h src/render3d/depth3d_model_internal.h
+        src/render3d/depth3d_model_material.c src/render3d/depth3d_model_pipes.c
         src/render3d/lathe3d.c src/render3d/lathe3d.h
         src/render3d/facet3d.c src/render3d/facet3d.h
         src/render3d/building3d.h src/render3d/building3d_internal.h src/render3d/building3d_plan.c src/render3d/building3d_homes.c
@@ -371,13 +411,30 @@ set(PERDIA_ENGINE_PART_FPS
         src/render3d/skin3d_build.c src/render3d/skin3d_human.c src/render3d/skin3d_animal.c src/render3d/skin3d_figure.h
         src/render3d/skin3d_gait.c src/render3d/skin3d_gait.h
         src/render3d/depth3d_ground.c src/render3d/depth3d_ground.h
-        src/render3d/depth3d.h src/render3d/depth3d_blend.h src/render3d/depth3d_blend_internal.h src/render3d/depth3d_ao_internal.h src/render3d/depth3d_volume.h src/render3d/depth3d_volume_internal.h src/render3d/depth3d_points.h src/render3d/depth3d_points_internal.h src/render3d/depth3d_field.h src/render3d/depth3d_field_internal.h src/render3d/depth3d_vast.h src/render3d/depth3d_shadow.h src/render3d/depth3d_detail.h src/render3d/depth3d_mesh.h src/render3d/depth3d_gpu_run.h src/render3d/depth3d_cull.h src/render3d/depth3d_lights.h src/render3d/depth3d_internal.h src/render3d/depth3d_terrain.h src/render3d/depth3d_terrain_internal.h src/render3d/depth3d_water.h src/render3d/depth3d_water_internal.h src/render3d/depth3d_model.h src/render3d/depth3d_surface.h src/render3d/depth3d_surface_internal.h src/render3d/depth3d_space.h src/render3d/depth3d_air.h src/render3d/depth3d_clouds.h src/render3d/shape3d.h src/render3d/props3d.h src/render3d/props3d_parts.h src/render3d/props3d_fittings.h src/render3d/mech3d.h src/render3d/mech3d_parts.h src/render3d/viewmodel3d.h
+        src/render3d/kepler_cloud3d.c src/render3d/kepler_cloud3d.h src/render3d/kepler_lines3d.c src/render3d/kepler_lines3d.h
+        src/render3d/smear3d.c src/render3d/smear3d.h src/render3d/material3d.c src/render3d/material3d.h src/render3d/glow3d.c src/render3d/glow3d.h
+        src/render3d/depth3d.h src/render3d/depth3d_blend.h src/render3d/depth3d_blend_internal.h src/render3d/depth3d_ao_internal.h src/render3d/depth3d_volume.h src/render3d/depth3d_volume_internal.h src/render3d/depth3d_points.h src/render3d/depth3d_points_internal.h src/render3d/depth3d_particles.h src/render3d/depth3d_particles_internal.h src/render3d/depth3d_decals.h src/render3d/depth3d_decals_internal.h src/render3d/depth3d_lens.h src/render3d/depth3d_glow_internal.h src/render3d/depth3d_field.h src/render3d/depth3d_field_internal.h src/render3d/depth3d_vast.h src/render3d/depth3d_shadow.h src/render3d/depth3d_lamp_shadow.h src/render3d/depth3d_lamp_shadow_internal.h src/render3d/depth3d_detail.h src/render3d/depth3d_mesh.h src/render3d/depth3d_gpu_run.h src/render3d/depth3d_cull.h src/render3d/depth3d_lights.h src/render3d/depth3d_internal.h src/render3d/depth3d_terrain.h src/render3d/depth3d_terrain_internal.h src/render3d/depth3d_water.h src/render3d/depth3d_water_internal.h src/render3d/depth3d_model.h src/render3d/depth3d_surface.h src/render3d/depth3d_surface_internal.h src/render3d/depth3d_space.h src/render3d/depth3d_air.h src/render3d/depth3d_clouds.h src/render3d/shape3d.h src/render3d/props3d.h src/render3d/props3d_parts.h src/render3d/props3d_fittings.h src/render3d/props3d_hulls.h src/render3d/props3d_hulls_parts.h src/render3d/mech3d.h src/render3d/mech3d_parts.h src/render3d/viewmodel3d.h
         src/render/texture_array.c src/render/texture_array.h
         src/physics/brush3d.c src/physics/brush3d.h src/physics/mover3d.c src/physics/mover3d.h src/physics/brushgrid3d.c src/physics/brushgrid3d.h src/physics/pmove3d.c src/physics/pmove3d.h src/physics/repeat3d.c src/physics/repeat3d.h
-        src/systems/nav3d.c src/systems/nav3d_flow.c src/systems/nav3d.h src/systems/doors3d.c src/systems/doors3d.h src/systems/pickups3d.c src/systems/pickups3d.h
-        src/systems/hazards3d.c src/systems/hazards3d.h src/systems/projectiles3d.c src/systems/projectiles3d.h src/systems/walker3d.c src/systems/walker3d.h src/systems/events3d.c src/systems/events3d.h
+        src/systems/nav3d.c src/systems/nav3d_flow.c src/systems/nav3d_search.c src/systems/nav3d_why.c src/systems/nav3d.h src/systems/nav3d_internal.h src/systems/seeker3d.c src/systems/seeker3d.h src/systems/doors3d.c src/systems/doors3d.h src/systems/pickups3d.c src/systems/pickups3d.h
+        src/systems/hazards3d.c src/systems/hazards3d.h src/systems/projectiles3d.c src/systems/projectiles3d.h src/systems/walker3d.c src/systems/walker3d_body.c src/systems/walker3d_leap.c src/systems/walker3d_blocks.c src/systems/walker3d.h src/systems/walker3d_internal.h
+        src/systems/blockpath3d.c src/systems/blockpath3d_search.c src/systems/blockpath3d.h src/systems/blockpath3d_internal.h src/systems/events3d.c src/systems/events3d.h
         src/systems/units3d.c src/systems/units3d.h src/systems/targets3d.c src/systems/targets3d.h
         src/systems/level3d_text.c src/systems/level3d_text_values.c src/systems/level3d_text_solids.c src/systems/level3d_text_rooms.c src/systems/level3d_text.h src/systems/level3d_text_internal.h
+        src/systems/links3d.c src/systems/links3d.h src/systems/links3d_level.c src/systems/links3d_level.h src/systems/switches3d.c src/systems/switches3d.h
+        src/systems/lifts3d.c src/systems/lifts3d.h src/systems/lamps3d.c src/systems/lamps3d.h src/systems/areas3d.c src/systems/areas3d.h
+        src/render3d/props3d_controls.c src/render3d/props3d_controls.h
+        src/physics/rigid3d.c src/physics/rigid3d_step.c src/physics/rigid3d_shape.c src/physics/rigid3d_collide.c src/physics/rigid3d_sat.c
+        src/physics/rigid3d_solve.c src/physics/rigid3d_joint.c src/physics/rigid3d_query.c src/physics/rigid3d.h src/physics/rigid3d_internal.h
+        src/systems/describe3d_blocklight.c
+        src/systems/describe3d.c src/systems/describe3d_walkers.c src/systems/describe3d_blocks.c src/systems/describe3d_stream.c src/systems/describe3d.h src/systems/walker3d_why.c
+        src/render3d/probe3d.c src/render3d/probe3d_scene.c src/render3d/probe3d_bake.c src/render3d/probe3d_file.c src/render3d/probe3d_sums.c src/render3d/probe3d.h src/render3d/probe3d_internal.h
+        src/render3d/probe3d_gpu.c src/render3d/probe3d_gpu.h
+        src/render3d/depth3d_probes.c src/render3d/depth3d_probes.h src/render3d/depth3d_probes_internal.h
+        src/systems/lamps3d_probes.c src/systems/lamps3d_probes.h
+        src/systems/daylight3d.c src/systems/daylight3d.h src/systems/describe3d_day.c
+        src/physics/block3d_trace.c src/physics/block3d_trace.h
+        src/render3d/depth3d_blocks.c src/render3d/depth3d_blocks_scan.c src/render3d/depth3d_blocks_gpu.c src/render3d/depth3d_blocks_draw.c src/render3d/depth3d_blocks.h src/render3d/depth3d_blocks_internal.h
 )
 
 # Every game gets every part (for now: a game choosing its parts is a later
@@ -405,17 +462,18 @@ list(REMOVE_ITEM PERDIA_ENGINE_GAME_SOURCES ${PERDIA_ENGINE_SHARED_SOURCES})
 # and run once for each game; the rest test the engine alone and are built and
 # run once, with the first game of PERDIA_GAMES (they still compile against a
 # game's headers, through tests/test_common.h, but do not depend on which).
-set(PERDIA_ENGINE_TESTS_PER_GAME systems input achievements core launch front helpers slots slot_list run parts
-        title screens_menus screens_pages)
-set(PERDIA_ENGINE_TESTS systems achievements physics render3d run helpers parts world3d nav3d depth3d brush3d repeat3d
-        props3d props3d_skin mech3d hud_parts viewmodel3d doors3d pickups3d hazards3d projectiles3d walker3d units3d events3d defaults land3d perf lights3d water3d names poly2d dvec3 kepler orbit3d eyeview input fog2d
-        sphere3d blackhole3d wormhole3d shine3d depth3d_blend depth3d_ao depth3d_volume depth3d_points field3d
+set(PERDIA_ENGINE_TESTS_PER_GAME systems input achievements core launch front helpers slots slot_list run parts players
+        title screens_menus screens_pages
+        world_open)
+set(PERDIA_ENGINE_TESTS systems achievements physics render3d run players tape helpers budget parts world3d nav3d depth3d brush3d repeat3d pmove3d_swim
+        props3d props3d_skin props3d_hulls mech3d hud_parts viewmodel3d doors3d links3d lifts3d pickups3d hazards3d projectiles3d walker3d walker3d_kinds crowd3d units3d events3d defaults land3d perf lights3d water3d names poly2d dvec3 kepler orbit3d eyeview input fog2d
+        sphere3d blackhole3d wormhole3d shine3d depth3d_blend depth3d_ao depth3d_volume depth3d_points depth3d_particles depth3d_lens depth3d_glow depth3d_lamp_shadow depth3d_decals kepler_cloud3d field3d
         gpu_compute fft neighbours
         pick3d
         uiview rig3d planet_cam3d
         tilemap_minimap
         route
-        speedfx3d farscale3d vast3d flight3d sdf3d sfx
+        speedfx3d farscale3d vast3d flight3d sdf3d sfx sound3d
         habitat3d
         skin3d
         launch
@@ -425,15 +483,28 @@ set(PERDIA_ENGINE_TESTS systems achievements physics render3d run helpers parts 
         front core
         title screens_menus screens_pages screen_parts
         people2d
-        journal pack
-        noise3d jobs lathe3d facet3d building3d mesh_anchored gpu_written depth3d_model depth3d_surface depth3d_air depth3d_sea depth3d_clouds planet3d planet_surface3d gltf_write png_write
+        journal items recipes item_screen
+        noise3d jobs lathe3d facet3d building3d mesh_anchored gpu_written depth3d_model depth3d_surface depth3d_air depth3d_sea depth3d_clouds planet3d planet_surface3d gltf_write png_write picture_check
         sdffont
         ui_drag
         ui ui_screen ui_backdrop ui_live ui_graph ui_panel ui_teach ui_scroll ui_number
         formula ui_formula
         level3d_text level3d_format
         cityplan town3d traffic flora3d
-        depth3d_ground)
+        rigid3d rigid3d_world
+        blocklight3d blocklight3d_flow
+        depth3d_ground
+        describe world_open
+        probe3d probe3d_read
+        block3d block3d_blob
+        dayclock spawn3d
+        binfile
+        regions regions_crash
+        chunkstore
+        worldrec
+        block3d_stream block3d_chunkstore blocklight3d_stream
+        block3d_rays block3d_mesh block3d_origin
+        blockpath3d)
 
 # A Debug build optimises the engine's few heavy METHOD files (the lit 3D
 # pass and its shapes, which run over every vertex of a 3D frame, the PNG
@@ -447,17 +518,23 @@ if(PERDIA_ENGINE_FAST_DEBUG)
             src/render3d/depth3d.c
             src/render3d/depth3d_blend.c
             src/render3d/depth3d_volume.c
+            src/render3d/depth3d_volume_optics.c
             src/render3d/depth3d_mesh.c    # every instance a call (tens of thousands of points: a host's particles)
             src/render3d/depth3d_cull.c    # and every instance culled
+            src/render3d/block3d_mesh.c    # every face of a block world's sections (render3d/block3d_mesh.h)
+            src/render3d/depth3d_blocks_draw.c   # and every section culled each frame
             src/render3d/depth3d_detail.c
             src/render3d/depth3d_surface.c
             src/render3d/depth3d_lights.c
+            src/render3d/depth3d_lamp_shadow_gpu.c   # every streamed casting triangle summed while a lamp casts
             src/render3d/shape3d.c
             src/render3d/props3d.c
             src/render3d/props3d_build.c
             src/render3d/props3d_skin.c
             src/render3d/props3d_fittings.c
             src/render3d/props3d_wreck.c
+            src/render3d/props3d_hulls.c
+            src/render3d/props3d_hulls_fittings.c
             src/render3d/mech3d.c
             src/render3d/mech3d_walker.c
             src/render3d/mech3d_crawler.c
@@ -468,6 +545,12 @@ if(PERDIA_ENGINE_FAST_DEBUG)
             src/render3d/planet3d_build.c
             src/render/texture_array.c
             src/render/texture.c
+            src/render3d/probe3d_scene.c   # the probe bake's rays (millions a bake)
+            src/render3d/probe3d_sums.c
+            src/render3d/probe3d_bake.c
+            src/systems/chunk_sample.c     # made-up block columns: thousands in a test, a few each frame in a lab
+            src/systems/binfile.c          # the checksum of every saved byte
+            src/core/lz4_impl.c
             PROPERTIES COMPILE_OPTIONS "$<$<CONFIG:Debug>:-O2>")
 endif()
 
@@ -559,6 +642,7 @@ set(PERDIA_SHADERS
         assets/shaders/engine_depth3d.frag
         assets/shaders/engine_shadow3d.vert
         assets/shaders/engine_shadow3d.frag
+        assets/shaders/engine_shadow3d_clear.vert   # a tile of the lamps' shadow atlas cleared (render3d/depth3d_lamp_shadow.h)
         assets/shaders/engine_depth3d_mesh.vert   # retained meshes, instanced (render3d/depth3d_mesh.h)
         assets/shaders/engine_shadow3d_mesh.vert
         assets/shaders/engine_depth3d_terrain.vert   # the ground kept on the GPU (render3d/depth3d_terrain.h)
@@ -569,14 +653,39 @@ set(PERDIA_SHADERS
         assets/shaders/engine_depth3d_blend.frag
         assets/shaders/engine_volume3d.vert   # volumes: ray-marched 3D textures in a box (render3d/depth3d_volume.h)
         assets/shaders/engine_volume3d.frag
+        assets/shaders/engine_volume3d_up.frag     # ... a volume marched small, drawn full size
+        assets/shaders/engine_volume3d_light.comp  # ... a lit medium's light texture
+        assets/shaders/engine_volume3d_march.comp  # ... a volume marched at 2 x 2 or 4 x 4 pixels
         assets/shaders/engine_points3d.vert   # point sets: points of light read from a GPU buffer (render3d/depth3d_points.h)
         assets/shaders/engine_points3d.frag
+        assets/shaders/engine_lines3d.vert    # ... and a set drawn as LINES: runs of points joined, a band facing the eye
+        assets/shaders/engine_lines3d.frag
+        assets/shaders/engine_kepler3d.comp   # a cloud of small bodies placed on their orbits at a date (render3d/kepler_cloud3d.h)
+        assets/shaders/engine_particles3d.comp   # particles stepped, collided and written as blended quads (render3d/depth3d_particles.h)
+        assets/shaders/engine_lens3d_meter.comp  # the lens's histogram of the lit picture (render3d/depth3d_lens.h)
+        assets/shaders/engine_lens3d_adapt.comp  # ... and its exposure adapted to it, once a frame
+        assets/shaders/engine_lens3d_apply.frag  # ... and laid on the picture (a multiplying blend)
+        assets/shaders/engine_lens3d_glow_down.frag  # the lens's own glow: a step down its chain of halves (render3d/depth3d_glow.c)
+        assets/shaders/engine_lens3d_glow_up.frag    # ... and a step up, mixed into the bigger level or the picture
         assets/shaders/engine_depth3d_field.vert   # height fields: water in a tank, a map, read from a GPU buffer (render3d/depth3d_field.h)
         assets/shaders/engine_depth3d_field.frag
         assets/shaders/engine_depth3d_alpha.frag
         assets/shaders/engine_depth3d_model.vert   # textured models (render3d/depth3d_model.h)
         assets/shaders/engine_depth3d_model.frag
+        assets/shaders/engine_depth3d_model_cut.frag      # ... their cut-out copies (a mask, a screen door)
         assets/shaders/engine_shadow3d_model.vert
+        assets/shaders/engine_shadow3d_model_cut.frag    # ... and those copies' cut-out shadows
+        assets/shaders/engine_depth3d_block.vert         # a block world's sections (render3d/depth3d_blocks.h): opaque,
+        assets/shaders/engine_depth3d_block.frag
+        assets/shaders/engine_depth3d_block_cut.frag     # ... cut out (leaves, gratings, plants),
+        assets/shaders/engine_depth3d_block_clear.frag   # ... clear (water, glass), blended
+        assets/shaders/engine_shadow3d_block.vert        # ... in the shadow maps and the lamps' tiles
+        assets/shaders/engine_shadow3d_block_cut.frag    # ... with their cut-outs' holes
+        assets/shaders/engine_block3d_wire.frag          # ... and the edges of their quads (the wireframe)
+        assets/shaders/engine_depth3d_model_skin.vert   # textured models that bend (render3d/depth3d_model_skin.h)
+        assets/shaders/engine_shadow3d_model_skin.vert
+        assets/shaders/engine_depth3d_model_morph.vert   # textured models whose shape changes (render3d/depth3d_model_morph.h)
+        assets/shaders/engine_shadow3d_model_morph.vert
         assets/shaders/engine_depth3d_skin.vert    # skinned copies: people and animals (render3d/skin3d.h)
         assets/shaders/engine_shadow3d_skin.vert
         assets/shaders/engine_fft_lines.comp         # one axis of a Fourier transform (render/gpu_fft.h): lines to 1024
@@ -585,11 +694,17 @@ set(PERDIA_SHADERS
         assets/shaders/engine_scan.comp              # one level of a prefix sum (render/gpu_scan.h)
         assets/shaders/engine_neighbours.comp        # a neighbour grid's build: clear, count, scatter (render/gpu_neighbours.h)
         assets/shaders/engine_neighbours_list.comp   # ... a search through it: the check's and the timing's
+        assets/shaders/engine_probe3d_trace.comp     # the probe bake's rays (render3d/probe3d_gpu.h)
+        assets/shaders/engine_probe3d_direct.comp    # ... a layer's direct light at each hit
+        assets/shaders/engine_probe3d_pass.comp      # ... one pass of a layer: each probe from its rays
+        assets/shaders/engine_probe3d_mix.comp       # the probes' layers mixed as lit now: what the lit pass reads
 )
 # Files the shaders above #include (GL_GOOGLE_include_directive, found beside
 # the including file): not compiled alone, but a change to one recompiles all.
 set(PERDIA_SHADER_INCLUDES
         assets/shaders/engine_lit3d.glsl       # the lit pass's light and air (engine_depth3d.frag, engine_depth3d_model.frag)
+        assets/shaders/engine_pbr3d.glsl       # the models' material sums (render3d/depth3d_model.h): also compiled as C by its test
+        assets/shaders/engine_depth3d_model_shade.glsl   # the models' look, opaque and cut out (engine_depth3d_model.frag, _cut.frag)
         assets/shaders/engine_terrain3d.glsl
         assets/shaders/engine_water3d.glsl
         assets/shaders/engine_field3d.glsl       # a height field's block and sums: the lift, the caustic (render3d/depth3d_field.h)
@@ -598,13 +713,30 @@ set(PERDIA_SHADER_INCLUDES
         assets/shaders/engine_air3d.glsl         # a planet's air, ground to orbit (render3d/depth3d_air.h): the fragment side
         assets/shaders/engine_air3d_walk.glsl    # ... and its walk, shared with the lit pass's vertex shaders
         assets/shaders/engine_skin3d.glsl        # skinning, shared by the two skinned vertex shaders (render3d/skin3d.h)
+        assets/shaders/engine_morph3d.glsl       # morph targets, shared by the two morphing model shaders (render3d/depth3d_model_morph.h)
         assets/shaders/engine_sea3d.glsl         # a planet's sea seen through its water (render3d/depth3d_sea.h)
         assets/shaders/engine_clouds3d.glsl      # a planet's cloud deck (render3d/depth3d_clouds.h): coverage, ...
         assets/shaders/engine_clouds3d_walk.glsl # ... the walk along a pixel's ray, the shadow
+        assets/shaders/engine_volume3d_block.glsl  # a volume's blocks (render3d/depth3d_volume.h)
+        assets/shaders/engine_volume3d_march.glsl  # ... its march: glow, ramp, lit medium
         assets/shaders/engine_clouds3d_sky.glsl  # ... in the sky's pixels, with the twilight's glow and the stars by night
         assets/shaders/engine_ground3d.glsl      # close-up detail on natural ground (render3d/depth3d_ground.h)
         assets/shaders/engine_fft_lines.glsl     # one axis of a Fourier transform, both tile sizes (render/gpu_fft.h)
+        assets/shaders/engine_kepler3d.glsl      # a body's place by Kepler's equation and its light (render3d/kepler_cloud3d.h): also compiled as C by its test
+        assets/shaders/engine_particles3d.glsl   # a particle's sums (render3d/depth3d_particles.h): also compiled as C by the engine (depth3d_particles_sums.c)
+        assets/shaders/engine_lens3d.glsl        # the lens's metering and adaptation sums (render3d/depth3d_lens.h): also compiled as C by its test
+        assets/shaders/engine_lens3d_glow.glsl   # the lens's own glow's weights (render3d/depth3d_glow.c): also compiled as C by its test
+        assets/shaders/engine_lamp_shadow3d.glsl # the lamps' shadows' sums (render3d/depth3d_lamp_shadow.h): also compiled as C by the engine
+        assets/shaders/engine_decals3d.glsl      # decals read by the lit pass's pixels (render3d/depth3d_decals.h)
+        assets/shaders/engine_decals3d_sums.glsl # ... a decal's box, fades and profiles: also compiled as C by the engine
+        assets/shaders/engine_sky3d.glsl         # the lit pass's two skies, space's and a planet's (engine_depth3d.frag)
         assets/shaders/engine_neighbours.glsl    # a neighbour grid's cells and its search loop (render/gpu_neighbours.h): games' and hosts' shaders include it too
+        assets/shaders/engine_probe3d.glsl       # the probes' sums: rays, a ray's light, the sampling rule (render3d/probe3d.h): also compiled as C by the engine (probe3d_sums.c)
+        assets/shaders/engine_probe3d_bake.glsl  # ... the bake's uniforms and a probe's place, for its three compute shaders
+        assets/shaders/engine_probe3d_read.glsl  # ... the lit pass's pixels reading a bound block (render3d/depth3d_probes.h)
+        assets/shaders/engine_depth3d_block_shade.glsl   # a block world's look and light (render3d/depth3d_blocks.h)
+        assets/shaders/engine_block3d_cut.glsl   # ... its cut-outs' shapes and its own noise, shared with their shadows
+        assets/shaders/engine_block3d_place.glsl # ... where its patterns are drawn from, far from the start (the world place, wrapped)
 )
 list(TRANSFORM PERDIA_SHADER_INCLUDES PREPEND ${CMAKE_CURRENT_SOURCE_DIR}/ OUTPUT_VARIABLE PERDIA_SHADER_INCLUDE_PATHS)
 set_property(GLOBAL PROPERTY PERDIA_SHADER_INCLUDE_PATHS ${PERDIA_SHADER_INCLUDE_PATHS})   # perdia_add_shader's, from any folder
@@ -842,6 +974,36 @@ if(GIT_FOUND AND EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/.git)
 endif()
 message(STATUS "PerDia Engine ${PROJECT_VERSION}, commit ${PERDIA_ENGINE_COMMIT}, in ${CMAKE_CURRENT_SOURCE_DIR}")
 
+# Outside libraries (PERDIA_GAME_LIBRARY_DIRS, PERDIA_GAME_LIBRARIES,
+# PERDIA_GAME_INCLUDE_DIRS in a game's game.cmake): code that is not the
+# engine's, built with the game and linked into the game's own library
+# (perdia_core_<id>), so the program and its tests see it. Decided 2026-12-19:
+# the engine's own library targets (perdia, perdia_shared) never link one, and
+# the engine names none; only a game that asks for a library gets it.
+#
+# perdia_outside_dir(<id> <variable> <folder>) puts <folder> (a CMake project)
+# into this build with add_subdirectory, ONCE however many games name it, and
+# sets <result> to its absolute path. It is built with its own flags (this
+# file's warning flags are set per target, and never reach it) and as a
+# SYSTEM directory, so its headers do not warn in the game's zero-warning build.
+function(perdia_outside_dir game variable folder result)
+    get_filename_component(abs "${folder}" ABSOLUTE BASE_DIR "${PERDIA_GAME_DIR}")
+    if(NOT EXISTS "${abs}/CMakeLists.txt")
+        message(FATAL_ERROR "${game}: ${variable}: ${folder} is not a CMake project (no CMakeLists.txt at ${abs}). "
+                "A path is relative to the game's folder (${PERDIA_GAME_DIR}) or absolute.")
+    endif()
+    get_property(done GLOBAL PROPERTY PERDIA_OUTSIDE_DIRS)
+    if(NOT abs IN_LIST done)
+        # A binary folder of its own: the folder's name, and a short hash of its path (two folders may share a name).
+        string(SHA256 hash "${abs}")
+        string(SUBSTRING "${hash}" 0 8 hash)
+        get_filename_component(name "${abs}" NAME)
+        add_subdirectory("${abs}" "${CMAKE_CURRENT_BINARY_DIR}/outside/${name}-${hash}" SYSTEM)
+        set_property(GLOBAL APPEND PROPERTY PERDIA_OUTSIDE_DIRS "${abs}")
+    endif()
+    set(${result} "${abs}" PARENT_SCOPE)
+endfunction()
+
 function(perdia_add_game dir)
     get_filename_component(dir "${dir}" ABSOLUTE BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
     unset(PERDIA_GAME_NEEDS_ENGINE)
@@ -855,7 +1017,13 @@ function(perdia_add_game dir)
     unset(PERDIA_GAME_SHADERS)          # optional: the game's own GLSL shaders (relative to its folder), compiled beside the engine's
     unset(PERDIA_GAME_SLOW_TESTS)       # optional: the names in PERDIA_GAME_TESTS that take over a second: they get the ctest label "slow" (the quick tier skips them)
     unset(PERDIA_GAME_TIDY_TESTS)       # optional: ON = the tidy target analyses the game's tests/*.c too (TD-019)
+    unset(PERDIA_GAME_PICTURES)         # optional: the game's views file (relative to its folder): its pictures checked against approved ones (<id>.pictures)
+    unset(PERDIA_GAME_APPROVED)         # optional: the folder of its approved pictures (relative to its folder; default approved)
     unset(PERDIA_GAME_BAKE_TEXT)        # optional: text files baked into the program, pairs "<file> <C name>" (perdia_bake_text)
+    unset(PERDIA_GAME_LIBRARY_DIRS)     # optional: folders of CMake projects (relative to the game's folder, or absolute) built with the game: an outside library's sources
+    unset(PERDIA_GAME_LIBRARIES)        # optional: what the game's library, program and tests link: targets (from the folders above), or the absolute path of a built library
+    unset(PERDIA_GAME_INCLUDE_DIRS)     # optional: more include folders (relative to the game's folder, or absolute), as system headers: for a library already built
+    unset(PERDIA_GAME_LIBRARY_NEEDS)    # optional: pairs "<a folder of PERDIA_GAME_LIBRARY_DIRS, as written> <version>": its project() VERSION must be at least that
     set(PERDIA_GAME_DIR ${dir})         # for game.cmake: the game's own folder
     # A build folder keeps PERDIA_GAMES from when it was made (a CACHE value), so
     # a folder named there may since have gone (the three starters, 0.38): say
@@ -877,6 +1045,56 @@ function(perdia_add_game dir)
                 "Update that engine (CHANGELOG.md says what each version changed), or point PERDIA_ENGINE_DIR at a newer one.")
     endif()
     set(id ${PERDIA_GAME_ID})
+    # Outside libraries: add each folder once, then check what the game links
+    # and the versions it needs, before anything is built (every message names
+    # the game, the variable and the path).
+    set(outside_dirs "")      # the folders as written ...
+    set(outside_abs "")       # ... and, at the same places, their absolute paths
+    foreach(folder ${PERDIA_GAME_LIBRARY_DIRS})
+        perdia_outside_dir(${id} PERDIA_GAME_LIBRARY_DIRS "${folder}" abs)
+        list(APPEND outside_dirs "${folder}")
+        list(APPEND outside_abs "${abs}")
+    endforeach()
+    set(outside_links "")
+    foreach(lib ${PERDIA_GAME_LIBRARIES})
+        if(lib MATCHES "^-" OR TARGET ${lib})
+            list(APPEND outside_links ${lib})
+        elseif(IS_ABSOLUTE "${lib}" AND EXISTS "${lib}")
+            list(APPEND outside_links "${lib}")
+        else()
+            message(FATAL_ERROR "${id}: PERDIA_GAME_LIBRARIES: ${lib} is not a target (none of that name is made by "
+                    "PERDIA_GAME_LIBRARY_DIRS or the game.cmake) and not the absolute path of a library file.")
+        endif()
+    endforeach()
+    set(outside_includes "")
+    foreach(folder ${PERDIA_GAME_INCLUDE_DIRS})
+        get_filename_component(abs "${folder}" ABSOLUTE BASE_DIR "${dir}")
+        if(NOT IS_DIRECTORY "${abs}")
+            message(FATAL_ERROR "${id}: PERDIA_GAME_INCLUDE_DIRS: ${folder} is not a folder (looked at ${abs}).")
+        endif()
+        list(APPEND outside_includes "${abs}")
+    endforeach()
+    list(LENGTH PERDIA_GAME_LIBRARY_NEEDS needs_count)
+    math(EXPR needs_odd "${needs_count} % 2")
+    if(needs_odd)
+        message(FATAL_ERROR "${id}: PERDIA_GAME_LIBRARY_NEEDS holds pairs, a folder and a version each; it has ${needs_count} words")
+    endif()
+    set(needs ${PERDIA_GAME_LIBRARY_NEEDS})
+    while(needs)
+        list(POP_FRONT needs needs_folder needs_version)
+        if(NOT needs_folder IN_LIST outside_dirs)
+            message(FATAL_ERROR "${id}: PERDIA_GAME_LIBRARY_NEEDS: ${needs_folder} is not in PERDIA_GAME_LIBRARY_DIRS "
+                    "(write it as it is written there).")
+        endif()
+        list(FIND outside_dirs "${needs_folder}" needs_at)
+        list(GET outside_abs ${needs_at} needs_abs)
+        get_directory_property(found_version DIRECTORY "${needs_abs}" DEFINITION PROJECT_VERSION)
+        if(NOT found_version OR found_version VERSION_LESS needs_version)
+            message(FATAL_ERROR "${id} needs ${needs_folder} ${needs_version} or later (PERDIA_GAME_LIBRARY_NEEDS in its game.cmake), "
+                    "but ${needs_abs} is ${found_version}.")
+        endif()
+        message(STATUS "${id}: ${needs_folder} ${found_version} (needs ${needs_version})")
+    endwhile()
     set(out ${CMAKE_CURRENT_BINARY_DIR}/${id})
     set(core perdia_core_${id})
     list(TRANSFORM PERDIA_GAME_SOURCES PREPEND ${dir}/)
@@ -974,6 +1192,13 @@ function(perdia_add_game dir)
     endif()
     # 'm' is the C maths library (sin, pow, exp...), separate on Linux.
     target_link_libraries(${core} PUBLIC SDL3::SDL3 m)
+    # The game's outside libraries: PUBLIC, so the program and the tests that link ${core} see them.
+    if(outside_links)
+        target_link_libraries(${core} PUBLIC ${outside_links})
+    endif()
+    if(outside_includes)
+        target_include_directories(${core} SYSTEM PUBLIC ${outside_includes})
+    endif()
     perdia_target_settings(${core})
 
     # sanitizer_suppressions.c is compiled straight into each EXECUTABLE, not
@@ -1140,11 +1365,54 @@ function(perdia_add_game dir)
             PASS_REGULAR_EXPRESSION "tuning_bad\\.cfg:[0-9]+: unknown name 'no_such_number'")
     # No file or function may grow past the size limits (tools/check_sizes.py).
     add_test(NAME ${id}.sizes COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_sizes.py ${dir})
+    # Budgets as tests (tools/budgets.cfg, tools/budget.py): a test for each scene of this game's program, in the
+    # builds that have the scenes (a Debug build, or PERDIA_MEDIA). Counts and bytes are judged by the quick test
+    # <id>.budget.<scene>; times by <id>.budget_time.<scene> (label slow), only on the machine the file names.
+    # Both run the scene on the GPU and are skipped (exit 77) with none.
+    set(budget_file ${CMAKE_CURRENT_SOURCE_DIR}/tools/budgets.cfg)
+    if(PERDIA_ENGINE_CHECKS AND EXISTS ${budget_file} AND (CMAKE_BUILD_TYPE STREQUAL "Debug" OR PERDIA_MEDIA))
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${budget_file})
+        file(STRINGS ${budget_file} budget_scene_lines REGEX "^scene ")
+        foreach(line ${budget_scene_lines})
+            separate_arguments(words UNIX_COMMAND "${line}")
+            list(GET words 1 budget_scene)
+            list(GET words 2 budget_program)
+            if(budget_program STREQUAL id)
+                add_test(NAME ${id}.budget.${budget_scene} COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/budget.py
+                         check ${CMAKE_BINARY_DIR} ${budget_scene} --file ${budget_file})
+                add_test(NAME ${id}.budget_time.${budget_scene} COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/budget.py
+                         check ${CMAKE_BINARY_DIR} ${budget_scene} --file ${budget_file} --times)
+                set_tests_properties(${id}.budget.${budget_scene} PROPERTIES SKIP_RETURN_CODE 77 RESOURCE_LOCK perdia_gpu_window)
+                set_tests_properties(${id}.budget_time.${budget_scene} PROPERTIES SKIP_RETURN_CODE 77 LABELS slow RESOURCE_LOCK perdia_gpu_window)
+            endif()
+        endforeach()
+    endif()
     # A game's shots file (docs/media/shots.cfg: its README's pictures and
     # clips, tools/capture_media.py) must read cleanly. Only if it has one.
     if(EXISTS ${dir}/docs/media/shots.cfg)
         add_test(NAME ${id}.shots COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/capture_media.py
                  --check ${dir}/docs/media/shots.cfg)
+    endif()
+
+    # A game's picture checks (core/picture_check.h, tests/picture_run.c): each
+    # view of its views file rendered as a steady snapshot run and compared with
+    # its approved picture, <approved>/<GPU backend>/<view>.png. Approving is
+    # PERDIA_APPROVE=<view>|all on the test. Skipped (77) with no GPU, in a
+    # build without snapshot runs, or when no picture is approved for the
+    # backend. One GPU run at a time (RESOURCE_LOCK), and slow: about two
+    # seconds a view.
+    if(PERDIA_GAME_PICTURES)
+        if(NOT TARGET perdia_picture_check)
+            add_executable(perdia_picture_check tests/picture_run.c src/core/sanitizer_suppressions.c)
+            target_link_libraries(perdia_picture_check PRIVATE perdia)
+            perdia_target_settings(perdia_picture_check)
+        endif()
+        if(NOT PERDIA_GAME_APPROVED)
+            set(PERDIA_GAME_APPROVED approved)
+        endif()
+        add_test(NAME ${id}.pictures COMMAND perdia_picture_check ${dir}/${PERDIA_GAME_PICTURES} $<TARGET_FILE:${PERDIA_GAME_EXE}>
+                 ${dir}/${PERDIA_GAME_APPROVED} ${out}/pictures WORKING_DIRECTORY ${out})
+        set_tests_properties(${id}.pictures PROPERTIES SKIP_RETURN_CODE 77 LABELS "slow;pictures" RESOURCE_LOCK perdia_gpu_window TIMEOUT 600)
     endif()
 
     # For the lists below (a function's variables vanish when it returns;
@@ -1177,6 +1445,26 @@ if(PERDIA_ENGINE_CHECKS)
     # does not need, and every file in src/ is in exactly one part's list above
     # (tools/check_parts.py; --list prints each header's part).
     add_test(NAME engine.parts COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_parts.py)
+    # Every description (core/describe.h) names each field of its struct, by
+    # name: a field added to a struct and not to its description is found even
+    # where it hides in padding desc_check cannot see (tools/check_describe.py).
+    add_test(NAME engine.describe_names COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_describe.py)
+    # The engine's MCP server (tools/perdia_mcp.py), spoken to over pipes by a test client
+    # (tests/check_mcp_server.py): the protocol's two openings, its errors, refused arguments, a
+    # time-out and a cancellation, every tool against a fake game and stub cmake and ctest (no window,
+    # no GPU). Then, in the engine's own build with halls and labs: a dump, a why, a playtest and its
+    # replay against halls (slow), and one hidden snapshot of a lab (slow, the GPU).
+    add_test(NAME engine.mcp_server COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_mcp_server.py
+             quick --work ${CMAKE_CURRENT_BINARY_DIR}/mcp_check)
+    if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR AND "halls" IN_LIST PERDIA_GAMES AND "labs" IN_LIST PERDIA_GAMES)
+        add_test(NAME engine.mcp_server_halls COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_mcp_server.py
+                 halls --build ${CMAKE_BINARY_DIR})
+        add_test(NAME engine.mcp_server_snapshot COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_mcp_server.py
+                 snapshot --build ${CMAKE_BINARY_DIR})
+        set_tests_properties(engine.mcp_server_halls engine.mcp_server_snapshot PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 600)
+        set_tests_properties(engine.mcp_server_halls PROPERTIES LABELS slow)
+        set_tests_properties(engine.mcp_server_snapshot PROPERTIES LABELS "slow;pictures" RESOURCE_LOCK perdia_gpu_window)
+    endif()
     # The documents hold: every relative link in docs/ and the top-level .md files
     # resolves, every snippet marked <!-- from: path --> is verbatim in that file,
     # and the guide's contents table lists each chapter's titles (tools/check_docs.py).
@@ -1189,13 +1477,27 @@ if(PERDIA_ENGINE_CHECKS)
     add_test(NAME engine.api_index_parse COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_api_index.py)
     # tools/new_game.py makes game repositories from the starter (starter/):
     # every file there, no starter name left, a second run refused, and CMake
-    # configures the new game against this engine (tests/check_new_game.py).
+    # configures the new game against this engine (tests/check_new_game.py);
+    # with --host a viewer from the host starter (host_starter/), configured,
+    # built and its tests run; with --science projects that link PerDia
+    # Science, configured when a copy of it is found.
     # Only in the engine's own build: a game's build does not test the engine's tools.
     if(PERDIA_SLOW_CHECKS AND CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
         add_test(NAME engine.new_game COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_new_game.py
                  --work ${CMAKE_CURRENT_BINARY_DIR}/new_game_check --cmake ${CMAKE_COMMAND}
                  --generator ${CMAKE_GENERATOR} --make-program ${CMAKE_MAKE_PROGRAM} --cc ${CMAKE_C_COMPILER})
-        set_tests_properties(engine.new_game PROPERTIES TIMEOUT 300)   # about a second: two configures side by side
+        set_tests_properties(engine.new_game PROPERTIES TIMEOUT 900)   # a few seconds to minutes: configures side by side, and a viewer built (the engine's library once more)
+    endif()
+    # A game that links a library that is not the engine's (PERDIA_GAME_LIBRARY_DIRS,
+    # PERDIA_GAME_LIBRARIES, PERDIA_GAME_INCLUDE_DIRS in its game.cmake): a stub
+    # library built and called from a game's test, the configure's refusals, one
+    # folder named by two games, and PerDia Science when a copy is found
+    # (tests/check_outside_libs.py). It compiles a game's library: the slow tier.
+    if(PERDIA_SLOW_CHECKS AND CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+        add_test(NAME engine.outside_libs COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_outside_libs.py
+                 --work ${CMAKE_CURRENT_BINARY_DIR}/outside_libs_check --cmake ${CMAKE_COMMAND}
+                 --generator ${CMAKE_GENERATOR} --make-program ${CMAKE_MAKE_PROGRAM} --cc ${CMAKE_C_COMPILER})
+        set_tests_properties(engine.outside_libs PROPERTIES TIMEOUT 900)
     endif()
     # A host OUTSIDE the engine (tests/data/outside_host: a project of its own
     # that includes the engine with add_subdirectory, builds no game and
@@ -1341,6 +1643,13 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     perdia_add_host(perdia_view FOLDER view SHADERS INCLUDES view gen
                   SOURCES view/main.c view/view_camera.c view/view_planet.c view/view_export.c view/view_hud.c view/view_tour.c
                           gen/gen_planet.c)
+    # The host starter (host_starter/: one lit object, an orbit camera, a
+    # clock and a readout), which tools/new_game.py --host copies into a new
+    # viewer's repository: built and tested here so a change to the engine
+    # that breaks it is seen at once. host.cmake makes its program
+    # (<build>/starter_host/), its library of the pure part and its headless
+    # test, as it does in a project made from it.
+    include(host_starter/host.cmake)
     # The host runtime's input, ticks and loop, headless (tests/test_host.c),
     # linked with perdia alone: a host needs no game.
     if(PERDIA_ENGINE_CHECKS)
@@ -1373,6 +1682,61 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
         target_compile_definitions(test_engine_host_audio PRIVATE PERDIA_VOICE_CLIP="${CMAKE_CURRENT_SOURCE_DIR}/labs/data/lab_voice.ogg")
         perdia_target_settings(test_engine_host_audio)
         add_test(NAME engine.host_audio COMMAND test_engine_host_audio)
+        # The mixer core (audio/mixer.h) under both fronts: the music channel's loops, crossfades,
+        # pause and layer, a streamed file (the lab's clip), the duck over music, the same buffer
+        # through a game's front and a host's, and no allocation in the mix. Offline: no device.
+        add_executable(test_engine_mixer tests/test_mixer.c src/core/sanitizer_suppressions.c)
+        target_link_libraries(test_engine_mixer PRIVATE perdia)
+        target_compile_definitions(test_engine_mixer PRIVATE PERDIA_VOICE_CLIP="${CMAKE_CURRENT_SOURCE_DIR}/labs/data/lab_voice.ogg")
+        perdia_target_settings(test_engine_mixer)
+        add_test(NAME engine.mixer COMMAND test_engine_mixer)
+        # The pieces a host's world is made of, each linked with perdia alone (none needs a game): names in
+        # the world (ui/ui_names.h), smears of fast movers (render3d/smear3d.h), the two cameras
+        # (render3d/orbitcam3d.h, render3d/ballcam3d.h), a note of pure tones and the ready-made materials
+        # (audio/tone_note.h, render3d/material3d.h), and a narrated clip's name, words and pauses
+        # (audio/narration_name.h, audio/transcript.h, audio/voice_pace.h: the vectors in tests/data that
+        # tools/narration_bake.py is held to as well).
+        foreach(t ui_names smear3d orbitcam3d ballcam3d tone_note material3d narration_text gltf_read gltf_pose
+                  gltf_anim gltf_ik gltf_morph pbr3d)
+            add_executable(test_engine_${t} tests/test_${t}.c src/core/sanitizer_suppressions.c)
+            target_link_libraries(test_engine_${t} PRIVATE perdia)
+            perdia_target_settings(test_engine_${t})
+            add_test(NAME engine.${t} COMMAND test_engine_${t})
+        endforeach()
+        target_compile_definitions(test_engine_narration_text PRIVATE PERDIA_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/tests/data")
+        # ... and the bake tool's side of the same vectors (tools/narration_bake.py: no program, no clips, no speech model).
+        add_test(NAME engine.narration_bake COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/narration_bake.py vectors)
+    endif()
+endif()
+
+# The glTF models written from code (systems/gltf_samples.h): a tool that
+# writes them into a folder (tools/gltf_samples.c), run by the build into the
+# labs' folder (<build>/labs/models/), where the GLTF lab reads them as a game
+# reads its models. Linked with perdia alone: it needs no game. The engine's
+# own build only (a game's build never makes it).
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+    add_executable(perdia_gltf_samples tools/gltf_samples.c src/core/sanitizer_suppressions.c)
+    target_link_libraries(perdia_gltf_samples PRIVATE perdia)
+    perdia_target_settings(perdia_gltf_samples)
+    # The samples read back by tests/check_glb.py (the standard library alone: a reader
+    # that shares nothing with systems/gltf_read.c).
+    if(PERDIA_ENGINE_CHECKS)
+        add_test(NAME engine.gltf_samples COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_glb.py
+                 samples $<TARGET_FILE:perdia_gltf_samples> ${CMAKE_BINARY_DIR}/gltf_samples_check)
+    endif()
+    if(TARGET perdia_labs)
+        set(lab_models ${CMAKE_BINARY_DIR}/labs/models)
+        add_custom_command(OUTPUT ${lab_models}/box.glb ${lab_models}/bar.glb ${lab_models}/figure.glb ${lab_models}/face.glb
+                                  ${lab_models}/materials.glb
+                           COMMAND perdia_gltf_samples ${lab_models}
+                           DEPENDS perdia_gltf_samples
+                           COMMENT "Writing the glTF samples beside the labs")
+        add_custom_target(perdia_labs_models ALL DEPENDS ${lab_models}/box.glb ${lab_models}/bar.glb ${lab_models}/figure.glb
+                          ${lab_models}/face.glb ${lab_models}/materials.glb)
+        add_dependencies(perdia_labs perdia_labs_models)
+        if(TARGET test_labs_labs)   # the labs' tests read the figure too (the ANIMATION lab's World plays its clips)
+            add_dependencies(test_labs_labs perdia_labs_models)
+        endif()
     endif()
 endif()
 
@@ -1478,6 +1842,8 @@ if(CLANG_TIDY)
     endif()
     # The vendored stb_vorbis is compiled in its own file: not ours to analyse.
     list(FILTER PERDIA_TIDY_SOURCES EXCLUDE REGEX "stb_vorbis_impl\\.c$")
+    list(FILTER PERDIA_TIDY_SOURCES EXCLUDE REGEX "cgltf_impl\\.c$")   # and cgltf likewise
+    list(FILTER PERDIA_TIDY_SOURCES EXCLUDE REGEX "lz4_impl\\.c$")     # and LZ4
     # Which settings each file is read with. clang-tidy looks for a .clang-tidy in the file's folder, then in each
     # folder above it, and uses the first it finds. The engine's files find this repository's; a game in its own
     # repository usually has none, and clang-tidy would then stop on its files with "no checks enabled". So the
@@ -1549,7 +1915,7 @@ endif()
 # files and projects configured or built on the side. Only those that exist in
 # this build (the full tier adds some) are labelled.
 foreach(t engine.docs engine.api_reference engine.release_files engine.capture_media engine.gen_planet engine.gen_planet_same
-          engine.new_game engine.optional_lists engine.needs_engine_refuses engine.bake_text engine.outside_host)
+          engine.new_game engine.optional_lists engine.needs_engine_refuses engine.bake_text engine.outside_host engine.outside_libs)
     if(TEST ${t})
         set_tests_properties(${t} PROPERTIES LABELS slow)
     endif()

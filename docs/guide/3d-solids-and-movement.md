@@ -10,7 +10,7 @@ example is the worked example (`halls/game/level.c`, `halls/game/world.c`):
 |---|---|
 | `physics/brush3d.h` | `Brush3`: a convex solid made of planes. `brush3_box`, `brush3_cut` (a ramp is a box with a slanted cut), `brush3_prism` (a column), `brush3_face` (a face's corners, for drawing), `brush3_contains`. Box TRACES (`Trace3`): `brush3_trace_begin`, `brush3_trace_clip` per brush, `brush3_trace_finish`; `brush3_trace_may_touch` is the cheap test first. |
 | `physics/mover3d.h` | MOVERS: a brush moved by an offset (a door, a lift). `mover3_clip` and `mover3_contains` on a brush and an offset, or a pool of `Mover3` with `mover3_trace`, `mover3_point_solid`; a hit number of their own (`first_hit + k`, `mover3_index`); `mover3_slide_offset`. |
-| `physics/brushgrid3d.h` | `BrushGrid3`: a grid over the level so a trace tests only the brushes near its move (the same answers as testing all of them, in brush order). `brushgrid3_build` once the level stands, `brushgrid3_trace`; `brushset3_near` and `brushset3_next` for other questions (a point, a box). Up to 1024 brushes. |
+| `physics/brushgrid3d.h` | `BrushGrid3`: a grid over the level so a trace tests only the brushes near its move (the same answers as testing all of them, in brush order). `brushgrid3_build` once the level stands, `brushgrid3_trace`; `brushset3_near` and `brushset3_next` for other questions (a point, a box). Up to 8192 brushes. |
 | `physics/pmove3d.h` | Quake's movement for an upright box (`PmoveBody`): friction, ground and air acceleration (strafe-jumping, bunny-hopping), gravity, jumps, the slide move, steps up and down, crouching, the eye's easing, and free flight (`pmove3_fly`). The world is a TRACE CALLBACK; the numbers are a `PmoveTuning` (`pmove3_default_tuning` for a start). |
 
 ## How a trace works
@@ -40,7 +40,7 @@ enum { MAX_BRUSHES = 512, MAX_DOORS = 8, DOOR_HIT = 1000 };
 typedef struct MyLevel {
     Brush3     brushes[MAX_BRUSHES];
     int        brush_count;
-    BrushGrid3 grid;               /* ~75 KB: keep the level static or in the World, never on the stack */
+    BrushGrid3 grid;               /* ~274 KB: keep the level static or in the World, never on the stack */
     Mover3     doors[MAX_DOORS];
     int        door_count;
 } MyLevel;
@@ -88,3 +88,17 @@ example keeps `pmove3_default_tuning()` in its World: `halls/game/world.c`).
 Numbers that matter: `PmoveTuning.step_height` (stairs higher than this are walls), `max_slope_degrees` (steeper ground
 slides), `air_speed_cap` (small: strafe-jumping works; 0: no air control), `jump_hold_repeats` (bunny-hopping by holding
 JUMP). Tests: `tests/test_brush3d.c`.
+
+## Rigid bodies: things that tumble
+Brushes and the walking body do not turn. For crates that fall over, a heap of barrels, a door on a hinge or a chain,
+`physics/rigid3d.h` is a solver for rigid bodies (boxes, balls, pills, convex hulls), the same on every run. The recipe:
+declare the world's block once with `RIGID3_STORE(bodies, hulls, joints, manifolds)` and `rigid3_init` it; add the level's
+brushes as static bodies with `rigid3_add_brush`, then the bodies and joints; call `rigid3_step` once a tick; draw each body at
+`rigid3_pose` with the tick's blend. A body that stops goes to sleep. Shots: `rigid3_raycast`, then `rigid3_apply_impulse` at the
+hit point. Because the block holds no pointers, a copy of it is a save.
+
+To let the walking body share the world: give `PmoveWorld`'s trace callback a call to `rigid3_trace_box` after the level's
+brushes, and keep the player as a kinematic box in the rigid world (`rigid3_move_kinematic` each tick, with a push limit and a
+category of its own that the walker's traces leave out), a few centimetres wider than the walking box. Standing on a crate:
+`rigid3_point_velocity` gives the speed to carry the player with. What it leaves out is listed in CHANGELOG.md, 0.166. The lab
+`RIGID BODIES` (`labs/game/lab_rigid.c`) and `tests/test_rigid3d_world.c` are worked examples.

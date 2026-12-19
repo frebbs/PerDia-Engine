@@ -84,8 +84,10 @@ bool kv_write_file(const char *path, const char *text, size_t len);
  *     on macOS ~/Library/Application Support/<org>/<app>/; on Windows
  *     %APPDATA%\<org>\<app>\;
  *   - with the environment variable PERDIA_SAVE_DIR set (and not empty):
- *     <PERDIA_SAVE_DIR>/<org>/<app>/, on every system. For a run that must not
- *     read or change the player's own files: tools/capture_media.py gives
+ *     <PERDIA_SAVE_DIR>/<org>/<app>/, on every system: the variable names a
+ *     HOME folder that holds one folder per organisation and application, not
+ *     the save folder itself (the folders under it are created as needed).
+ *     For a run that must not read or change the player's own files: tools/capture_media.py gives
  *     each recording a throwaway folder this way, and a test or a second
  *     profile can do the same (PERDIA_SAVE_DIR=/tmp/try ./perdia_sample).
  * Per game (systems/kvfile_pref.c reads game/game_info.h): not in the

@@ -79,6 +79,7 @@ typedef struct UiSettingsWords {
     const char *volume_master;                       /* "MASTER VOLUME" */
     const char *volume_voice;                        /* "NARRATION VOLUME" */
     const char *volume_sounds;                       /* "SOUNDS VOLUME" */
+    const char *volume_music;                        /* "MUSIC VOLUME" */
     const char *sound_note;                          /* under the sound page */
     const char *large_text;                          /* "LARGE TEXT" */
     const char *reduce_flashing;                     /* "REDUCE FLASHING" */
@@ -112,7 +113,7 @@ bool ui_settings_graphics(Ui *ui, HostSettings *s, const UiSettingsWords *words)
 
 ### `ui_settings_sound`
 
-The SOUND page's pieces on '\*s': the narration's toggle and the three volumes as sliders from 0 to 100, in steps of UI_SETTINGS_VOLUME_STEP. True on the tick one changed.
+The SOUND page's pieces on '\*s': the narration's toggle and the four volumes as sliders from 0 to 100, in steps of UI_SETTINGS_VOLUME_STEP. True on the tick one changed.
 
 ```c
 bool ui_settings_sound(Ui *ui, HostSettings *s, const UiSettingsWords *words);

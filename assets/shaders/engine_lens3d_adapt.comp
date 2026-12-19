@@ -1,0 +1,47 @@
+// =============================================================================
+// assets/shaders/engine_lens3d_adapt.comp: the lens's exposure, adapted to the
+// histogram (render3d/depth3d_lens.h)
+//
+// ONE THREAD, once a frame, after engine_lens3d_meter.comp has counted:
+//   1. the mean of the histogram between its percentiles, the target in stops
+//      (engine_lens3d.glsl: lens3_mean_log, lens3_target_ev);
+//   2. the exposure in force moved towards it by the keeps the CPU worked out
+//      from the ticks that passed (lens3_adapt), or set to it at once when the
+//      CPU says the state is not primed (the first frame, a clock gone back);
+//   3. the state kept in the buffer after the bins, as float bits (float
+//      precision: an adaptation of a hundredth of a stop a tick is not lost
+//      to rounding), the multiplier 2^EV written into the 1 x 1 texture
+//      engine_lens3d_apply.frag lays on the picture;
+//   4. the bins zeroed for the next frame's count.
+// 128 bins read by one thread: a few microseconds, and no order to worry about.
+// =============================================================================
+#version 450
+#extension GL_GOOGLE_include_directive : require
+layout(local_size_x = 1, local_size_y = 1, local_size_z = 1) in;
+
+#include "engine_lens3d.glsl"
+
+// The exposure the apply reads: r = the multiplier 2^EV, g = the EV, b = the target, a = the mean log2.
+layout(set = 1, binding = 0, rgba16f) uniform image2D exposure;
+// The bins (LENS3_BINS), then the state: [LENS3_BINS] the EV in force, [+1] the target, [+2] the mean (float bits).
+layout(std430, set = 1, binding = 1) buffer Bins { uint bins[]; };
+
+layout(set = 2, binding = 0) uniform Adapt {
+    vec4 lens;   // x: the compensation (stops), y, z: the limits (stops), w: 1 if the state is primed
+    vec4 keep;   // x: the share of the gap kept when the exposure rises, y: when it falls, z, w: unused
+};
+
+void main()
+{
+    uint h[LENS3_BINS];
+    for (int i = 0; i < LENS3_BINS; i++) h[i] = bins[i];
+    float mean_log = lens3_mean_log(h);
+    float target = lens3_target_ev(mean_log, lens.x, lens.y, lens.z);
+    float now = lens.w > 0.5 ? uintBitsToFloat(bins[LENS3_BINS]) : target;
+    now = lens3_adapt(now, target, keep.x, keep.y);
+    bins[LENS3_BINS] = floatBitsToUint(now);
+    bins[LENS3_BINS + 1] = floatBitsToUint(target);
+    bins[LENS3_BINS + 2] = floatBitsToUint(mean_log);
+    imageStore(exposure, ivec2(0, 0), vec4(exp2(now), now, target, mean_log));
+    for (int i = 0; i < LENS3_BINS; i++) bins[i] = 0u;
+}

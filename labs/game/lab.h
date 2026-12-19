@@ -53,10 +53,12 @@
 #include <SDL3/SDL_stdinc.h>
 #include "input/input.h"
 #include "render/renderer.h"
+#include "render/font.h"
+#include "render/layer.h"
 #include "game/lab_tick.h"
 
 /* The arena's size in bytes: at least the biggest lab's state. */
-#define LAB_STATE_BYTES (48 * 1024)
+#define LAB_STATE_BYTES (377 * 1024)
 
 /* The open lab's state: a block of bytes, aligned for anything, in which
  * the open lab's own Type lives. (The compiler's strict aliasing rules would
@@ -214,3 +216,44 @@ void lab_bot(LabId id, const LabState *s, Input *in, Uint64 tick);
  * from the first two axes, as input_update does for a real player. */
 void lab_input_begin(Input *in);
 void lab_input_end(Input *in);
+
+/* READOUTS ARE THE INTERFACE. A lab's picture is its scene; the words and
+ * readouts it prints over the scene go to the interface layer (render/layer.h),
+ * so a saved frame (core/snap.h, PERDIA_SNAP_HUD=none) holds the scene alone
+ * and a window shows both. lab_ui_begin puts the following calls in that
+ * layer and returns the layer that was in force; lab_ui_end puts it back:
+ *     const RenderLayer before = lab_ui_begin(r);
+ *     ...renderer_rect, font_draw_text...
+ *     lab_ui_end(r, before);
+ * The lab_text... functions are the font calls of render/font.h with the
+ * same arguments, each one inside its own begin and end. */
+static inline RenderLayer lab_ui_begin(Renderer *r) { return renderer_set_layer(r, RENDER_LAYER_UI); }
+static inline void lab_ui_end(Renderer *r, RenderLayer before) { renderer_set_layer(r, before); }
+
+static inline void lab_text(Renderer *r, const char *text, Vec2 pos, float size, FontAlign align, Color color)
+{
+    const RenderLayer before = lab_ui_begin(r);
+    font_draw_text(r, text, pos, size, align, color);
+    lab_ui_end(r, before);
+}
+
+static inline void lab_face_text(Renderer *r, VecFontFace face, const char *text, Vec2 pos, float size, FontAlign align, Color color)
+{
+    const RenderLayer before = lab_ui_begin(r);
+    font_draw_face_text(r, face, text, pos, size, align, color);
+    lab_ui_end(r, before);
+}
+
+static inline void lab_face_span(Renderer *r, VecFontFace face, const char *text, int length, Vec2 pos, float size, FontAlign align, Color color)
+{
+    const RenderLayer before = lab_ui_begin(r);
+    font_draw_face_span(r, face, text, length, pos, size, align, color);
+    lab_ui_end(r, before);
+}
+
+static inline void lab_styled(Renderer *r, const char *text, Vec2 pos, float size, FontAlign align, const FontStyle *style)
+{
+    const RenderLayer before = lab_ui_begin(r);
+    font_draw_styled(r, text, pos, size, align, style);
+    lab_ui_end(r, before);
+}

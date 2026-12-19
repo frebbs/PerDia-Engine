@@ -24,7 +24,7 @@ THE PATTERN: STORED BLOCKS, NO COMPRESSION. Deflate lets a block hold its bytes 
 
 STREAMING: the rows are copied into blocks of PNG_BLOCK bytes on the stack (about 16 KB), and each full block goes out as one IDAT chunk at once, so nothing the size of the picture is ever allocated.
 
-The alpha channel is dropped: a frame of the game is opaque, and a GPU's alpha after compositing means nothing to a viewer.
+The alpha channel is dropped: a frame of the game is opaque, and a GPU's alpha after compositing means nothing to a viewer. A picture whose alpha means something (a leaf's outline in a model's picture) is written with it when asked (PNG_RGBA_ALPHA: colour type 6, four bytes a pixel).
 
 Ownership: the pixels and the stream are BORROWED for the call; the file of png_write_file is opened and closed inside it. Pure apart from the writing; any thread may call it (no state of its own). Depends on SDL alone.
 
@@ -59,6 +59,7 @@ The order of the four bytes of each pixel handed in: the GPU's frame is BGRA on 
 typedef enum PngOrder {
     PNG_RGBA,
     PNG_BGRA,
+    PNG_RGBA_ALPHA,   /* r, g, b, a, written WITH its alpha (an 8-bit RGBA PNG, colour type 6): a cut-out's picture (systems/gltf_samples.h); png_file_size does not count its fourth byte */
 } PngOrder;
 ```
 

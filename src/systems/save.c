@@ -199,13 +199,17 @@ void save_defaults(SaveData *data)
 int save_settings_hold(Settings *s)
 {
     int held = 0;
-    (void)s;   /* (not read by a game with none of the three switches) */
+    (void)s;   /* (not read by a game with none of the four switches) */
 #ifdef GAME_SETTINGS_NO_GRAPHICS
     s->sprites = true;      /* the pictures a game does load are shown */
     held++;
 #endif
 #ifdef GAME_SETTINGS_NO_BACKGROUND
     s->background = true;
+    held++;
+#endif
+#ifdef GAME_SETTINGS_NO_BLOOM
+    s->bloom = true;        /* the glow stays at its default */
     held++;
 #endif
 #ifdef GAME_SETTINGS_NO_CRT

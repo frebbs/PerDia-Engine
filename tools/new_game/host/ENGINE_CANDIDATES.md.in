@@ -1,0 +1,26 @@
+# Engine candidates
+
+Every project on PerDia Engine is a test of the engine: it finds what the engine is missing. What this viewer builds
+that another project could use is meant to move into PerDia Engine (or, for a model of nature, into PerDia Science);
+this file lists that code, and the gaps found. Moving anything follows that repository's own rules: a branch there, a
+test, a lab, the docs, a CHANGELOG entry. Then this viewer raises `PERDIA_HOST_NEEDS_ENGINE` in `host.cmake`.
+
+Such code is written as an ENGINE CANDIDATE: in its own folder under `app/`, named as it would be in the engine, with
+no includes of this viewer's, caller-owned fixed-size state, engine-style comments and its own tests, so it can be
+moved without rewriting.
+
+## Candidates
+Code of this viewer another project could use. One line each.
+
+| What | Where it is here | Why another project would want it |
+|---|---|---|
+
+## Gaps in the engine
+What the engine lacks or does awkwardly, found while building this viewer.
+
+| The gap | How this viewer works round it | What the engine could offer |
+|---|---|---|
+
+## Moved to the engine
+| What | Engine version | In the engine |
+|---|---|---|

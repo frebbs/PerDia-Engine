@@ -16,6 +16,10 @@
  *                      is known here), then the game's GAME_SCREEN_LAYOUT
  *                      hook (if it names one)
  *   app_screen_draw_part  a GAME part: the game's GAME_SCREEN_DRAW hook
+ *   app_screen_draw_row   a menu row's words: the game's GAME_SCREEN_ROW_DRAW
+ *                      hook (if it names one)
+ *   app_screen_tick    a tick of a screen on top: the game's GAME_SCREEN_TICK
+ *                      hook (if it names one) and the sounds it asks for
  *   app_game_setup     the GameSetup PLAY starts a game with
  *   app_start_setup    starts a game from a GameSetup
  * Declared in core/app.h; apart from app.c, which holds the window, the
@@ -24,6 +28,7 @@
 
 #include "core/app.h"
 
+#include "core/config.h"      /* GAME_TICK_DT: the length of a tick, handed to GAME_SCREEN_TICK */
 #include "core/game_mode.h"   /* game_mode_offered, game_mode_daily_seed */
 #include "core/project.h"     /* project_kind: a world and a campaign turn the arcade parts off */
 #include "game/ship.h"        /* SHIP_COUNT: a world with one craft has no launch screen */
@@ -88,6 +93,19 @@ FrontRoute app_front_chosen(int action, GameSetup *setup)
     (void)action;   /* a game with no rows of its own has no answer to give */
     (void)setup;
     return FRONT_ROUTE_NONE;
+#endif
+}
+
+bool app_front_ask(int action, FrontQuestion *question)
+{
+#ifdef GAME_FRONT_ASK
+    SDL_memset(question, 0, sizeof *question);   /* a hook that fills nothing asks nothing */
+    GAME_FRONT_ASK(action, question);
+    return question->line[0] != '\0';
+#else
+    (void)action;   /* a game with no questions has none to ask */
+    (void)question;
+    return false;
 #endif
 }
 
@@ -198,6 +216,49 @@ void app_screen_draw_part(const App *app, Renderer *r, ScreenId screen, int part
 #endif
 }
 
+bool app_screen_draw_row(const App *app, Renderer *r, ScreenId screen, const MenuRow *row, float time)
+{
+#ifdef GAME_SCREEN_ROW_DRAW
+    return GAME_SCREEN_ROW_DRAW(r, &app->art, screen, row, time);
+#else
+    (void)app; (void)r; (void)screen; (void)row; (void)time;   /* no hook: the engine draws every row */
+    return false;
+#endif
+}
+
+#ifdef GAME_SCREEN_TICK
+/* The game's hook as a function with the engine's types: the game's header
+ * names its function with an int for the screen. */
+static void screen_tick_game(ScreenId screen, float time, float dt, ScreenSounds *sounds)
+{
+    GAME_SCREEN_TICK(screen, time, dt, sounds);
+}
+static ScreenTickHook screen_tick_hook = screen_tick_game;
+#else
+static ScreenTickHook screen_tick_hook = NULL;   /* no hook: the screens play only their own sounds */
+#endif
+
+ScreenTickHook app_screen_tick_hook_set(ScreenTickHook hook)
+{
+    const ScreenTickHook before = screen_tick_hook;
+    screen_tick_hook = hook;
+    return before;
+}
+
+void app_screen_tick(App *app, ScreenId screen)
+{
+    if (screen_tick_hook == NULL) return;
+    ScreenSounds sounds;   /* on the stack for this tick: filled by the hook, read below, gone after */
+    SDL_memset(&sounds, 0, sizeof sounds);
+    screen_tick_hook(screen, app->ui_time, GAME_TICK_DT, &sounds);
+    /* The hook may have written 'count' itself: only the entries the array holds are read. */
+    const int n = SDL_clamp(sounds.count, 0, SCREEN_SOUNDS_MAX);
+    for (int i = 0; i < n; i++) {
+        const ScreenSound *s = &sounds.sound[i];
+        audio_play(&app->audio, s->id, SDL_clamp(s->volume, 0.0f, 1.0f), s->pan);   /* audio_play refuses a bad id and clamps the pan */
+    }
+}
+
 void app_game_setup(const App *app, GameSetup *setup)
 {
     Difficulty d    = (Difficulty)app->save.settings.difficulty;
@@ -227,13 +288,21 @@ void app_game_setup(const App *app, GameSetup *setup)
 void app_start_setup(App *app, const GameSetup *setup)
 {
     if (setup->mode == MODE_DAILY) scores_set_today(&app->scores, app_today());   /* a new day: a fresh Daily table */
+    /* The person at the devices plays player 0. One set of devices for
+     * now: in a game of more players the others are seated by the game's
+     * own code (a bot, a peer), or play nobody (nothing held); a second
+     * local person would need devices split between seats. */
+    players_start(&app->players, GAME_PLAYERS);
+    players_seat(&app->players, 0, players_person(&app->players));
     world_start(&app->world, setup);
+    app->play_left_told = false;   /* a new play: GAME_PLAY_LEFT may be called once more */
 #ifdef GAME_READ_STATS
     /* The game's hook (game/game_info.h): what the player has done in every
      * game before, read-only, for rules that depend on it (a campaign's open
      * missions). Not for the demo, which plays the same for everyone. */
     GAME_READ_STATS(&app->world, &app->stats);
 #endif
+    app_tape_started(app);     /* PERDIA_TAPE records the run; PERDIA_REPLAY's tape plays it (core/app_tape.h) */
     app_show_best(app);        /* the table's best, for the game's HUD (GAME_SCORE_BEST) */
     app_apply_settings(app);   /* world_init reset shake_strength */
     app_dispatch_events(app);  /* world_init emitted "game started" and "wave 1" */

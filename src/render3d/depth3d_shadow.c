@@ -19,7 +19,10 @@
  *
  * NO SHIMMER: if the square slid smoothly with the eye, every shadow's edge
  * would land on texels differently each frame and crawl. So its centre
- * moves in WHOLE texels only (depth3_shadow_matrix rounds it).
+ * moves in WHOLE texels only (depth3_shadow_matrix rounds it). The texels
+ * are counted from the WORLD's zero (Depth3Scene.origin, in doubles), not
+ * the floats': a world drawn round a floating origin that moves keeps every
+ * shadow's edge on the same texel across the move.
  *
  * NO "ACNE": a lit face tested against its own depth would shadow itself in
  * stripes (the depth's rounding). Two biases: the shadow pass pushes depth
@@ -37,6 +40,7 @@
 #include "render/gpu_ledger.h"   /* gpu_create_... / gpu_release_...: every GPU object counted */
 #include "render3d/depth3d_internal.h"   /* the pipeline makers; the meshes' shadow draws */
 #include "render3d/skin3d_internal.h"    /* the skinned copies' shadow hooks */
+#include "render3d/depth3d_blocks_internal.h"   /* a block world's shadow hooks */
 
 #include <stddef.h>          /* offsetof */
 
@@ -58,6 +62,14 @@ Uint32 depth3_shadow_texels(const Depth3Scene *scene)
     return (Uint32)SDL_clamp(scene->shadow_map_size, DEPTH3_SHADOW_MIN_TEXELS, DEPTH3_SHADOW_MAX_TEXELS);
 }
 
+/* How far the world place 'origin' lies along 'axis' past a whole number of texels: 0 .. texel. */
+static float texel_rest(DVec3 origin, Vec3 axis, float texel)
+{
+    const double along = origin.x * (double)axis.x + origin.y * (double)axis.y + origin.z * (double)axis.z;
+    const double t = (double)texel;
+    return (float)(along - SDL_floor(along / t) * t);
+}
+
 void depth3_shadow_matrix(const Depth3Scene *scene, int cascade, float out[16])
 {
     Vec3 l, ax, ay;
@@ -72,10 +84,13 @@ void depth3_shadow_matrix(const Depth3Scene *scene, int cascade, float out[16])
      * ground's plane (looking down must not move it under the feet). */
     Vec3 ahead = vec3_normalise(vec3(fwd.x, 0.0f, fwd.z), vec3(0.0f, 0.0f, 1.0f));
     const Vec3 c = vec3_add(scene->eye, vec3_scale(ahead, range * 0.4f));
-    /* Snapped to whole texels across the map. */
+    /* Snapped to whole texels across the map, counted from the world's zero: 'off' is how far the origin's own
+     * place along the axis is past a whole texel (in doubles: it may be millions of metres; 0 when it is the
+     * floats' zero, and then x + 0 is x to the bit). */
     const float texel = 2.0f * range / size;
-    const float cx = SDL_floorf(vec3_dot(ax, c) / texel + 0.5f) * texel;
-    const float cy = SDL_floorf(vec3_dot(ay, c) / texel + 0.5f) * texel;
+    const float offx = texel_rest(scene->origin, ax, texel), offy = texel_rest(scene->origin, ay, texel);
+    const float cx = SDL_floorf((vec3_dot(ax, c) + offx) / texel + 0.5f) * texel - offx;
+    const float cy = SDL_floorf((vec3_dot(ay, c) + offy) / texel + 0.5f) * texel - offy;
     const float cz = vec3_dot(l, c);
     /* Rows: clip x, y, z, w (see depth3_view_projection for the storing). */
     const float rows[4][4] = {
@@ -191,6 +206,7 @@ static bool ensure_shadow(Depth3 *d, Uint32 size, float slope_bias)
         depth3_terrain_shadow_init(d, slope_bias);
         depth3_model_shadow_init(d, slope_bias);
         skin3_pass_shadow_init(d, slope_bias);
+        depth3_blocks_shadow_init(d, slope_bias);
         return true;
     }
     depth3_shadow_release(d);
@@ -231,6 +247,7 @@ static bool ensure_shadow(Depth3 *d, Uint32 size, float slope_bias)
     depth3_terrain_shadow_init(d, slope_bias);
     depth3_model_shadow_init(d, slope_bias);
     skin3_pass_shadow_init(d, slope_bias);
+    depth3_blocks_shadow_init(d, slope_bias);
     return true;
 }
 
@@ -256,7 +273,8 @@ bool depth3_shadow_pass(Depth3 *d, SDL_GPUCommandBuffer *cmd, const Depth3Scene 
         return false;
     }
     const Uint32 casters = (d->cull.skip & RENDERER_SKIP_STREAM) != 0 ? 0u : SDL_min(d->cast_end, d->count);
-    if (on && !skip && (casters > 0 || d->instance_count > 0 || d->gpu_run_count > 0 || d->terrain_count > 0 || d->model_count > 0 || d->skin_count > 0)) {
+    if (on && !skip && (casters > 0 || d->instance_count > 0 || d->gpu_run_count > 0 || d->terrain_count > 0 || d->model_count > 0 || d->skin_count > 0 ||
+                       depth3_blocks_casts(d))) {
         /* Each cascade into its half of the texture: the viewport maps the
          * map's -1..1 there, the scissor keeps every pixel inside it. */
         for (int c = 0; c < DEPTH3_SHADOW_CASCADES; c++) {
@@ -276,6 +294,7 @@ bool depth3_shadow_pass(Depth3 *d, SDL_GPUCommandBuffer *cmd, const Depth3Scene 
             depth3_model_draw_shadow(d, pass, cmd, sun_matrices + 16 * c, c);   /* the casting model copies (depth3d_model.c) */
             skin3_pass_draw_shadow(d, pass, cmd, sun_matrices + 16 * c, c);     /* the casting skinned copies (skin3d_gpu.c) */
             depth3_terrain_draw_shadow(d, pass, cmd, scene, sun_matrices + 16 * c, c);   /* the ground (depth3d_terrain_gpu.c) */
+            depth3_blocks_draw_shadow(d, pass, cmd, sun_matrices + 16 * c, c);   /* a block world's casting sections */
         }
     }
     SDL_EndGPURenderPass(pass);

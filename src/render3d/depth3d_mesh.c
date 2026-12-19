@@ -31,6 +31,7 @@
 #include "render3d/depth3d_mesh.h"
 #include "render/gpu_ledger.h"   /* gpu_create_... / gpu_release_...: every GPU object counted */
 #include "render3d/depth3d_internal.h"
+#include "render3d/depth3d_lamp_shadow_internal.h"   /* the lamps' tiles: their copies and signatures */
 #include "core/sort.h"   /* sort_array: the instances sorted every frame without allocating */
 
 #include <stddef.h>   /* offsetof */
@@ -122,8 +123,9 @@ Depth3Vertex depth3_instance_vertex_look(const Depth3Instance *in, const Depth3I
 /* ---- Set-up --------------------------------------------------------------------- */
 
 /* The vertex inputs both mesh pipelines read: slot 0 the mesh, slot 1 the
- * instances. 'full': all four of a Depth3Vertex's inputs (the main pass);
- * otherwise its position and material only (the shadow pass). */
+ * instances. 'full': all four of a Depth3Vertex's inputs (the main pass;
+ * the last, the material, with the water's level: four floats); otherwise
+ * its position and material only (the shadow pass, three floats). */
 static SDL_GPUGraphicsPipeline *make_mesh_pipeline(Depth3 *d, bool full, float slope_bias)
 {
     const SDL_GPUVertexBufferDescription buffers[2] = {
@@ -137,7 +139,9 @@ static SDL_GPUGraphicsPipeline *make_mesh_pipeline(Depth3 *d, bool full, float s
                             offsetof(Depth3Vertex, emissive) };
     for (Uint32 i = 0; i < 4; i++) {
         if (!full && (i == 1 || i == 2)) continue;   /* the shadow pass reads no normal and no colour */
-        a[n] = (SDL_GPUVertexAttribute){ .location = n, .buffer_slot = 0, .format = f3, .offset = own[i] };
+        /* The material: emissive, pattern, see_through and, for the main pass, the water's level after them. */
+        const SDL_GPUVertexElementFormat f = full && i == 3 ? f4 : f3;
+        a[n] = (SDL_GPUVertexAttribute){ .location = n, .buffer_slot = 0, .format = f, .offset = own[i] };
         n++;
     }
     for (Uint32 row = 0; row < INSTANCE_ROWS; row++) {   /* the instance: five vec4s, 16 bytes apart */
@@ -160,6 +164,7 @@ void depth3_mesh_shutdown(Depth3 *d)
         if (d->instance_buffer != NULL) gpu_release_buffer(d->gpu, d->instance_buffer);
         if (d->instance_transfer != NULL) gpu_release_transfer(d->gpu, d->instance_transfer);
     }
+    depth3_mesh_lamps_release(d);   /* the lamps' tiles' copies, if a lamp ever reached one */
     SDL_free(d->instances);   /* SDL_free(NULL) is safe */
     d->mesh_pipeline = NULL;
     d->instance_buffer = NULL;
@@ -385,6 +390,7 @@ bool depth3_mesh_refill(Depth3Mesh *m, Depth3 *d, const Depth3Vertex *vertices, 
         SDL_Log("depth3: a mesh is refilled through the pass it was made on");
         return false;
     }
+    m->refills++;   /* what its copies cast changed: the lamps' tiles that hold them are drawn again */
     const size_t bytes = count * sizeof *vertices;
     if (m->vertices != NULL) SDL_memcpy(m->vertices, vertices, bytes);
     m->count = count;
@@ -571,14 +577,15 @@ void depth3_mesh_upload(Depth3 *d, SDL_GPUCopyPass *copy)
     SDL_UploadToGPUBuffer(copy, &src, &region, true);
 }
 
-/* One instanced draw per mesh, of its entries drawn in pass 'p' (they lie
- * side by side in the buffer, from d->cull.pass_first[p], in the list's order).
+/* One instanced draw per mesh, of its entries with the pass 'bit' (they lie
+ * side by side in 'buffer', from entry 'first', in the list's order: the
+ * pass's part of the instance buffer, or the lamps' tiles' own buffer).
  * 'lit_cmd': the lit pass's command buffer, to push each mesh's block 'Mesh'
  * (its anchored flag) before its draw; NULL in the shadow pass (no such block). */
-static void draw_runs(const Depth3 *d, SDL_GPURenderPass *pass, SDL_GPUCommandBuffer *lit_cmd, int p)
+static void draw_runs(const Depth3 *d, SDL_GPURenderPass *pass, SDL_GPUCommandBuffer *lit_cmd, Uint32 bit,
+                      SDL_GPUBuffer *buffer, Uint32 first)
 {
-    const Uint32 bit = 1u << p;
-    Uint32 at = d->cull.pass_first[p];   /* the buffer entry of the next one drawn */
+    Uint32 at = first;   /* the buffer entry of the next one drawn */
     Uint32 i = 0;
     while (i < d->instance_count) {
         const Depth3Mesh *mesh = d->instances[i].mesh;
@@ -589,7 +596,7 @@ static void draw_runs(const Depth3 *d, SDL_GPURenderPass *pass, SDL_GPUCommandBu
         if (n == 0) continue;
         const SDL_GPUBufferBinding bindings[2] = {
             { .buffer = mesh->buffer, .offset = 0 },
-            { .buffer = d->instance_buffer, .offset = at * INSTANCE_BYTES },   /* the run's first instance */
+            { .buffer = buffer, .offset = at * INSTANCE_BYTES },   /* the run's first instance */
         };
         SDL_BindGPUVertexBuffers(pass, 0, bindings, 2);
         if (lit_cmd != NULL) {
@@ -614,7 +621,7 @@ void depth3_mesh_draw_shadow(Depth3 *d, SDL_GPURenderPass *pass, SDL_GPUCommandB
     if ((d->instance_count == 0 && d->gpu_run_count == 0) || d->mesh_shadow_pipeline == NULL) return;
     SDL_BindGPUGraphicsPipeline(pass, d->mesh_shadow_pipeline);
     SDL_PushGPUVertexUniformData(cmd, 0, sun_matrix, 16 * sizeof(float));
-    draw_runs(d, pass, NULL, 1 + cascade);
+    draw_runs(d, pass, NULL, 2u << cascade, d->instance_buffer, d->cull.pass_first[1 + cascade]);
     depth3_mesh_gpu_draw(d, pass, NULL, 1 + cascade);
 }
 
@@ -624,6 +631,84 @@ void depth3_mesh_draw_lit(Depth3 *d, SDL_GPURenderPass *pass, SDL_GPUCommandBuff
     if ((d->instance_count == 0 && d->gpu_run_count == 0) || d->mesh_pipeline == NULL) return;
     SDL_BindGPUGraphicsPipeline(pass, d->mesh_pipeline);
     depth3_bind_lit(d, pass, cmd, vu, fu);
-    draw_runs(d, pass, cmd, 0);
+    draw_runs(d, pass, cmd, 1u, d->instance_buffer, d->cull.pass_first[0]);
     depth3_mesh_gpu_draw(d, pass, cmd, 0);
+}
+
+/* ---- Into the lamps' tiles (render3d/depth3d_lamp_shadow_internal.h) -------------------------------- */
+
+void depth3_mesh_lamps_release(Depth3 *d)
+{
+    if (d->gpu != NULL) {
+        if (d->lamp_instance_buffer != NULL) gpu_release_buffer(d->gpu, d->lamp_instance_buffer);
+        if (d->lamp_instance_transfer != NULL) gpu_release_transfer(d->gpu, d->lamp_instance_transfer);
+    }
+    d->lamp_instance_buffer = NULL;
+    d->lamp_instance_transfer = NULL;
+    d->lamp_instance_count = 0;
+}
+
+/* Each copy with the lamp bit folded into the signatures of the lamps it
+ * reaches (its mesh, the mesh's refills and the copy's 80 bytes: all the
+ * shadow pass reads of it), or marked moving when a compute shader writes its
+ * mesh; returns how many have the bit. */
+static Uint32 fold_lamp_copies(Depth3 *d)
+{
+    Uint32 n = 0;
+    for (Uint32 i = 0; i < d->instance_count; i++) {
+        const Depth3InstanceItem *it = &d->instances[i];
+        if ((it->passes & DEPTH3_CULL_LAMP_BIT) == 0) continue;
+        const Vec3 centre = vec3(it->sphere[0], it->sphere[1], it->sphere[2]);
+        if (it->mesh->gpu_written) {
+            depth3_lamp_shadow_moving(d, centre, it->sphere[3]);
+        } else {
+            const Uint32 who[2] = { it->mesh->id, it->mesh->refills };
+            const Uint64 h = depth3_lamp_shadow_hash(who, sizeof who, 0x6d657368ull);   /* "mesh" */
+            depth3_lamp_shadow_fold(d, centre, it->sphere[3], depth3_lamp_shadow_hash(it->gpu, INSTANCE_BYTES, h));
+        }
+        n++;
+    }
+    return n;
+}
+
+void depth3_mesh_upload_lamps(Depth3 *d, SDL_GPUCopyPass *copy)
+{
+    d->lamp_instance_count = 0;
+    if (d->instance_count == 0 || d->instances == NULL || d->cull.lamp_count == 0) return;
+    const Uint32 n = fold_lamp_copies(d);
+    if (n == 0) return;
+    if (d->lamp_instance_buffer == NULL) {   /* made by the first casting lamp that reaches a copy */
+        const Uint32 bytes = DEPTH3_MAX_INSTANCES * INSTANCE_BYTES;
+        const SDL_GPUBufferCreateInfo vb = { .usage = SDL_GPU_BUFFERUSAGE_VERTEX, .size = bytes };
+        const SDL_GPUTransferBufferCreateInfo tb = { .usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, .size = bytes };
+        d->lamp_instance_buffer = gpu_create_buffer(d->gpu, &vb, "depth3.lamp_instances");
+        d->lamp_instance_transfer = gpu_create_transfer(d->gpu, &tb, "depth3.lamp_instances");
+        if (d->lamp_instance_buffer == NULL || d->lamp_instance_transfer == NULL) {
+            SDL_Log("depth3: the lamps' copies could not be made: %s", SDL_GetError());
+            depth3_mesh_lamps_release(d);
+            return;
+        }
+    }
+    float *dst = SDL_MapGPUTransferBuffer(d->gpu, d->lamp_instance_transfer, true);   /* cycled: last frame's may be read */
+    if (dst == NULL) return;
+    Uint32 written = 0;
+    for (Uint32 i = 0; i < d->instance_count; i++) {
+        if ((d->instances[i].passes & DEPTH3_CULL_LAMP_BIT) == 0) continue;
+        SDL_memcpy(dst + (size_t)written * INSTANCE_FLOATS, d->instances[i].gpu, INSTANCE_BYTES);
+        written++;
+    }
+    SDL_UnmapGPUTransferBuffer(d->gpu, d->lamp_instance_transfer);
+    const SDL_GPUTransferBufferLocation src = { .transfer_buffer = d->lamp_instance_transfer, .offset = 0 };
+    const SDL_GPUBufferRegion region = { .buffer = d->lamp_instance_buffer, .offset = 0, .size = written * INSTANCE_BYTES };
+    SDL_UploadToGPUBuffer(copy, &src, &region, true);
+    d->lamp_instance_count = written;
+}
+
+void depth3_mesh_draw_lamp_shadow(Depth3 *d, SDL_GPURenderPass *pass, SDL_GPUCommandBuffer *cmd, const float *matrix)
+{
+    if ((d->lamp_instance_count == 0 && d->gpu_run_count == 0) || d->mesh_shadow_pipeline == NULL) return;
+    SDL_BindGPUGraphicsPipeline(pass, d->mesh_shadow_pipeline);
+    SDL_PushGPUVertexUniformData(cmd, 0, matrix, 16 * sizeof(float));
+    if (d->lamp_instance_count > 0) draw_runs(d, pass, NULL, DEPTH3_CULL_LAMP_BIT, d->lamp_instance_buffer, 0);
+    depth3_mesh_gpu_draw(d, pass, NULL, DEPTH3_CULL_PASSES);   /* bit DEPTH3_CULL_PASSES: the lamp bit */
 }

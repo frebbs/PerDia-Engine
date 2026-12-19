@@ -314,6 +314,71 @@ static void test_brush_grid(void)
     CHECK(brushset3_next(&set, 0) == 0 && brushset3_next(&set, 3) == -1);
 }
 
+/* More brushes than the first grids held (1024): 3000 small boxes in a field
+ * and a floor, traces and floors through the grid equal the full scan, and
+ * brushes numbered past 1024 (and past 2048) are the ones hit. */
+static void test_brush_grid_large(void)
+{
+    enum { LARGE = 3000 };
+    static Brush3 brushes[LARGE + 1];
+    static BrushGrid3 grid;
+    Uint64 seed = 777;
+    int count = 0;
+    brush3_box(&brushes[count++], vec3(-120, -1, -120), vec3(120, 0, 120), 0);
+    while (count < LARGE) {
+        const float px = b3_rand(&seed, -110, 110), pz = b3_rand(&seed, -110, 110);
+        brush3_box(&brushes[count++], vec3(px, 0, pz), vec3(px + 0.8f, 2.0f, pz + 0.8f), 2);
+    }
+    brushgrid3_build(&grid, brushes, count);
+    CHECK(grid.built && grid.brush_count == count);
+    brush3_box(&brushes[count++], vec3(10, 0, 10), vec3(11, 3, 11), 5);   /* added after the build, number 3000 */
+    bool same = true;
+    int hits = 0, high_hits = 0;
+    for (int k = 0; k < 2000; k++) {
+        const float sx = b3_rand(&seed, -110, 110), sz = b3_rand(&seed, -110, 110);
+        const Vec3 s = vec3(sx, 1.0f, sz);
+        const float dx = b3_rand(&seed, -15, 15), dz = b3_rand(&seed, -15, 15);
+        const Vec3 e = vec3_add(s, vec3(dx, 0.0f, dz));
+        Trace3 want, got;
+        b3_trace_every(brushes, count, s, e, B3_HALF, &want);
+        brush3_trace_begin(&got);
+        brushgrid3_trace(&grid, brushes, count, s, e, B3_HALF, &got);
+        brush3_trace_finish(&got, s, e);
+        same = same && b3_same_trace(&want, &got);
+        hits += want.hit >= 0;
+        high_hits += want.hit > 2048;
+    }
+    CHECK(same && hits > 200 && high_hits > 20);
+    bool floors_same = true;
+    for (int k = 0; k < 300; k++) {
+        const float fx = b3_rand(&seed, -110, 110), fz = b3_rand(&seed, -110, 110);
+        float want_tops[16], got_tops[16];
+        int want_n = 0;
+        for (int i = 0; i < count && want_n < 16; i++) {
+            float top;
+            if (brush3_top_at(&brushes[i], fx, fz, 0.7f, &top)) want_tops[want_n++] = top;
+        }
+        const int got_n = brushgrid3_floors(&grid, brushes, count, fx, fz, 0.7f, got_tops, 16);
+        floors_same = floors_same && got_n == want_n;
+        for (int i = 0; i < got_n && i < want_n; i++) floors_same = floors_same && got_tops[i] == want_tops[i];
+    }
+    CHECK(floors_same);
+    /* A set walks the high numbers in order, and a small level's set holds only its own words. */
+    BrushSet3 set;
+    brushset3_near(&grid, count, vec3(-1000, 0, -1000), vec3(1000, 0, 1000), &set);   /* far too wide: every brush */
+    int n = 0;
+    for (int i = brushset3_next(&set, 0); i >= 0; i = brushset3_next(&set, i + 1)) n++;
+    CHECK(n == count && set.words == (count + 63) / 64);
+    brushset3_near(&grid, 5, vec3(-1000, 0, -1000), vec3(1000, 0, 1000), &set);
+    CHECK(set.words == 1 && brushset3_next(&set, 0) == 0 && brushset3_next(&set, 5) == -1);
+    /* Too many brushes for a grid: unbuilt, the full scan still serves. */
+    static Brush3 many[BRUSHGRID3_MAX_BRUSHES + 1];
+    for (int i = 0; i <= BRUSHGRID3_MAX_BRUSHES; i++) brush3_box(&many[i], vec3(0, 0, 0), vec3(1, 1, 1), 1);
+    static BrushGrid3 over;
+    brushgrid3_build(&over, many, BRUSHGRID3_MAX_BRUSHES + 1);
+    CHECK(!over.built);
+}
+
 /* brush3_top_at: the top of a box, of a ramp (only where it is not too steep), a column the brush misses. */
 static void test_brush_top(void)
 {
@@ -476,6 +541,7 @@ int main(void)
     test_movers();
     test_brush_top();
     test_brush_grid();
+    test_brush_grid_large();
     test_pmove_walk();
     test_pmove_stairs_crouch_fly();
     return test_finish();

@@ -6,7 +6,7 @@
  *   - a kind of ground packs into a vertex's see-through and back, NONE is
  *     0 (a plain solid face), every kind is below 0 (solid to the pass), the
  *     order of the kinds is the order of the numbers (so they blend);
- *   - the vertex did not grow: a Depth3Vertex is still 48 bytes, and the
+ *   - the vertex did not grow for it: a Depth3Vertex is 52 bytes (48 and the water's level), and the
  *     block 'Ground' is the 112 bytes the shader declares;
  *   - the fade by footprint: none below 2 pixels a wavelength, all from 6,
  *     smooth and rising between;
@@ -19,7 +19,12 @@
  *     none on the sea, sand, fields, meadow, forest, rock and snow on land;
  *     the beach a few metres high whatever the relief (low plains are green);
  *     and a patch built from a surface carries its kinds in its vertices;
- *   - depth3_scene_default gives the ground's default look.
+ *   - depth3_scene_default gives the ground's default look;
+ *   - with two planets offered in one frame (an Earth and, drawn after it,
+ *     its Moon), the one whose ground is nearest the eye holds the frame,
+ *     whatever the order; "up" from it at the ground below the eye is the
+ *     ground's own up; with no offer the next frame keeps it; offers past
+ *     DEPTH3_GROUND_OFFERS are ignored.
  * ============================================================================= */
 
 #include "test_common.h"
@@ -46,7 +51,7 @@ static DVec3 spread_dir(int i, int n)
 
 static void test_codes(void)
 {
-    CHECK(sizeof(Depth3Vertex) == 48);   /* the kind rides in see_through: no vertex growth */
+    CHECK(sizeof(Depth3Vertex) == 52);   /* the kind rides in see_through: no growth for it (the 4 bytes past 48 are the water's level) */
     CHECK(sizeof(((Depth3GroundState *)NULL)->rows) == 112);
     CHECK(depth3_ground_code(DEPTH3_GROUND_NONE, 0.5f) == 0.0f);
     CHECK(depth3_ground_code(DEPTH3_GROUND_KINDS, 0.0f) == 0.0f && depth3_ground_code((Depth3GroundKind)-3, 0.0f) == 0.0f);
@@ -151,7 +156,7 @@ static void test_rows(void)
     static Depth3Vertex none[3];
     depth3_begin_collect(&d, none, 3);
     CHECK(!d.ground.placed);
-    depth3_ground_place(&d, centre, t.x, t.y, t.z);
+    depth3_ground_place(&d, centre, RADIUS, t.x, t.y, t.z);
     CHECK(d.ground.placed && d.ground.centre.y == -RADIUS);
     st = d.ground;
     const Vec3 ground_point = vec3(12.5f, 0.0f, -30.25f);
@@ -179,6 +184,60 @@ static void test_rows(void)
     }
     CHECK(still && phase_still);
     CHECK(jumped);   /* the walk crossed at least one cell's edge: the origin did jump */
+}
+
+/* An Earth below the eye and a Moon 384,000 km away, offered in both
+ * orders: the Earth (the ground under the eye) must hold the frame. Before
+ * 2026-12-13 the last offer won, and the Earth's ground was drawn in the
+ * Moon's frame: "up" lay along the ground, every face read as a cliff. */
+static void test_nearest_planet(void)
+{
+    const double earth_r = 6371000.0, moon_r = 1737400.0;
+    const Planet3Turn et = planet3_turn_below(0.80, 0.12), mt = planet3_turn_below(-0.2, 2.5);
+    const DVec3 earth = dvec3(0.0, -earth_r, 0.0);
+    const DVec3 moon = dvec3(2.1e8, 1.5e8, -2.6e8);   /* about 384,000 km */
+    const DVec3 eye = dvec3(30.0, 1200.0, -45.0);     /* 1.2 km over the Earth's ground */
+    static Depth3Vertex none[3];
+    Depth3Ground look;
+    depth3_ground_default(&look);
+    for (int order = 0; order < 2; order++) {
+        Depth3 d;
+        depth3_begin_collect(&d, none, 3);
+        if (order == 0) {
+            depth3_ground_place(&d, earth, earth_r, et.x, et.y, et.z);
+            depth3_ground_place(&d, moon, moon_r, mt.x, mt.y, mt.z);
+        } else {
+            depth3_ground_place(&d, moon, moon_r, mt.x, mt.y, mt.z);
+            depth3_ground_place(&d, earth, earth_r, et.x, et.y, et.z);
+        }
+        CHECK(d.ground.offers == 2);
+        depth3_ground_choose(&d.ground, eye);
+        CHECK(d.ground.placed && d.ground.offers == 0);
+        CHECK(d.ground.centre.y == -earth_r && d.ground.x.x == et.x.x && d.ground.z.z == et.z.z);
+        /* The shader's "up" at the ground below the eye (origin + q, normalised, back in the world): +y. */
+        float u[DEPTH3_GROUND_ROWS][4];
+        depth3_ground_rows(&d.ground, &look, dvec3_to_vec3(eye), u);
+        const Vec3 q = pattern_place(u, dvec3_to_vec3(eye), vec3(30.0f, 0.0f, -45.0f));
+        const DVec3 r = dvec3((double)u[4][0] + q.x, (double)u[4][1] + q.y, (double)u[4][2] + q.z);
+        const DVec3 up_frame = dvec3_scale(r, 1.0 / dvec3_length(r));
+        const DVec3 up = dvec3_add(dvec3_add(dvec3_scale(et.x, up_frame.x), dvec3_scale(et.y, up_frame.y)),
+                                   dvec3_scale(et.z, up_frame.z));
+        CHECK(up.y > 0.9999);
+        /* The next frame offers nothing: the choice is kept. */
+        depth3_ground_choose(&d.ground, eye);
+        CHECK(d.ground.placed && d.ground.centre.y == -earth_r);
+    }
+    /* Seen from just over the Moon, the Moon holds it. */
+    Depth3 d;
+    depth3_begin_collect(&d, none, 3);
+    depth3_ground_place(&d, earth, earth_r, et.x, et.y, et.z);
+    depth3_ground_place(&d, moon, moon_r, mt.x, mt.y, mt.z);
+    depth3_ground_choose(&d.ground, dvec3_add(moon, dvec3_scale(mt.y, moon_r + 500.0)));
+    CHECK(d.ground.centre.x == moon.x && d.ground.centre.z == moon.z);
+    /* Offers past the limit are ignored, not written past the list. */
+    depth3_begin_collect(&d, none, 3);
+    for (int i = 0; i < DEPTH3_GROUND_OFFERS + 3; i++) depth3_ground_place(&d, moon, moon_r, mt.x, mt.y, mt.z);
+    CHECK(d.ground.offers == DEPTH3_GROUND_OFFERS);
 }
 
 /* A surface that names one kind everywhere: the patch's vertices must carry it. */
@@ -248,5 +307,6 @@ int main(void)
     test_snap();
     test_rows();
     test_surface_kinds();
+    test_nearest_planet();
     return test_finish();
 }

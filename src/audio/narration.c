@@ -11,7 +11,7 @@
 #include "audio/narration.h"
 
 #include "audio/audio_out.h"   /* AUDIO_SAMPLE_RATE, AUDIO_CHANNELS: the format clips are decoded into */
-#include "core/paths.h"        /* asset_path: a relative path is beside the executable */
+#include "core/paths.h"        /* asset_path_any: a relative path is beside the executable */
 
 /* stb_vorbis's declarations only; its code is compiled in
  * audio/stb_vorbis_impl.c. The same settings as there, so the two agree on
@@ -233,14 +233,6 @@ static bool stalled(const Narration *n)
     return (double)spoken / 1e9 > (double)c->seconds + (double)NARRATION_STALL_MARGIN;
 }
 
-/* 'path' complete: as it is when absolute, else beside the executable. */
-static bool full_path(char *out, size_t size, const char *path)
-{
-    const bool absolute = path[0] == '/' || path[0] == '\\' || (path[0] != '\0' && path[1] == ':');
-    if (!absolute) return asset_path(out, size, path);
-    return SDL_strlcpy(out, path, size) < size;
-}
-
 /* The clip that speaks, if it can still be heard from: not ended, not
  * failed. The caller holds the mixer's lock (or is the audio thread). The
  * main thread's questions use speaking_clip below, which also asks the clock. */
@@ -300,7 +292,7 @@ bool narration_play(Narration *n, const char *path)
 {
     char full[PATH_MAX_BYTES];
     SDL_PathInfo info;
-    const bool there = n->thread != NULL && path != NULL && full_path(full, sizeof full, path) &&
+    const bool there = n->thread != NULL && path != NULL && asset_path_any(full, sizeof full, path) &&
                        SDL_GetPathInfo(full, &info) && info.type == SDL_PATHTYPE_FILE;
     /* SDL_calloc: zeroed, so every atomic starts at 0 (CLIP_OPENING, nothing decoded). */
     NarrationClip *clip = there ? SDL_calloc(1, sizeof *clip) : NULL;

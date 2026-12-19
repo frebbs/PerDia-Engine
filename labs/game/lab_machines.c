@@ -439,8 +439,8 @@ static void draw_hud(const LabMachines *s, Renderer *r, bool drawn)
                       : s->bang >= 0.0f ? "BLOWN APART: EVERY RIGID PART TUMBLES ON ITS OWN FROM WHERE IT WAS (MECH3 BURST)"
                       : s->skinned ? "WALKER - CRAWLER - TURRET - DRONE - STRIDER: ARMOUR SKINNED, HALF THE PARTS WORN, THE PICTURES RIDE WITH EACH PART"
                                    : "WALKER - CRAWLER - TURRET - DRONE - STRIDER: FEET PLANT, HEADS AND GUNS TURN TO THE GREEN TARGET";
-    font_draw_text(r, first, vec2(HUD_X, HUD_Y), HUD_SIZE, FONT_ALIGN_LEFT, HUD_TEXT);
-    font_draw_text(r, "FIRE: BLOW THEM APART   ALT: ARMOUR SKIN (AND WEAR) OFF / ON   W: HIT BOXES, EYES AND MUZZLES",
+    lab_text(r, first, vec2(HUD_X, HUD_Y), HUD_SIZE, FONT_ALIGN_LEFT, HUD_TEXT);
+    lab_text(r, "FIRE: BLOW THEM APART   ALT: ARMOUR SKIN (AND WEAR) OFF / ON   W: HIT BOXES, EYES AND MUZZLES",
                    vec2(HUD_X, HUD_Y + HUD_STEP), HUD_SIZE, FONT_ALIGN_LEFT, HUD_DIM);
 }
 

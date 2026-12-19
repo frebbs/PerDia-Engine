@@ -6,7 +6,7 @@
 
 - [About](#about) · [Example](#example)
 - Types: [`PmoveTuning`](#pmovetuning), [`PmoveBody`](#pmovebody), [`PmoveCmd`](#pmovecmd), [`Pmove3TraceFn`](#pmove3tracefn), [`PmoveWorld`](#pmoveworld)
-- Functions: [`pmove3_default_tuning`](#pmove3_default_tuning), [`pmove3_spawn`](#pmove3_spawn), [`pmove3_tick`](#pmove3_tick), [`pmove3_fly`](#pmove3_fly), [`pmove3_half`](#pmove3_half-pmove3_centre), [`pmove3_centre`](#pmove3_half-pmove3_centre), [`pmove3_box_fits`](#pmove3_box_fits), [`pmove3_ground_speed`](#pmove3_ground_speed)
+- Functions: [`pmove3_default_tuning`](#pmove3_default_tuning), [`pmove3_spawn`](#pmove3_spawn), [`pmove3_tick`](#pmove3_tick), [`pmove3_fly`](#pmove3_fly), [`pmove3_half`](#pmove3_half-pmove3_centre), [`pmove3_centre`](#pmove3_half-pmove3_centre), [`pmove3_box_fits`](#pmove3_box_fits), [`pmove3_ground_speed`](#pmove3_ground_speed), [`pmove3_shift`](#pmove3_shift)
 
 ## About
 
@@ -31,6 +31,26 @@ A first-person player (or a monster that walks like one) is an upright BOX that 
 ```
 
 The world is the game's: pmove3 asks it through one TRACE CALLBACK (a box swept from start to end, answered as a Trace3 of physics/brush3d.h), with a pointer of the game's own handed back each call ('user': its level). A level of brushes answers with brush3_trace_\* (physics/ brushgrid3d.h and mover3d.h make that quick and add doors). The numbers are the game's too, in a PmoveTuning: pmove3_default_tuning gives a starting set, which a game changes or fills from its own tuning values.
+
+LIQUIDS. The game says how deep the body is in a liquid, each tick, in the command (PmoveCmd.liquid: the surface's height above the feet, metres; physics/block3d_sweep.h's block3_liquid_depth measures it in a block world, a brush world measures its own water volume). pmove3 knows nothing of blocks or water volumes, and a command with no liquid (0, as every command built with designated fields gives) moves exactly as before, bit for bit:
+
+```text
+- WADING (shallower than swim_depth): it walks, jumps and falls as on
+  land, slower the deeper (wade_speed_scale); falling, the liquid
+  brakes it by the share of the box under;
+- SWIMMING (swim_depth or deeper): no gravity, no friction; the
+  velocity eases to the one wanted (swim_response, and swim_drag that
+  grows with the speed, so a fall into deep liquid is braked before the
+  bottom: no hard landing). The keys swim along the VIEW (yaw and
+  pitch); with the eye out at the surface, looking up does not lift it
+  out. JUMP swims up, CROUCH dives; left alone it rises at
+  swim_float_speed, swimming without JUMP it sinks at swim_sink_speed;
+  it never rises past floating, the surface float_depth over its feet,
+  and settles there without bobbing;
+- CLIMBING OUT: at the surface, JUMP and forward against a wall whose
+  top is at most swim_climb_height above the surface jumps out onto it
+  (a jump just high enough, held towards the wall: water_jump).
+```
 
 Pure: the same body, tuning, world and command always give the same result. No drawing, no clock, no allocation.
 
@@ -83,12 +103,22 @@ typedef struct PmoveTuning {
     float max_slope_degrees;   /* steeper ground is not stood on: it slides */
     float fly_speed;           /* pmove3_fly: flying speed ... */
     float fly_response;        /* ... and how fast it gets there (per second) */
+    /* In a liquid (PmoveCmd.liquid; see "Liquids" above): */
+    float wade_speed_scale;    /* x the walking speed with the liquid at swim_depth over the feet (1 dry, eased between) */
+    float swim_depth;          /* the liquid this deep over the feet, metres: it swims (shallower: it wades, walking) */
+    float float_depth;         /* left alone it floats with the surface this far above its feet (above swim_depth, below the eye) */
+    float swim_speed;          /* swimming, metres a second */
+    float swim_response;       /* per second: how fast the velocity turns to the one wanted, in the liquid */
+    float swim_drag;           /* per metre: drag that grows with the speed (it brakes a fall into the liquid) */
+    float swim_float_speed;    /* left alone, it rises toward the surface at this, m/s (below 0: it sinks at it) */
+    float swim_sink_speed;     /* swimming with the keys and without JUMP, it sinks at this, m/s */
+    float swim_climb_height;   /* the highest edge above the surface it climbs out onto (JUMP and forward against it), metres */
 } PmoveTuning;
 ```
 
 ### `pmove3_default_tuning`
 
-A starting set: a person-sized box (0.8 m wide, 1.8 m tall) and Quake's feel in metres (running 10 m/s, friction 4, acceleration 10, a jump of about 1.4 m, steps of 0.55 m, slopes up to 45 degrees).
+A starting set: a person-sized box (0.8 m wide, 1.8 m tall) and Quake's feel in metres (running 10 m/s, friction 4, acceleration 10, a jump of about 1.4 m, steps of 0.55 m, slopes up to 45 degrees); in a liquid it wades at down to 0.6 of its speed, swims at 4.5 m/s from 1.2 m deep, floats with its eye 0.2 m out and climbs out over an edge up to 1.1 m above the surface (a block and a bit).
 
 ```c
 PmoveTuning pmove3_default_tuning(void);
@@ -111,12 +141,15 @@ typedef struct PmoveBody {
     bool  crouched;             /* the short box */
     bool  jump_held;            /* JUMP was down last tick */
     float speed_scale;          /* x the walking speed; 0, below 0 or NaN counts as 1; pmove3_spawn keeps it */
+    bool  swimming;             /* this tick it swam (the liquid at least swim_depth over the feet) */
+    float liquid;               /* the liquid over the feet this tick, metres (PmoveCmd.liquid; 0 dry): a game's splashes */
+    float water_jump;           /* seconds left of a jump out of the liquid (0: none); the keys do not steer it */
 } PmoveBody;
 ```
 
 ### `PmoveCmd`
 
-What the body is asked to do this tick.
+What the body is asked to do this tick, and what it is in.
 
 ```c
 typedef struct PmoveCmd {
@@ -124,6 +157,7 @@ typedef struct PmoveCmd {
     float side;      /* -1..1: right (+) or left (-) */
     bool  jump;      /* held */
     bool  crouch;    /* held */
+    float liquid;    /* metres of liquid over the feet now (its surface's height above them; 0, below 0 or NaN: dry): the game's, measured before the tick (block3_liquid_depth in a block world) */
 } PmoveCmd;
 ```
 
@@ -193,4 +227,12 @@ The horizontal speed, metres per second (what strafe-jumping raises).
 
 ```c
 float pmove3_ground_speed(const PmoveBody *b);
+```
+
+### `pmove3_shift`
+
+The body's places moved by -'by' (pos and prev_pos; nothing else holds a place): what a game does when its floats' zero moves by 'by', a floating origin's rebase (physics/block3d_origin.h). prev_pos goes too, so drawing between ticks blends two places of the same frame.
+
+```c
+void pmove3_shift(PmoveBody *b, Vec3 by);
 ```

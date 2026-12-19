@@ -5,7 +5,7 @@
 **Contents**
 
 - [About](#about) · [Example](#example)
-- Functions: [`asset_path`](#asset_path)
+- Functions: [`asset_path`](#asset_path), [`asset_path_any`](#asset_path_any)
 
 ## About
 
@@ -39,4 +39,12 @@ Writes "&lt;folder of the executable>/&lt;relative>" into 'out' (a buffer of 'si
 
 ```c
 bool asset_path(char *out, size_t size, const char *relative);
+```
+
+### `asset_path_any`
+
+The same for a path that may be ABSOLUTE ("/...", "\\...", "C:..."): copied as it is; any other is beside the executable (asset_path). False when it does not fit in 'size' bytes. (A narration clip's or a music track's path.)
+
+```c
+bool asset_path_any(char *out, size_t size, const char *path);
 ```

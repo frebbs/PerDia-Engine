@@ -14,6 +14,7 @@
 
 #include <SDL3/SDL.h>
 #include "systems/doors3d.h"
+#include "systems/walker3d.h"
 
 static const float DT_TICK = 1.0f / 60.0f;
 
@@ -132,6 +133,56 @@ static void test_traces(void)
     CHECK(doors3_add(&ds, vec3(0, 0, 0), vec3(1, 1, 1), vec3(0, 1, 0), 0, 0) == -1 && ds.dropped == 1);
 }
 
+/* A FULL pool (0.141: DOORS3_MAX is 128, a large level's) in a row 4 m
+ * apart, a body before each and as many bodies as a full pool of walkers
+ * and the player (Door3Body bodies[1 + WALKERS3_MAX] in a game): every door
+ * opens on the same tick, every OPENED event is kept, and a trace meets the
+ * last door. */
+static void test_full_pool(void)
+{
+    static Doors3 ds;
+    static Door3Body bodies[1 + WALKERS3_MAX];
+    doors3_init(&ds, NULL);
+    for (int i = 0; i < DOORS3_MAX; i++) {
+        const float x = (float)i * 4.0f;
+        CHECK(doors3_add(&ds, vec3(x - 1.0f, 0.0f, -0.1f), vec3(x + 1.0f, 3.0f, 0.1f), vec3(0, 3.0f, 0), 0, 0) == i);
+    }
+    CHECK(doors3_add(&ds, vec3(0, 0, 0), vec3(1, 1, 1), vec3(0, 1, 0), 0, 0) == -1 && ds.dropped == 1);
+    const int count = (int)SDL_arraysize(bodies);
+    for (int i = 0; i < count; i++) {   /* one before each door, the rest far away */
+        bodies[i] = i < DOORS3_MAX ? dt_body((float)i * 4.0f, -1.0f, 0, DOOR3_BODY_OPENS, i) : dt_body((float)i, -50.0f, 0, DOOR3_BODY_OPENS, i);
+    }
+    const Vec3 half = vec3(0.4f, 0.9f, 0.4f), a = vec3((float)(DOORS3_MAX - 1) * 4.0f, 1.0f, -2.0f), b = vec3(a.x, 1.0f, 2.0f);
+    Trace3 t;
+    brush3_trace_begin(&t);
+    doors3_trace(&ds, &t, 100, a, b, half);
+    brush3_trace_finish(&t, a, b);
+    CHECK(t.fraction < 1.0f && t.hit == 100 + DOORS3_MAX - 1);
+    doors3_tick(&ds, bodies, count, DT_TICK);
+    CHECK(dt_count(&ds, DOOR3_EV_OPENED) == DOORS3_MAX && ds.dropped == 1);
+}
+
+/* The WORST tick of a full pool: every door locked, a body without the key
+ * told at each (a LOCKED_BUMP) and a body with it before each (an OPENED),
+ * on the same tick: two events a door, 2 * DOORS3_MAX in all, every one
+ * kept (DOORS3_EVENTS is sized for it). */
+static void test_full_pool_worst_tick(void)
+{
+    static Doors3 ds;
+    static Door3Body bodies[2 * DOORS3_MAX];
+    doors3_init(&ds, NULL);
+    const int blue = 1;
+    for (int i = 0; i < DOORS3_MAX; i++) {
+        const float x = (float)i * 4.0f;
+        CHECK(doors3_add(&ds, vec3(x - 1.0f, 0.0f, -0.1f), vec3(x + 1.0f, 3.0f, 0.1f), vec3(0, 3.0f, 0), blue, 0) == i);
+        bodies[2 * i] = dt_body(x, -1.0f, 0, DOOR3_BODY_OPENS | DOOR3_BODY_TOLD, 2 * i);                  /* no key: told */
+        bodies[2 * i + 1] = dt_body(x, 1.0f, (Keys3)1u << blue, DOOR3_BODY_OPENS, 2 * i + 1);             /* the key: opens */
+    }
+    doors3_tick(&ds, bodies, (int)SDL_arraysize(bodies), DT_TICK);
+    CHECK(dt_count(&ds, DOOR3_EV_LOCKED_BUMP) == DOORS3_MAX && dt_count(&ds, DOOR3_EV_OPENED) == DOORS3_MAX);
+    CHECK(ds.event_count == 2 * DOORS3_MAX && ds.event_count <= DOORS3_EVENTS && ds.dropped == 0);
+}
+
 int main(void)
 {
     printf("test_doors3d\n");
@@ -139,5 +190,7 @@ int main(void)
     test_keyed_door();
     test_never_closes_on_a_body();
     test_traces();
+    test_full_pool();
+    test_full_pool_worst_tick();
     return test_finish();
 }

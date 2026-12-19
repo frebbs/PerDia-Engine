@@ -21,7 +21,9 @@
 
 #include <SDL3/SDL.h>
 #include "test_common.h"
-#include "audio/audio.h"      /* audio_mix on a hand-built Audio: no device */
+#include "audio/audio.h"      /* the game's front, on an offline core: no device */
+#include "audio/host_audio.h" /* a host's front, to compare with the game's */
+#include "audio/music_synth.h"
 #include "audio/sfx.h"
 #include "audio/sfx_internal.h"
 #include "core/tuning.h"      /* tune.music_gain: what the mixer takes a copy of */
@@ -334,51 +336,93 @@ static void test_untrusted_design(void)
     CHECK(sfx_design_render(&none, TEST_RATE, g_got, MAX_SAMPLES) == MAX_SAMPLES);   /* what fits */
 }
 
-/* The mixer on a hand-built Audio (no device, so no audio thread): music is
- * scaled by the mixer's own COPY of the track's tuned gain, taken by
- * audio_take_tuning. Changing 'tune' afterwards changes nothing the mixer
+/* The game's front hands the core its tuned numbers (audio_take_tuning):
+ * the playing track's gain (its column of tune.music_gain) and the
+ * intensity's glide. Changing 'tune' afterwards changes nothing the mixer
  * reads until the next take: the audio thread never looks at 'tune', which
- * the main thread may be rewriting. */
+ * the main thread may be rewriting. The core is offline (no device), and a
+ * track of samples stands in for a file (the engine ships none). */
 static void test_mixer_takes_tuning(void)
 {
-    static Audio a;                 /* static: an Audio is tens of KB, and starts zeroed */
-    static Sint16 track[64 * 2];    /* 64 stereo frames, all at a quarter of full scale */
+    static Audio a;                     /* static: an Audio is large */
+    static float track[64 * 2];         /* 64 stereo frames, all at a quarter of full scale */
     enum { FRAMES = 32 };
-    static float out[FRAMES * AUDIO_CHANNELS];
-    for (size_t i = 0; i < SDL_arraysize(track); i++) track[i] = 8192;
-    const Tuning before = tune;     /* a struct copy: put back at the end, the other tests share 'tune' */
-    a.master_volume = 1.0f;
-    a.music_volume = 1.0f;
-    a.music_intensity = a.music_target = 1.0f;
-    a.music[0] = (Music){ track, 64 };   /* BORROWED here: this test never calls audio_shutdown */
-    a.music_current = 0;
+    static float out[FRAMES * AUDIO_CHANNELS], skip[AUDIO_MIX_FRAMES * AUDIO_CHANNELS];
+    for (size_t i = 0; i < SDL_arraysize(track); i++) track[i] = 0.25f;
+    const Tuning before = tune;         /* a struct copy: put back at the end, the other tests share 'tune' */
+    audio_init_offline(&a);
+    audio_set_volumes(&a, 1.0f, 1.0f);
 
     tune.music_gain[0] = 1.0f;
     tune.music_intensity_rise = 0.0f;    /* 0 seconds: "at once", not a division by zero */
     tune.music_intensity_fall = 2.0f;
+    const MixerTrack t = { .samples = track, .frames = 64, .loop = true, .gain = 1.0f };
+    CHECK(mixer_music_play(&a.mix, &t, 0.0f));   /* the shortest fade in */
+    a.music_current = 0;                         /* as audio_play_music leaves it: track 0's column */
     audio_take_tuning(&a);
-    CHECK(a.music_gain == 1.0f && a.music_step_up == 1.0f);
-    CHECK(SDL_fabsf(a.music_step_down - 1.0f / (2.0f * (float)AUDIO_SAMPLE_RATE)) < 1.0e-9f);
-    audio_mix(&a, out, FRAMES);
+    CHECK(a.mix.music.layer_up == 1.0f);
+    CHECK(SDL_fabsf(a.mix.music.layer_down - 1.0f / (2.0f * (float)AUDIO_SAMPLE_RATE)) < 1.0e-9f);
+    mixer_mix(&a.mix, skip, AUDIO_MIX_FRAMES);   /* past the fade in */
+    mixer_mix(&a.mix, out, FRAMES);
     const float x = 0.25f, clipped = x * (1.5f - 0.5f * x * x);   /* the mixer's soft clip of 0.25 */
     CHECK(SDL_fabsf(out[0] - clipped) < 1.0e-6f && SDL_fabsf(out[FRAMES * 2 - 1] - clipped) < 1.0e-6f);
 
     tune.music_gain[0] = 2.0f;           /* the tuning file was reloaded ... */
-    audio_mix(&a, out, FRAMES);
+    mixer_mix(&a.mix, out, FRAMES);
     CHECK(SDL_fabsf(out[0] - clipped) < 1.0e-6f);   /* ... the mixer still has its copy */
     audio_take_tuning(&a);
-    audio_mix(&a, out, FRAMES);
+    mixer_mix(&a.mix, out, FRAMES);
     const float y = 0.5f, louder = y * (1.5f - 0.5f * y * y);
-    CHECK(a.music_gain == 2.0f && SDL_fabsf(out[0] - louder) < 1.0e-6f);
-    CHECK(a.music_pos == (3 * FRAMES) % 64);   /* the loop wrapped */
+    CHECK(a.mix.music.deck[0].gain == 2.0f && SDL_fabsf(out[0] - louder) < 1.0e-6f);
+    CHECK(a.mix.music.deck[0].pos == (AUDIO_MIX_FRAMES + 3 * FRAMES) % 64);   /* the loop wrapped */
 
-    /* No track playing: a gain of 1, whatever the columns hold. */
-    a.music_current = -1;
-    audio_take_tuning(&a);
-    CHECK(a.music_gain == 1.0f);
-    audio_mix(&a, out, FRAMES);
-    CHECK(out[0] == 0.0f);          /* no music, no voices: silence */
+    /* A track whose file is not there (no game here ships music): nothing
+     * changes, and it is remembered, not looked for on every call. */
+    audio_play_music(&a, MUSIC_MENU);
+    CHECK(a.music_missing[MUSIC_MENU] && a.music_current == 0 && mixer_music_playing(&a.mix));
+    audio_play_music(&a, MUSIC_MENU);
+    CHECK(a.music_current == 0);
+
+    /* No track: the music fades out, and then nothing plays. */
+    audio_play_music(&a, -1);
+    CHECK(a.music_current == -1);
+    for (int i = 0; i < AUDIO_SAMPLE_RATE / AUDIO_MIX_FRAMES + 1; i++) mixer_mix(&a.mix, skip, AUDIO_MIX_FRAMES);
+    mixer_mix(&a.mix, out, FRAMES);
+    CHECK(out[0] == 0.0f && !mixer_music_playing(&a.mix));   /* no music, no voices: silence */
+    audio_shutdown(&a);
     tune = before;
+}
+
+/* The same calls through a game's front and a host's give the same samples:
+ * both stand on the mixer core. A sound at pan 0 (so the game's pan width
+ * does not matter), a generated music track fading in, the same volumes. */
+static void test_fronts_agree(void)
+{
+    static Audio game;
+    static HostAudio host;
+    static const MusicSynth synth = { .steps = 2, .step_frames = 3000, .level = 0.2f, .note = { { 57, 64 }, { 60 } } };
+    enum { FRAMES = 4 * AUDIO_MIX_FRAMES + 100 };
+    static float from_game[FRAMES * AUDIO_CHANNELS], from_host[FRAMES * AUDIO_CHANNELS];
+    audio_init_offline(&game);
+    host_audio_init_offline(&host);
+    const AudioSound *s = audio_sound(&game, SFX_MENU_SELECT);
+    CHECK(s != NULL);
+    if (s == NULL) return;
+    const int sound = host_audio_sound_add(&host, s->samples, s->count);   /* the host's copy of the same samples */
+    audio_set_volumes(&game, 0.7f, 0.4f);
+    host_audio_set_volumes(&host, 0.7f, 1.0f, 1.0f, 0.4f);
+    const MixerTrack track = { .generate = music_synth_pull, .ctx = (void *)&synth, .gain = 1.0f };   /* only read: the cast drops const */
+    CHECK(mixer_music_play(&game.mix, &track, 0.03f) && host_audio_music_play(&host, &track, 0.03f));
+    audio_play(&game, SFX_MENU_SELECT, 0.8f, 0.0f);
+    host_audio_sound_play(&host, sound, 0.8f, 0.0f);
+    mixer_mix(&game.mix, from_game, FRAMES);
+    host_audio_mix(&host, from_host, FRAMES);
+    CHECK(SDL_memcmp(from_game, from_host, sizeof from_game) == 0);
+    float peak = 0.0f;
+    for (int i = 0; i < FRAMES * AUDIO_CHANNELS; i++) peak = SDL_max(peak, SDL_fabsf(from_game[i]));
+    CHECK(peak > 0.05f);
+    audio_shutdown(&game);
+    host_audio_shutdown(&host);
 }
 
 /* ---- Names and sound sets --------------------------------------------------- */
@@ -510,6 +554,7 @@ int main(void)
     test_design_lookup();
     test_untrusted_design();
     test_mixer_takes_tuning();
+    test_fronts_agree();
     test_names();
     test_sound_set();
     return test_finish();

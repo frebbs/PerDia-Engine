@@ -34,3 +34,11 @@
 struct SDL_GPUDevice;
 void starter_gpu_shutdown(struct SDL_GPUDevice *gpu);
 #define GAME_GPU_SHUTDOWN starter_gpu_shutdown
+
+/* The world is heard from the player's eyes, and walls muffle what is
+ * behind them (game/world.c; audio/audio3d.h). */
+#include <stdbool.h>
+struct World;
+struct AudioScene;
+bool starter_audio_scene(const struct World *w, struct AudioScene *out);
+#define GAME_AUDIO_SCENE starter_audio_scene

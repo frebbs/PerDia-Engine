@@ -56,7 +56,7 @@ static void test_pack(void)
     set.brightness = 2.0f;
     const Basis3 view = { vec3(3, 0, 0), vec3(0, 0.5f, 0), vec3(0, 0, 1) };   /* not length 1: made so */
     Depth3PointsUniforms u;
-    depth3_points_pack(&set, &view, SDL_PI_F * 0.5f, 1920, &u);
+    depth3_points_pack(&set, &view, SDL_PI_F * 0.5f, 1920, 1080, &u);
     CHECK(near(u.right_ppu[0], 1.0f) && near(u.right_ppu[3], 960.0f));
     CHECK(near(u.up_min[1], 1.0f) && near(u.up_min[3], DEPTH3_POINTS_MIN_PIXELS));
     CHECK(near(u.offset_scale[3], 1.0f) && near(u.gain[0], 2.0f) && near(u.gain[1], 1.0f));
@@ -67,7 +67,7 @@ static void test_pack(void)
     set.min_pixels = 2.0f;
     set.max_pixels = 1.0f;      /* under the least: the least */
     set.brightness = -1.0f;     /* no negative light */
-    depth3_points_pack(&set, &view, SDL_PI_F * 0.5f, 1920, &u);
+    depth3_points_pack(&set, &view, SDL_PI_F * 0.5f, 1920, 1080, &u);
     CHECK(near(u.offset_scale[0], 1.0f) && near(u.offset_scale[2], 3.0f) && near(u.offset_scale[3], 4.0f));
     CHECK(near(u.gain[1], 0.5f) && near(u.up_min[3], 2.0f) && near(u.gain[2], 2.0f) && u.gain[0] == 0.0f);
 }

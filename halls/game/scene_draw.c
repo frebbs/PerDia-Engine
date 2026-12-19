@@ -5,7 +5,8 @@
  * convex solid is a convex polygon), in their material's colour and shader
  * pattern; everything else is the world toolset's props (render3d/props3d.h):
  * trees, bushes, grass, mushrooms, rocks, crates, pillars, panels, an arch,
- * lamp posts, door slabs, the keycard, pickup boxes, barrels, and the
+ * lamp posts, door slabs, the closet's switch, the lift's platform
+ * (render3d/props3d_controls.h), the keycard, pickup boxes, barrels, and the
  * walkers as posed rigs (a humanoid shambler, a quadruped hound) from their
  * state in systems/walker3d.h. The look (the colours) is this game's.
  * ============================================================================= */
@@ -14,7 +15,9 @@
 #include <SDL3/SDL.h>
 #include "core/config.h"   /* GAME_TICK_DT */
 #include "core/tuning.h"
+#include "render3d/depth3d_particles.h"
 #include "render3d/props3d.h"
+#include "render3d/props3d_controls.h"
 #include "game/depth_demo.h"
 
 typedef struct MaterialLook {
@@ -139,9 +142,28 @@ static void draw_doors(Depth3 *d, const World *w, float alpha, float time)
         const Vec3 offset = mover3_slide_offset(door->slide, doors3_open_between(&w->doors, k, alpha));
         Vec3 h;
         const Frame3 f = props3_door_frame(door->mover.shape.mins, door->mover.shape.maxs, offset, &h);
-        Props3Door p = props3_door_default(level_key_color(door->key), door->key != 0);
-        p.strip_glow = props3_door_strip_glow(door->key != 0, keys3_has(w->player.keys, door->key), time);
+        /* A door a link holds shut (the closet's, until its switch) reads as locked: red, no key opens it. */
+        const bool shut = door->held == DOOR3_HELD_SHUT, locked = door->key != 0 || shut;
+        Props3Door p = props3_door_default(level_key_color(shut ? LEVEL_RED_KEY : door->key), locked);
+        p.strip_glow = props3_door_strip_glow(locked, !shut && keys3_has(w->player.keys, door->key), time);
         props3_door(d, &f, h, &p);
+    }
+}
+
+/* The switches on their walls and the lifts' platforms where they are between ticks. */
+static void draw_controls(Depth3 *d, const World *w, float alpha)
+{
+    const Props3Switch look = props3_switch_default();
+    for (int k = 0; k < w->switches.count; k++) {
+        const Switch3 *s = &w->switches.items[k];
+        const Frame3 f = frame3_yaw(s->pos, s->yaw);
+        props3_switch(d, &f, &look, switches3_lever(&w->switches, k, alpha));
+    }
+    const Props3Platform deck = props3_platform_default();
+    for (int k = 0; k < w->lifts.count; k++) {
+        const Lift3 *l = &w->lifts.items[k];
+        const Vec3 offset = lifts3_offset_between(&w->lifts, k, alpha);
+        props3_platform(d, vec3_add(l->mover.shape.mins, offset), vec3_add(l->mover.shape.maxs, offset), &deck, l->at < 0 ? 1.0f : 0.0f);
     }
 }
 
@@ -249,6 +271,31 @@ static void draw_flashes(Depth3 *d, const World *w, Vec3 eye)
     }
 }
 
+enum { IMPACT_GIVEN = 12 };   /* ticks a landing is still given to the pass (it makes each once, at its tick) */
+
+/* The shots' sparks, dust and blood, and the muzzle flash: emitters from the World's ticks and recorded places,
+ * never from the interpolated view. The particles are a picture; the World never reads them. */
+static void draw_particles(Depth3 *d, const World *w, float alpha)
+{
+    depth3_particles_clock(d, w->ticks, alpha);
+    if (w->shot_tick > 0 && w->ticks - w->shot_tick < IMPACT_GIVEN) {
+        const Vec3 way = vec3_sub(w->shot_to, w->shot_from);
+        depth3_particles_muzzle(d, w->shot_from, vec3_length(way) > 0.001f ? way : vec3(0, 0, 1),
+                                (Color){ 1.0f, 0.8f, 0.4f, 1 }, w->shot_tick);
+    }
+    for (int i = 0; i < IMPACT_MAX; i++) {
+        const ShotImpact *h = &w->impacts[i];
+        if (!h->active || w->ticks - h->tick >= IMPACT_GIVEN) continue;
+        const Vec3 at = vec3_add(h->pos, vec3_scale(h->dir, 0.03f));   /* a little off the surface */
+        if (h->kind == IMPACT_WALKER) {
+            depth3_particles_blood(d, at, vec3_add(h->dir, vec3(0, 0.5f, 0)), 12, (Color){ 0.5f, 0.02f, 0.02f, 1 }, h->tick);
+        } else {
+            depth3_particles_sparks(d, at, h->dir, 14, (Color){ 1.0f, 0.7f, 0.3f, 1 }, h->tick);
+            depth3_particles_dust(d, at, 6, (Color){ 0.6f, 0.58f, 0.52f, 1 }, h->tick);
+        }
+    }
+}
+
 int scene_draw_world(Depth3 *d, const World *w, Vec3 eye, float alpha, Depth3Light *lamps)
 {
     if (depth_demo_on()) {   /* the proving ground instead of the halls (game/depth_demo.h): off unless asked for */
@@ -272,12 +319,14 @@ int scene_draw_world(Depth3 *d, const World *w, Vec3 eye, float alpha, Depth3Lig
     }
     draw_exit(d, w, time);
     draw_doors(d, w, alpha, time);
+    draw_controls(d, w, alpha);
     draw_pickups(d, w, time);
     draw_barrels(d, w);
     for (int i = 0; i < WALKERS3_MAX; i++) {
         if (w->walkers.items[i].active) draw_walker(d, w, &w->walkers.items[i], alpha);
     }
     draw_flashes(d, w, eye);
+    draw_particles(d, w, alpha);
     return lamp_count;
 }
 

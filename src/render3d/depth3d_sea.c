@@ -30,6 +30,8 @@ static const float COVER        = 0.05f;     /* metres of water over which the s
 static const float PIXEL_WHOLE  = 8.0f;      /* a wave is whole while this many pixels long ... */
 static const float PIXEL_GONE   = 4.0f;      /* ... and gone at this many (the water's pixel shader's) */
 static const float TIME_WRAP    = 3600.0f;   /* seconds: the foam's drift wraps every hour */
+static const float RAISED       = 0.5f;      /* metres above the sea over which raised water takes the whole surface
+                                              * (the shader's SEA_RAISED) */
 /* The near mesh's SANITY bounds (depth3_sea_near_sane): a mesh outside them
  * is refused, never drawn. */
 static const float MIN_CELL     = 0.05f;     /* metres: the finest ring 0 cell */
@@ -50,13 +52,15 @@ typedef struct SeaUniforms {
     float foam[4];      /* rgb, a: the shore foam's depth (metres) */
     float sky_h[4];     /* rgb: the sky's horizon by day, a: the wet sand's height (metres) */
     float sky_z[4];     /* rgb: its zenith, a: roughness */
-    float hand[4];      /* x, y: the mesh's fade (0, 0: no mesh), z: gloss, w: unused */
+    float hand[4];      /* x, y: the mesh's fade (0, 0: no mesh), z: gloss, w: raised water's share of the waves */
+    float lake_shallow[4];   /* raised water's: rgb, a: colour depth (metres) */
+    float lake_deep[4];      /* rgb, a: clarity (metres) */
 } SeaUniforms;
 #define SEA_ROW(member, row) _Static_assert(offsetof(SeaUniforms, member) == (row) * 16, "engine_sea3d.glsl, block Sea: " #member)
-_Static_assert(sizeof(SeaUniforms) == 25 * 16, "engine_sea3d.glsl, block Sea: 400 bytes");
+_Static_assert(sizeof(SeaUniforms) == 27 * 16, "engine_sea3d.glsl, block Sea: 432 bytes");
 SEA_ROW(foot, 0);      SEA_ROW(up, 1);      SEA_ROW(origin, 2);  SEA_ROW(wave_a, 3); SEA_ROW(wave_b, 11);
 SEA_ROW(shallow, 19);  SEA_ROW(deep, 20);   SEA_ROW(foam, 21);   SEA_ROW(sky_h, 22); SEA_ROW(sky_z, 23);
-SEA_ROW(hand, 24);
+SEA_ROW(hand, 24);     SEA_ROW(lake_shallow, 25);                SEA_ROW(lake_deep, 26);
 #undef SEA_ROW
 
 /* The pass's sea: this frame's block. Private: depth3d.h only names the struct. */
@@ -67,6 +71,19 @@ struct Depth3SeaPass {
 static void set4(float *out, float a, float b, float c, float e)
 {
     out[0] = a; out[1] = b; out[2] = c; out[3] = e;
+}
+
+/* 'a' to 'b' by 't' (rgb; a is 1). */
+static Color colour_mix(Color a, Color b, float t)
+{
+    return (Color){ a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t, 1.0f };
+}
+
+/* 'a' to 'b' metres by 't', each held at 0.01 m at least (as the block's). */
+static float lerp_metres(float a, float b, float t)
+{
+    const float lo = SDL_max(a, 0.01f), hi = SDL_max(b, 0.01f);
+    return lo + (hi - lo) * t;
 }
 
 static float smooth(float a, float b, float x)
@@ -98,6 +115,13 @@ void depth3_sea_default(Depth3Sea *sea, Vec3 centre, float radius)
     sea->sky_zenith = (Color){ 0.16f, 0.33f, 0.72f, 1.0f };
     sea->near_top = 4000.0f;
     sea->near_reach = 20000.0f;
+    sea->raised_waves = 0.15f;   /* TUNED: a lake's ripples, not the sea's swell */
+    /* TUNED by eye on alpine lakes from the air: olive-green shallows, a dark
+     * blue-green deep body, murkier than the sea (Secchi depths of a few metres). */
+    sea->lake_shallow = (Color){ 0.10f, 0.19f, 0.13f, 1.0f };
+    sea->lake_deep = (Color){ 0.035f, 0.100f, 0.110f, 1.0f };
+    sea->lake_colour_depth = 12.0f;
+    sea->lake_clarity = 5.0f;
 }
 
 /* The way up at the sea level under 'eye', in double (length 1). */
@@ -198,10 +222,34 @@ bool depth3_sea_near(const Depth3Sea *sea, Vec3 eye, Depth3Water *out)
     return true;
 }
 
-float depth3_sea_handover(float fade_from, float fade_to, float dist)
+float depth3_sea_handover(float fade_from, float fade_to, float dist, float water)
 {
     if (!(fade_to > 0.0f)) return 1.0f;   /* no mesh: the shading draws the surface everywhere */
-    return smooth(fade_from, fade_to, dist);
+    return SDL_max(smooth(fade_from, fade_to, dist), smooth(0.0f, RAISED, SDL_fabsf(water)));
+}
+
+Depth3SeaRaised depth3_sea_raised(const Depth3Sea *sea, float water)
+{
+    const float raised = smooth(0.0f, RAISED, SDL_fabsf(water));
+    const float calm = SDL_clamp(sea->raised_waves, 0.0f, 1.0f);
+    return (Depth3SeaRaised){
+        .waves = 1.0f + (calm - 1.0f) * raised, .foam = 1.0f - raised,
+        .shallow = colour_mix(sea->shallow, sea->lake_shallow, raised),
+        .deep = colour_mix(sea->deep, sea->lake_deep, raised),
+        .colour_depth = lerp_metres(sea->colour_depth, sea->lake_colour_depth, raised),
+        .clarity = lerp_metres(sea->clarity, sea->lake_clarity, raised),
+    };
+}
+
+Vec3 depth3_sea_surface_point(const Depth3Sea *sea, Vec3 eye, Vec3 p, float water)
+{
+    const float depth = water - depth3_sea_altitude(sea, eye, p);
+    const float eye_alt = depth3_sea_altitude(sea, eye, eye) - water;
+    if (!(sea->radius > 0.0f) || !(depth > 0.0f) || !(eye_alt > 0.0f)) return p;
+    /* The altitude falls linearly along the line from the eye (eye_alt above)
+     * to p (depth below): it is 0 at the share depth / (eye_alt + depth) of
+     * the way back from p. */
+    return vec3_add(p, vec3_scale(vec3_sub(eye, p), depth / (eye_alt + depth)));
 }
 
 Depth3SeaShore depth3_sea_shore(const Depth3Sea *sea, float altitude)
@@ -283,7 +331,9 @@ static void fill_block(SeaUniforms *u, const Depth3Sea *sea, Vec3 eye, double ti
     set4(u->sky_h, sea->sky_horizon.r, sea->sky_horizon.g, sea->sky_horizon.b, SDL_max(sea->wet_sand, 1e-3f));
     set4(u->sky_z, sea->sky_zenith.r, sea->sky_zenith.g, sea->sky_zenith.b, SDL_max(sea->roughness, 1e-5f));
     set4(u->hand, near != NULL ? near->fade_from : 0.0f, near != NULL ? near->fade_to : 0.0f,
-         SDL_clamp(sea->water.gloss, 1.0f, 4000.0f), 0.0f);
+         SDL_clamp(sea->water.gloss, 1.0f, 4000.0f), SDL_clamp(sea->raised_waves, 0.0f, 1.0f));
+    set4(u->lake_shallow, sea->lake_shallow.r, sea->lake_shallow.g, sea->lake_shallow.b, SDL_max(sea->lake_colour_depth, 0.01f));
+    set4(u->lake_deep, sea->lake_deep.r, sea->lake_deep.g, sea->lake_deep.b, SDL_max(sea->lake_clarity, 0.01f));
 }
 
 void depth3_sea_draw(Depth3 *d, const Depth3Sea *sea, Vec3 eye, double time)

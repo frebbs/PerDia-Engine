@@ -222,8 +222,8 @@ static void lab_gpu_written_draw(const LabGpuWritten *s, Renderer *r, float alph
     char line[160];
     SDL_snprintf(line, sizeof line, "A SEA OF %d VERTICES AND %u CRATES, ALL WRITTEN BY COMPUTE SHADERS. FIRE: MORE CRATES",
                  SIDE * SIDE, (unsigned)COUNTS[s->level]);
-    font_draw_text(r, line, vec2(HUD_X, HUD_Y), HUD_SIZE, FONT_ALIGN_LEFT, HUD_TEXT);
-    font_draw_text(r, "LEFT/RIGHT: CIRCLE THE SEA", vec2(HUD_X, HUD_Y + HUD_STEP), HUD_SIZE, FONT_ALIGN_LEFT, HUD_TEXT);
+    lab_text(r, line, vec2(HUD_X, HUD_Y), HUD_SIZE, FONT_ALIGN_LEFT, HUD_TEXT);
+    lab_text(r, "LEFT/RIGHT: CIRCLE THE SEA", vec2(HUD_X, HUD_Y + HUD_STEP), HUD_SIZE, FONT_ALIGN_LEFT, HUD_TEXT);
 }
 
 static void lab_gpu_written_bot(const LabGpuWritten *s, Input *in, Uint64 tick)

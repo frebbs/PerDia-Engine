@@ -25,11 +25,42 @@
 #include "core/tuning.h"   /* tune.*: the tuned numbers */
 
 
+/* The rows' colours: the menu's own (its MenuLook, when the alpha is above
+ * 0) or the theme's. */
+static Color item_color(const Menu *m)
+{
+    return m->look.item.a > 0.0f ? m->look.item : ui_theme()->item;
+}
+static Color chosen_color(const Menu *m)
+{
+    return m->look.chosen.a > 0.0f ? m->look.chosen : ui_theme()->selected;
+}
+
+/* How this menu's chosen row is marked: its own marker or the theme's. */
+static UiSelector menu_selector(const Menu *m)
+{
+    switch (m->look.marker) {
+    case MENU_MARKER_HOLO:     return UI_SELECT_HOLO;
+    case MENU_MARKER_CHEVRONS: return UI_SELECT_CHEVRONS;
+    case MENU_MARKER_BAR:      return UI_SELECT_BAR;
+    case MENU_MARKER_NONE:     return UI_SELECT_NONE;
+    case MENU_MARKER_THEME:
+    default:                   return ui_theme()->selector;
+    }
+}
+
+/* The rows are laid out the arcade way (no frame, the chevrons' room): when
+ * the marker is the chevrons. A menu marked with nothing keeps the theme's
+ * layout. */
+static bool arcade_rows(const Menu *m)
+{
+    const UiSelector sel = m->look.marker == MENU_MARKER_NONE ? ui_theme()->selector : menu_selector(m);
+    return sel == UI_SELECT_CHEVRONS;
+}
+
 /* Directions as small numbers, so "the same as last tick" is one compare. */
 enum { DIR_NONE, DIR_UP, DIR_DOWN, DIR_LEFT, DIR_RIGHT };
 
-#define COLOR_ITEM     (ui_theme()->item)
-#define COLOR_SELECTED (ui_theme()->selected)
 #define COLOR_VALUE    (ui_theme()->value)
 #define COLOR_BAR_OFF  (ui_theme()->bar_off)
 
@@ -252,14 +283,15 @@ static void draw_bar(Renderer *r, float right_x, float y, float height, int lit,
 /* The pulsing neon chevrons either side of the selected row (the arcade
  * look, UI_SELECT_CHEVRONS): 'mid' the row's middle, 'half' half its width,
  * 'ym' its words' middle. */
-static void draw_chevrons(Renderer *r, float mid, float half, float ym, float time)
+static void draw_chevrons(const Menu *m, Renderer *r, float mid, float half, float ym, float time)
 {
+    const Color c = chosen_color(m);
     float pulse = tune.menu_chevron_pulse_base + tune.menu_chevron_pulse_amp * SDL_sinf(time * tune.menu_chevron_pulse_speed);
     float lx = mid - half - tune.menu_chevron_gap - pulse, rx = mid + half + tune.menu_chevron_gap + pulse;
-    neon_line(r, vec2(lx - tune.menu_chevron_size, ym - tune.menu_chevron_size), vec2(lx, ym), tune.menu_chevron_width, COLOR_SELECTED);
-    neon_line(r, vec2(lx - tune.menu_chevron_size, ym + tune.menu_chevron_size), vec2(lx, ym), tune.menu_chevron_width, COLOR_SELECTED);
-    neon_line(r, vec2(rx + tune.menu_chevron_size, ym - tune.menu_chevron_size), vec2(rx, ym), tune.menu_chevron_width, COLOR_SELECTED);
-    neon_line(r, vec2(rx + tune.menu_chevron_size, ym + tune.menu_chevron_size), vec2(rx, ym), tune.menu_chevron_width, COLOR_SELECTED);
+    neon_line(r, vec2(lx - tune.menu_chevron_size, ym - tune.menu_chevron_size), vec2(lx, ym), tune.menu_chevron_width, c);
+    neon_line(r, vec2(lx - tune.menu_chevron_size, ym + tune.menu_chevron_size), vec2(lx, ym), tune.menu_chevron_width, c);
+    neon_line(r, vec2(rx + tune.menu_chevron_size, ym - tune.menu_chevron_size), vec2(rx, ym), tune.menu_chevron_width, c);
+    neon_line(r, vec2(rx + tune.menu_chevron_size, ym + tune.menu_chevron_size), vec2(rx, ym), tune.menu_chevron_width, c);
 }
 
 /* Where the holographic look puts a menu: its rows' left and right ends
@@ -312,31 +344,34 @@ static void draw_holo_marks(const Menu *m, Renderer *r, const HoloBox *b, float 
             row_words(m, r, number, vec2(x, ym - ns * 0.5f), ns, left_side ? FONT_ALIGN_RIGHT : FONT_ALIGN_LEFT, t->line_dim);
         }
     }
-    if (m->selected < 0 || m->selected >= m->count || t->selector == UI_SELECT_CHEVRONS) return;
+    const UiSelector sel = menu_selector(m);
+    if (m->selected < 0 || m->selected >= m->count || (sel != UI_SELECT_HOLO && sel != UI_SELECT_BAR)) return;
     /* The selected row's band: a faint bar the frame's width, and (HOLO) a
-     * thin bright line drifting slowly down it, again and again. */
+     * thin bright line drifting slowly down it, again and again. The
+     * menu's own chosen colour, when it has one, in place of the line's. */
+    const Color line = m->look.chosen.a > 0.0f ? m->look.chosen : t->line;
     const float ym = menu_row_y(m, top_y, m->selected) + ts * 0.5f;
     const float band = b->row * 0.8f, x0 = b->left - pad * 0.5f, x1 = b->right + pad * 0.5f;
-    renderer_rect(r, vec2((x0 + x1) * 0.5f, ym), x1 - x0, band, color_with_alpha(t->line, t->line.a * tune.holo_bar_alpha));
-    if (t->selector != UI_SELECT_HOLO) return;
+    renderer_rect(r, vec2((x0 + x1) * 0.5f, ym), x1 - x0, band, color_with_alpha(line, line.a * tune.holo_bar_alpha));
+    if (sel != UI_SELECT_HOLO) return;
     const float k = SDL_fmodf(time / tune.holo_scan_seconds, 1.0f);   /* 0..1 down the band */
     const float y = ym - band * 0.5f + band * k;
-    renderer_line(r, vec2(x0, y), vec2(x1, y), 1.0f, color_with_alpha(t->line, t->line.a * tune.holo_scan_alpha * SDL_sinf(k * SDL_PI_F)));
+    renderer_line(r, vec2(x0, y), vec2(x1, y), 1.0f, color_with_alpha(line, line.a * tune.holo_scan_alpha * SDL_sinf(k * SDL_PI_F)));
 }
 
 /* The small solid triangle before the selected row's words, pointing at them. */
-static void draw_marker(Renderer *r, float tip_x, float ym)
+static void draw_marker(const Menu *m, Renderer *r, float tip_x, float ym)
 {
     const float h = tune.holo_marker_size;
-    renderer_triangle(r, vec2(tip_x - h * 1.2f, ym - h), vec2(tip_x - h * 1.2f, ym + h), vec2(tip_x, ym), COLOR_SELECTED);
+    renderer_triangle(r, vec2(tip_x - h * 1.2f, ym - h), vec2(tip_x - h * 1.2f, ym + h), vec2(tip_x, ym), chosen_color(m));
 }
 
 /* One row's words (and its value or bar) in the arcade layout: centred,
  * or label left and value right over 'width'. */
-static void draw_row(const Menu *m, Renderer *r, const MenuItemView *item, float y, float width, bool sel, FontAlign plain)
+static void draw_row_words(const Menu *m, Renderer *r, const MenuItemView *item, float y, float width, bool sel, FontAlign plain)
 {
     const float ts = text_size(m);
-    const Color c = sel ? COLOR_SELECTED : COLOR_ITEM;
+    const Color c = sel ? chosen_color(m) : item_color(m);
     const bool has_value = (item->value != NULL || item->bar_max > 0);
     if (width > 0.0f && has_value) {
         float left, right;
@@ -345,7 +380,7 @@ static void draw_row(const Menu *m, Renderer *r, const MenuItemView *item, float
         if (item->bar_max > 0) {
             draw_bar(r, right, y + ts * 0.5f, ts, item->bar, item->bar_max, COLOR_VALUE);
         } else {
-            row_words(m, r, item->value, vec2(right, y), ts, FONT_ALIGN_RIGHT, sel ? COLOR_VALUE : COLOR_ITEM);
+            row_words(m, r, item->value, vec2(right, y), ts, FONT_ALIGN_RIGHT, sel ? COLOR_VALUE : item_color(m));
         }
     } else {
         row_words(m, r, item->label, vec2(place_x(m), y), ts, plain, c);
@@ -354,53 +389,135 @@ static void draw_row(const Menu *m, Renderer *r, const MenuItemView *item, float
 
 /* The holographic layout of one row: inside a frame (a width given) the
  * words start after the marker's room and a value ends at the right; with
- * no width they stay centred and the marker stands before them. */
-static void draw_holo_row(const Menu *m, Renderer *r, const MenuItemView *item, float y, const HoloBox *b, bool sel)
+ * no width they stay centred and the marker stands before them. 'words'
+ * false: the row's own drawing drew them, only the marker is drawn here. */
+static void draw_holo_row(const Menu *m, Renderer *r, const MenuItemView *item, float y, const HoloBox *b, bool sel, bool words)
 {
     const float ts = text_size(m), ym = y + ts * 0.5f;
-    const Color c = sel ? COLOR_SELECTED : COLOR_ITEM;
+    const Color c = sel ? chosen_color(m) : item_color(m);
+    const bool marker = sel && menu_selector(m) == UI_SELECT_HOLO;
     if (!b->framed) {
-        row_words(m, r, item->label, vec2((b->left + b->right) * 0.5f, y), ts, FONT_ALIGN_CENTER, c);
+        if (words) row_words(m, r, item->label, vec2((b->left + b->right) * 0.5f, y), ts, FONT_ALIGN_CENTER, c);
         const float half = row_words_width(m, item->label, ts) * 0.5f;
-        if (sel && ui_theme()->selector == UI_SELECT_HOLO) draw_marker(r, (b->left + b->right) * 0.5f - half - tune.holo_marker_size, ym);
+        if (marker) draw_marker(m, r, (b->left + b->right) * 0.5f - half - tune.holo_marker_size, ym);
         return;
     }
-    row_words(m, r, item->label, vec2(b->left + tune.holo_indent, y), ts, FONT_ALIGN_LEFT, c);
-    if (item->bar_max > 0) {
-        draw_bar(r, b->right, ym, ts, item->bar, item->bar_max, COLOR_VALUE);
-    } else if (item->value != NULL) {
-        row_words(m, r, item->value, vec2(b->right, y), ts, FONT_ALIGN_RIGHT, sel ? COLOR_VALUE : COLOR_ITEM);
+    if (words) {
+        row_words(m, r, item->label, vec2(b->left + tune.holo_indent, y), ts, FONT_ALIGN_LEFT, c);
+        if (item->bar_max > 0) {
+            draw_bar(r, b->right, ym, ts, item->bar, item->bar_max, COLOR_VALUE);
+        } else if (item->value != NULL) {
+            row_words(m, r, item->value, vec2(b->right, y), ts, FONT_ALIGN_RIGHT, sel ? COLOR_VALUE : item_color(m));
+        }
     }
-    if (sel && ui_theme()->selector == UI_SELECT_HOLO) draw_marker(r, b->left + tune.holo_indent - tune.holo_marker_size, ym);
+    if (marker) draw_marker(m, r, b->left + tune.holo_indent - tune.holo_marker_size, ym);
+}
+
+/* The arcade layout's alignment of a plain row's words: they hang from x
+ * the way the menu is aligned. */
+static FontAlign plain_align(const Menu *m)
+{
+    return m->align == MENU_ALIGN_LEFT ? FONT_ALIGN_LEFT : m->align == MENU_ALIGN_RIGHT ? FONT_ALIGN_RIGHT : FONT_ALIGN_CENTER;
+}
+
+/* Row 'i' as it is drawn: its band (as menu_row_at finds it), where its
+ * label goes in either layout, and its colour. 'b' is the holographic
+ * layout's box (NULL in the arcade layout). */
+static MenuRow row_of(const Menu *m, const MenuItemView *items, int i, float top_y, float width, const HoloBox *b)
+{
+    MenuRow w;
+    SDL_memset(&w, 0, sizeof w);
+    const MenuItemView *item = &items[i];
+    const float ts = text_size(m), y = menu_row_y(m, top_y, i);
+    const float row = (m->row_height > 0.0f) ? m->row_height : tune.menu_row_height;
+    w.index = i;
+    w.chosen = (i == m->selected);
+    w.item = item;
+    row_ends(m, width > 0.0f ? width : 700.0f, &w.left, &w.width);   /* 700: menu_row_at's band for a menu with no width */
+    w.width -= w.left;   /* row_ends gave the right end */
+    w.top = y + ts * 0.5f - row * 0.5f;
+    w.height = row;
+    w.text_size = ts;
+    w.text_width = row_words_width(m, item->label, ts);
+    w.face = m->face;
+    w.color = w.chosen ? chosen_color(m) : item_color(m);
+    const bool has_value = (item->value != NULL || item->bar_max > 0);
+    if (b == NULL) {
+        if (width > 0.0f && has_value) {
+            float left, right;
+            row_ends(m, width, &left, &right);
+            w.text_at = vec2(left, y);
+            w.text_align = FONT_ALIGN_LEFT;
+            w.value_x = right;
+        } else {
+            w.text_at = vec2(place_x(m), y);
+            w.text_align = plain_align(m);
+        }
+    } else if (!b->framed) {
+        w.text_at = vec2((b->left + b->right) * 0.5f, y);
+        w.text_align = FONT_ALIGN_CENTER;
+    } else {
+        w.text_at = vec2(b->left + tune.holo_indent, y);
+        w.text_align = FONT_ALIGN_LEFT;
+        w.value_x = b->right;
+    }
+    return w;
+}
+
+int menu_rows(const Menu *m, const MenuItemView *items, float top_y, float width, MenuRow *out, int max)
+{
+    if (items == NULL || out == NULL) return 0;
+    const int n = SDL_min(m->count, max);
+    const bool arcade = arcade_rows(m);
+    HoloBox b;
+    if (!arcade) b = holo_box(m, items, width);
+    for (int i = 0; i < n; i++) out[i] = row_of(m, items, i, top_y, width, arcade ? NULL : &b);
+    return n < 0 ? 0 : n;
+}
+
+/* Asks the row's own drawing, if there is one: true when it drew the words. */
+static bool own_row(const Menu *m, Renderer *r, const MenuItemView *items, int i, float top_y, float width,
+                    const HoloBox *b, float time, MenuRowDraw draw_row, void *user)
+{
+    if (draw_row == NULL) return false;
+    const MenuRow row = row_of(m, items, i, top_y, width, b);
+    return draw_row(r, &row, time, user);
 }
 
 void menu_draw(const Menu *m, Renderer *r, const MenuItemView *items, float top_y,
                float width, float time)
 {
-    const UiTheme *t = ui_theme();
-    if (t->selector != UI_SELECT_CHEVRONS) {
+    menu_draw_with(m, r, items, top_y, width, time, NULL, NULL);
+}
+
+void menu_draw_with(const Menu *m, Renderer *r, const MenuItemView *items, float top_y, float width, float time,
+                    MenuRowDraw draw_row, void *user)
+{
+    if (!arcade_rows(m)) {
         /* The holographic look: the frame, numbers and selection first, the words over them. */
         const HoloBox b = holo_box(m, items, width);
         draw_holo_marks(m, r, &b, top_y, time);
-        for (int i = 0; i < m->count; i++) draw_holo_row(m, r, &items[i], menu_row_y(m, top_y, i), &b, i == m->selected);
+        for (int i = 0; i < m->count; i++) {
+            const bool words = !own_row(m, r, items, i, top_y, width, &b, time, draw_row, user);
+            draw_holo_row(m, r, &items[i], menu_row_y(m, top_y, i), &b, i == m->selected, words);
+        }
         return;
     }
     const float cx = place_x(m);
     const float ts = text_size(m);
-    /* A plain row's words hang from x the way the menu is aligned. */
-    const FontAlign plain = m->align == MENU_ALIGN_LEFT ? FONT_ALIGN_LEFT
-                          : m->align == MENU_ALIGN_RIGHT ? FONT_ALIGN_RIGHT : FONT_ALIGN_CENTER;
+    const FontAlign plain = plain_align(m);
+    const bool chevrons = menu_selector(m) == UI_SELECT_CHEVRONS;
     for (int i = 0; i < m->count; i++) {
         const MenuItemView *item = &items[i];   /* pointer to element i of the caller's array */
         const bool sel = (i == m->selected);
         const float y = menu_row_y(m, top_y, i);
-        draw_row(m, r, item, y, width, sel, plain);
-        if (!sel) continue;
+        if (!own_row(m, r, items, i, top_y, width, NULL, time, draw_row, user)) draw_row_words(m, r, item, y, width, sel, plain);
+        if (!sel || !chevrons) continue;
         /* The chevrons either side of the selected row. */
         const bool has_value = (item->value != NULL || item->bar_max > 0);
         const float half = (width > 0.0f && has_value) ? width * 0.5f : row_words_width(m, item->label, ts) * 0.5f;
         /* The row's middle: x itself when centred, half a row to its right or left otherwise. */
         const float mid = m->align == MENU_ALIGN_LEFT ? cx + half : m->align == MENU_ALIGN_RIGHT ? cx - half : cx;
-        draw_chevrons(r, mid, half, y + ts * 0.5f, time);
+        draw_chevrons(m, r, mid, half, y + ts * 0.5f, time);
     }
 }

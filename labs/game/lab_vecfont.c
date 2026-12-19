@@ -146,10 +146,10 @@ static const char PARAGRAPH[] =
 
 /* The styled page's line, and what each of its rows is called. */
 static const char SAMPLE[] = "Styled Text 123";
-enum { STYLE_ROWS = 10 };
+enum { STYLE_ROWS = 11 };
 static const char *const STYLE_NAMES[STYLE_ROWS] = {
     "Plain", "Bold: weight 1.8", "Light: weight 0.6", "Italic: slant 0.2", "Gradient: color_low",
-    "Shadow", "Wide: spacing 1", "Flat: glow 1", "Glowing: glow 3.5", "All of them: a title",
+    "Shadow", "Wide: spacing 1", "Flat: glow 1", "Glowing: glow 3.5", "Turned: rotation -0.12", "All of them: a title",
 };
 
 /* The left edge of 'face's column. */
@@ -315,6 +315,7 @@ static FontStyle style_of(int row, VecFontFace face, Color color)
     if (row == 6) st.spacing = 1.0f;
     if (row == 7) st.glow = 1.0f;
     if (row == 8) st.glow = 3.5f;
+    if (row == 9) st.rotation = -0.12f;   /* the whole line tipped up to the right, about its left end */
     return st;
 }
 

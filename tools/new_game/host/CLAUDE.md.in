@@ -1,0 +1,103 @@
+# CLAUDE.md: @NAME@
+
+Guidance for Claude (and anyone else) working in this repository.
+**Read [HANDOVER.md](HANDOVER.md) first** in every new session. It says where the work stands.
+
+## Project
+@NAME@ is a viewer built on **PerDia Engine**, an engine for building worlds and games in code (C17 + SDL3 / SDL_GPU on
+Vulkan, CMake). It is a **host**, not a game: a program on the engine's host runtime (`core/host.h`: a window, the GPU,
+a fixed-step loop, raw input, optional sound) with no menus, no saves, no scores and no World. It draws in the engine's
+lit 3D pass (`render3d/depth3d.h`) and its interface (`ui/ui.h`). [DESIGN.md](DESIGN.md) says what it shows; until it
+is written, the code is the engine's **host starter**, renamed: one object lit by a sun, an orbit camera round it, a
+clock that turns it, and a readout, so the repository builds, tests and runs from the start.
+
+This repository holds the VIEWER only: `app/` (its code), `tests/`, `host.cmake` (its names and files), later `data/`,
+`assets/` and `tools/`. The engine is its own repository, expected at `@ENGINE_DIR@` (or named with
+`-DPERDIA_ENGINE_DIR=`), built with no game (`PERDIA_GAMES` empty). CLion opens this folder's `CMakeLists.txt`
+directly.@SCIENCE_CLAUDE@
+
+## The engine: read before writing
+- `@ENGINE_DIR@/docs/MAKING_A_GAME.md`: **the guide**, its part on hosts; its recipes for the lit pass and the
+  interface hold for a host too.
+- `@ENGINE_DIR@/src/core/host.h`: the runtime (the loop, the input, unattended, hidden and recorded runs). Then the
+  host kit: `render3d/orbitcam3d.h` and `ballcam3d.h` (cameras), `ui/ui.h` and `ui/ui_names.h` (the interface, names in
+  the world), `render3d/material3d.h`, `render3d/glow3d.h`, `render3d/smear3d.h`, `audio/host_audio.h` (a voice,
+  sounds), `audio/narration_name.h`, `audio/transcript.h`, `core/host_settings.h` and `ui/ui_settings.h` (options).
+- `@ENGINE_DIR@/docs/reference/`: every public header of the engine and the functions it declares. Every engine call in
+  the code is named so it can be found there.
+- `@ENGINE_DIR@/ARCHITECTURE.md`: the layers (runtime, generators, hosts).
+- `@ENGINE_DIR@/CHANGELOG.md`: what each engine version changed. This viewer says which it was last built with in
+  `host.cmake` (`PERDIA_HOST_NEEDS_ENGINE`, now @ENGINE_VERSION@).
+- The engine's own hosts, to borrow from: `view/` (a window onto a generated planet: a god camera, a scripted tour, a
+  recording) and `gen/` (a headless tool); and its labs (`labs/game/lab_*.c`: one small world for each feature).
+
+## Starting the viewer
+The host starter decides nothing. The first sessions settle what the viewer shows, in conversation: the subject, its
+scale, what moves and how fast, how the person looks round, what the readout says, where the data comes from. Each
+decision goes into [DESIGN.md](DESIGN.md) as it is made; then the viewer is built from the host starter one piece at a
+time, the tests passing after each. Ask rather than guess when the design is open.
+
+## Working rules
+- **The viewer's code stays in this repository; the engine is not edited from here.** Anything another project could
+  use goes into the engine: it is logged in `ENGINE_CANDIDATES.md` first, then added in the engine's own repository, on
+  a branch there, under that repository's rules (a test, a lab, the docs, a CHANGELOG entry). Then this viewer raises
+  `PERDIA_HOST_NEEDS_ENGINE`. Ask before starting engine work.
+- **The viewer always builds and its tests pass.** Its PURE part (`app/viewer.c`: the state, one tick, the clock) reads
+  only its arguments: no window, no GPU, no real clock, so the tests run it headless. What a frame draws goes into a
+  `Depth3` the tests can make COLLECTING (`depth3_begin_collect`), so the drawing is tested headless too.
+- **The state moves in whole ticks** (60 a second, `core/host.h`); a frame draws it blended by `alpha`. The same input
+  gives the same state on every machine, and an unattended run (`--frames`, `--rec`) runs on a fixed clock.
+- **No malloc in the loop**; fixed sizes, made once.
+- **Comment for a learner:** every file starts with a block saying its job; explain ownership, lifetimes, `const`,
+  `sizeof`, arrays vs pointers.
+- Size limits (a test enforces them): a `.c` or `.h` file at most 800 lines, a test file 1200, a function 80.
+- A change is **done** when the short check passes, ONCE, when its code is finished: the build has zero warnings and
+  `ctest` passes. Not part of a change: sanitizer runs, clang-tidy, soak runs; they are run when asked for, or before a
+  release. Do not build and test over and over while a change is being written.
+- Wayland gives no way to inject keyboard input: use the unattended runs below to look at the viewer.
+
+## Subagents (Claude Code)
+`.claude/agents/` holds two subagents that keep long command output and wide searches out of the main session:
+- **gate-runner** (Haiku): builds, runs ctest, and reports only failures, verbatim. Use it when it saves time, not as
+  a step of every change; read the failing code yourself before fixing it.
+- **Explore** (Sonnet, replaces the built-in): read-only searches across this viewer and the engine's guide, reference,
+  headers and hosts.
+
+Design, code, comments and reviewing diffs stay in the main session. The agents report and never edit.
+
+## Build and run
+`CMakePresets.json` has two profiles (CLion shows them): `debug` (`build/`) and `release` (`build-release/`: look and
+measure there).
+```sh
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
+cmake --build build
+./build/@ID@/@EXE@                          # Esc quits; Debug builds use ASan + UBSan
+ctest --test-dir build --output-on-failure   # the viewer's own tests (@ID@.viewer, @ID@.sizes)
+./build/@ID@/@EXE@ --check 60                # tests the computer: exit code 0, it runs
+./build/@ID@/@EXE@ --frames 90 --snap /tmp/shot.bmp --capture ui   # a picture of frame 90, the readout in it
+./build/@ID@/@EXE@ --rec /tmp/clip --rec-frames 60                  # 60 numbered frames, a fixed clock
+```
+An unattended run (`--check`, `--frames`, `--rec`) is HIDDEN (no window on any screen; `PERDIA_HIDDEN=0` shows it),
+reads no input and runs on a fixed clock of 30 frames a second (`--rec-fps`), so the same command gives the same
+pictures. A saved frame is a 1920 x 1080 .bmp. The engine's `tools/capture_media.py` records a host this way for a
+README's pictures (`args:` lines).
+
+## What goes in the repository
+Everything tracked is written to be read by the public: code, comments and documents are **impersonal**. No records
+of conversations between people or with an AI agent, no "who asked for what", no private circumstances. State
+decisions and their reasons as facts ("Decided @DATE@: ..."). Session memory that cannot be public goes in
+`NOTES.local.md` (gitignored, kept only on the development machine): read it at the start of a session, add to it at
+the end. Every source of data or a paper the viewer rests on is recorded with its licence or terms.
+
+## Git workflow
+- **Never work on `main` directly** (after the first commit). Each feature gets its own branch (`feature/...`).
+- **A branch that passes the short check and whose diff was read is merged at once** (no go-ahead is waited for), and
+  deleted. What is found when the viewer is used is fixed on a new branch.
+- Don't push anywhere unless asked.
+
+## Documentation
+**With every change:** the comments in the code, `CHANGELOG.md` (one entry), and `HANDOVER.md` kept SHORT (the
+state, the branch, the next steps, the open questions: the history is in git and the CHANGELOG).
+**At a milestone, not before:** `README.md` (to the engine's `docs/README_STANDARD.md`), `ABOUT.md`, `DESIGN.md`
+(decisions are written when they are made), `TECH_DEBT.md` and `ENGINE_CANDIDATES.md` (a row when something is found
+or moved).

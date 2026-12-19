@@ -39,6 +39,12 @@ struct World;
 bool labs_mouse_look(const struct World *w);
 #define GAME_MOUSE_LOOK_ON labs_mouse_look
 
+/* Where the open lab is heard from (LabTick.ear): a lab with a world of
+ * its own fills a listener every tick; the others have none (game/world.c). */
+struct AudioScene;
+bool labs_audio_scene(const struct World *w, struct AudioScene *out);
+#define GAME_AUDIO_SCENE labs_audio_scene
+
 /* The hook of every drawn frame (states/play.c and states/demo.c call it
  * before world_draw): the labs only count the calls, so that their test
  * can see that the play screen AND the attract demo make them
@@ -49,12 +55,19 @@ void labs_frame_input(struct World *w, const struct Input *in);
 int  labs_frame_inputs(void);
 #define GAME_FRAME_INPUT labs_frame_input
 
-/* The hook between ticks of play (states/play.c, and the pause menu's QUIT
- * TO TITLE): the labs only count the calls, so that their test can see the
+/* The hook between ticks of play (states/play.c): the labs only count the calls, so that their test can see the
  * engine makes them (game/world.c). A game writes its files here. */
 void labs_between_ticks(struct World *w);
 int  labs_between_tick_calls(void);
 #define GAME_BETWEEN_TICKS labs_between_ticks
+
+/* The hook when play is left (app_play_left): the labs only count the calls
+ * and keep the last reason, for their test (game/world.c). */
+#include "states/play_back.h"   /* GamePlayLeft */
+void labs_play_left(struct World *w, GamePlayLeft why);
+int  labs_play_left_calls(void);
+int  labs_play_left_last(void);
+#define GAME_PLAY_LEFT labs_play_left
 
 /* The launch screen's lines under the bench (game/ship.c): the labs fire no
  * shots, so they say what is on the bench instead (states/launch_lines.h). */
@@ -64,6 +77,15 @@ int labs_launch_lines(int ship, char lines[][LAUNCH_LINE_LEN], int max);
 
 /* The demo plays the one mode there is. */
 #define GAME_DEMO_MODE    MODE_CLASSIC
+
+/* A headless tool of the labs' own, chosen with the engine's own (core/startup.h): the
+ * word on the command line, its line in --help, and the function main() calls with
+ * the command line (game/dev.c: "--labs" prints the labs, one a line, and exits 0
+ * with no window and no GPU device). */
+#define GAME_HEADLESS_WORD "--labs"
+#define GAME_HEADLESS_HELP "  --labs       print the labs, one a line: name, group, title (tab-separated); the names PERDIA_LAB takes\n"
+int labs_headless_main(int argc, char **argv);
+#define GAME_HEADLESS_MAIN labs_headless_main
 
 /* Debug builds: PERDIA_LAB=<name> opens that lab and keeps it open (game/dev.c).
  * 'struct World;' only says the type exists: this header need not include

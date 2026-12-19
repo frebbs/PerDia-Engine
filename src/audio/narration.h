@@ -2,8 +2,8 @@
  * audio/narration.h: the VOICE channel, one spoken clip at a time
  *
  * A program that explains itself aloud plays NARRATION: one Ogg Vorbis file
- * after another, never two at once. This is that channel, for whichever
- * mixer owns it (a host's: audio/host_audio.h). Starting a clip while one
+ * after another, never two at once. This is that channel, of the mixer
+ * core (audio/mixer.h: a game's and a host's sound both have it). Starting a clip while one
  * speaks REPLACES it: the old one fades out in a hundredth of a second (a
  * sound cut off dead is heard as a click) while the new one starts. A fade
  * once begun always runs to its end: a stop and a play in the same frame,
@@ -15,7 +15,7 @@
  * DECODING NEVER STALLS A FRAME. Reading a file and decoding 40 seconds of
  * Vorbis takes a tenth of a second or more, so narration_play does neither:
  * it only checks the file is there (one question to the file system) and
- * hands the path to a WORKER THREAD, as audio/music_stream.h does for music.
+ * hands the path to a WORKER THREAD, as audio/music_file.h does for music.
  * The worker opens the file, learns its length, allocates the whole clip's
  * buffer (16-bit stereo at the mixer's rate: 40 s is 7.7 MB) and fills it a
  * chunk at a time; the mixer plays the part that is decoded already, so the
@@ -64,12 +64,12 @@
  * narration_mix (the audio thread, or a test pulling the mix by hand). This
  * file depends on no game: it is in the library 'perdia'.
  *
- * Example (from audio/host_audio.c):
- *     narration_start(&a->voice, a->stream);            // after the stream is open (NULL: no audio thread)
- *     ok = narration_play(&a->voice, "voice/intro.ogg"); // false: no such file, stay silent
- *     narration_update(&a->voice);                       // once a frame: frees finished clips
- *     narration_mix(&a->voice, out, frames, volume);     // the audio thread, inside the stream's lock
- *     narration_shutdown(&a->voice);                     // after the stream is destroyed
+ * Example (from audio/mixer.c and audio/host_audio.c):
+ *     (void)narration_start(&m->voice, m->stream);   // after the stream is open (NULL: no audio thread)
+ *     return narration_play(&a->mix.voice, path);    // false: no such file, stay silent
+ *     narration_update(&m->voice);                   // once a frame: frees finished clips
+ *     narration_mix(&m->voice, m->bus, frames, m->voice_volume);   // the audio thread, inside the stream's lock
+ *     narration_shutdown(&m->voice);                 // after the stream is destroyed
  * ============================================================================= */
 #pragma once
 

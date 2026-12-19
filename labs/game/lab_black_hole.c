@@ -185,12 +185,12 @@ static void draw_hud(const LabBlackHole *s, Renderer *r, bool drawn)
 {
     renderer_rect(r, vec2((float)GAME_WIDTH * 0.5f, HUD_Y + HUD_STEP * 1.3f), (float)GAME_WIDTH, HUD_STEP * 3.6f,
                   (Color){ 0, 0, 0, 0.55f });
-    font_draw_text(r, drawn ? "1E9 SUNS 1,000 AU AWAY: SHADOW - PHOTON RING - DISC BENT OVER AND UNDER - ONE SIDE BOOSTED"
+    lab_text(r, drawn ? "1E9 SUNS 1,000 AU AWAY: SHADOW - PHOTON RING - DISC BENT OVER AND UNDER - ONE SIDE BOOSTED"
                             : "NO LIT PASS HERE (NO GPU): NOTHING 3D IS DRAWN",
                    vec2(HUD_X, HUD_Y), HUD_SIZE, FONT_ALIGN_LEFT, HUD_TEXT);
-    font_draw_text(r, SKY_WORDS[s->sky], vec2(HUD_X, HUD_Y + HUD_STEP), HUD_SIZE, FONT_ALIGN_LEFT, HUD_DIM);
-    font_draw_text(r, SPEED_WORDS[s->speed], vec2(HUD_X + 560.0f, HUD_Y + HUD_STEP), HUD_SIZE, FONT_ALIGN_LEFT, HUD_DIM);
-    font_draw_text(r, "ALT: THE NEXT SKY   FIRE: THE DISC'S CLOCK   MOVE: LOOK ROUND", vec2(HUD_X, HUD_Y + HUD_STEP * 2.0f),
+    lab_text(r, SKY_WORDS[s->sky], vec2(HUD_X, HUD_Y + HUD_STEP), HUD_SIZE, FONT_ALIGN_LEFT, HUD_DIM);
+    lab_text(r, SPEED_WORDS[s->speed], vec2(HUD_X + 560.0f, HUD_Y + HUD_STEP), HUD_SIZE, FONT_ALIGN_LEFT, HUD_DIM);
+    lab_text(r, "ALT: THE NEXT SKY   FIRE: THE DISC'S CLOCK   MOVE: LOOK ROUND", vec2(HUD_X, HUD_Y + HUD_STEP * 2.0f),
                    HUD_SIZE, FONT_ALIGN_LEFT, HUD_DIM);
 }
 

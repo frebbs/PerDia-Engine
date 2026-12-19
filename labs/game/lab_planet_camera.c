@@ -92,7 +92,7 @@ static const double RADIUS      = 200000.0;   /* the planet's, to sea level */
 static const float  RELIEF      = 3000.0f;    /* the most the ground rises above the sea */
 static const double FREQ        = 3.0;        /* the continents: noise cubes across the unit sphere */
 static const Uint64 SEED        = 2031u;
-enum { SLOTS = 1536, BUILDS = 10, WORKERS = 4, MAX_OCTAVES = 14 };   /* the pool (58 KB a patch on the GPU) */
+enum { SLOTS = 1536, BUILDS = 10, WORKERS = 4, MAX_OCTAVES = 14 };   /* the pool (63 KB a patch on the GPU) */
 static const double GROUND_DETAIL = 0.5;      /* the camera's ground: as fine as the finest patch */
 static const double LAT         = 0.21;       /* where the camera starts looking */
 static const double LON         = 1.95;
@@ -353,12 +353,12 @@ static void draw_hud(const PlanetCam3 *c, const PlanetCam3Pose *p, Renderer *r, 
              c->distance, planet_cam3_eye_height(p, &GROUND), c->tilt * 180.0 / SDL_PI_D, c->heading * 180.0 / SDL_PI_D,
              lat * 180.0 / SDL_PI_D, lon * 180.0 / SDL_PI_D,
              drawn ? (g_made ? "" : "   NO PLANET (SEE THE LOG)") : "   NO LIT PASS HERE (NO GPU)");
-    font_draw_text(r, line, vec2(HUD_X, y), HUD_SIZE, FONT_ALIGN_LEFT, HUD_TEXT);
+    lab_text(r, line, vec2(HUD_X, y), HUD_SIZE, FONT_ALIGN_LEFT, HUD_TEXT);
     y += HUD_STEP;
-    font_draw_text(r, "LEFT DRAG: GRAB THE GROUND   WHEEL: ZOOM TO THE POINTER   RIGHT DRAG: TURN AND TILT",
+    lab_text(r, "LEFT DRAG: GRAB THE GROUND   WHEEL: ZOOM TO THE POINTER   RIGHT DRAG: TURN AND TILT",
                    vec2(HUD_X, y), HUD_SIZE, FONT_ALIGN_LEFT, HUD_DIM);
     y += HUD_STEP;
-    font_draw_text(r, "W A S D: PAN   LEFT, RIGHT: TURN   UP, DOWN: ZOOM", vec2(HUD_X, y), HUD_SIZE, FONT_ALIGN_LEFT, HUD_DIM);
+    lab_text(r, "W A S D: PAN   LEFT, RIGHT: TURN   UP, DOWN: ZOOM", vec2(HUD_X, y), HUD_SIZE, FONT_ALIGN_LEFT, HUD_DIM);
 }
 
 static void lab_planet_camera_draw(const LabPlanetCamera *s, Renderer *r, float alpha, float time)

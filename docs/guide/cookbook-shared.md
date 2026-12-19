@@ -29,6 +29,8 @@ HUD](05-screens-and-hud.md) and [testing](08-testing.md). The cookbook for the l
 | the screens' colours | `game/game_info.h`, `ui/theme.h` | `GAME_UI_THEME`, `UiTheme`, `ui_theme_defaults` | [screens and HUD](05-screens-and-hud.md) |
 | my own title layout | `game/game_info.h`, `ui/screen_layout.h`, `ui/title_layout.h` | `GAME_SCREEN_LAYOUT` (look at `screen`: `SCREEN_TITLE`), `ScreenLayout`, `ScreenPart`, `screen_layout_part`, `title_layout_left`, `title_layout_low`, `title_layout_poster`, `TITLE_TEXT_TAGLINE`, `TITLE_TEXT_HISCORE` | `labs/game/lab_title_layout.c`; [screens and HUD](05-screens-and-hud.md), "A screen as a table of parts" |
 | a restyled pause or settings screen (or any other screen) | `game/game_info.h`, `ui/screen_layout.h`, `states/screen_tables.h` | `GAME_SCREEN_LAYOUT`, `SCREEN_PAUSE`, `SCREEN_SETTINGS`, `screen_layout_part`, `screen_layout_find`, `screen_layout_remove`, `screen_layout_add`, `screen_layout_move`, `screen_part`, `ScreenWords`, `SCREEN_FACE_REAL`, `SCREEN_ROLE_OWN`, `SCREEN_BACKDROP_CODE`, `HISCORES_PART_TABLE` and the other own kinds | `labs/game/lab_screen_layout.c` |
+| a menu in a screen's own style (its chosen colour and marker, a mark behind the chosen row, the rows' words drawn by the game) | `game/game_info.h`, `ui/screen_layout.h`, `ui/menu.h` | `ScreenPart.look`, `MenuLook`, `MENU_MARKER_NONE`, `screen_menu_rows`, `MenuRow`, `SCREEN_ROWS_MAX`, `GAME_SCREEN_ROW_DRAW` | `labs/game/lab_menu_rows.c`; [screens and HUD](05-screens-and-hud.md), "A menu in the screen's own style" |
+| sounds of my own on the title or another screen (a heartbeat in time with its picture, a whisper now and then) | `game/game_info.h`, `ui/screen_layout.h`, `game/sfx.def` | `GAME_SCREEN_TICK`, `ScreenSounds`, `screen_sounds_add`, `SCREEN_SOUNDS_MAX` | `tests/test_title.c`; [screens and HUD](05-screens-and-hud.md), "Sounds of the screen's own" |
 | a model or picture of my own on a screen | `game/game_info.h`, `ui/screen_layout.h` | `SCREEN_PART_GAME`, `GAME_SCREEN_DRAW`, `ScreenBox` | `labs/game/lab_title_layout.c` |
 | a menu of my own on the left, or in the real font | `ui/menu.h` | `Menu.x`, `MenuAlign`, `MenuFace`, `MENU_FACE_REAL` | [screens and HUD](05-screens-and-hud.md) |
 | the craft the player chooses (optional: without it, one unnamed craft) | `game/ship.h` | `ShipType`, `SHIP_COUNT`, `ShipDef`, `ship_def`, `ship_unlocked_by`, `ship_draw` | `halls/game/ship.h` |
@@ -39,7 +41,9 @@ HUD](05-screens-and-hud.md) and [testing](08-testing.md). The cookbook for the l
 | a test of the rules | `tests/test_common.h` | `CHECK`, `REQUIRE` (check, then leave the test), `start_game`, `run_ticks`, `saw_event` | `halls/tests/test_halls.c` |
 | a Debug scene to look at | `game/game_info.h` | `GAME_DEV_SCENE` | `halls/game/dev.c`; the starter's `game/dev.c` (`PERDIA_GAME_VIEW`) |
 | a journal or logbook kept in the save | `systems/journal.h`, `ui/journal_draw.h` | `journal_add`, `journal_complete`, `journal_list`, `journal_unread`, `journal_encode`, `journal_decode`, `journal_panel_draw`, `journal_view_move` | `labs/game/lab_journal.c` |
-| a pack of slots (stacks, a cursor, use and drop), and its grid | `ui/pack.h`, `ui/pack_draw.h` | `Pack`, `PackRules`, `pack_add`, `pack_add_alone`, `pack_remove`, `pack_code`, `pack_screen_step`, `PackResult`, `PackStyle`, `pack_draw` | `labs/game/lab_pack.c` |
+| items, stacks and containers (a pack, a chest, a furnace's slots) | `systems/items.h` | `ItemKind`, `ItemKinds`, `ItemStack`, `Container`, `container_init`, `container_add`, `container_take`, `container_put`, `container_swap`, `container_move`, `container_wear`, `ItemLedger` | `labs/game/lab_items.c` |
+| recipes from a text file, a crafting grid, a timed station | `systems/recipes.h` | `Recipes`, `recipes_read`, `recipes_match`, `recipes_take`, `RecipeBurner` | `labs/game/lab_items.c`, `labs/data/lab_items.recipes` |
+| a hotbar and a screen to move items by pointer, keys or pad | `ui/hotbar.h`, `ui/item_screen.h`, `ui/item_draw.h` | `Hotbar`, `hotbar_step`, `hotbar_held`, `ItemScreen`, `item_screen_step`, `ItemPress`, `item_press_from_input`, `item_draw_style` | `labs/game/lab_items.c` |
 | words in a real font, sharp at any size | `render/sdffont.h` | `sdffont_draw`, `SDFFONT_REGULAR`, `SDFFONT_SEMIBOLD`, `SDFFONT_TABULAR`, `sdffont_text_width`, `sdffont_wrap` | [screens and HUD](05-screens-and-hud.md) |
 | styled vector words (bold, italic, a gradient, a shadow) | `render/font.h`, `render/vecfont.h` | `FontStyle`, `font_style`, `font_draw_styled`, `VECFONT_DISPLAY`, `VECFONT_READING`, `VECFONT_ROUND` | [screens and HUD](05-screens-and-hud.md) |
 | a HUD that is not bloomed, over the finished picture | `render/layer.h` | `renderer_set_layer`, `RENDER_LAYER_UI`, `RENDER_LAYER_SHOW`, `renderer_round_rect` | [screens and HUD](05-screens-and-hud.md) |
@@ -52,14 +56,14 @@ HUD](05-screens-and-hud.md) and [testing](08-testing.md). The cookbook for the l
 
 ## The World and the engine
 The engine calls a handful of functions a game's `game/world.h` declares; ARCHITECTURE.md lists the contract, and the
-fields marked `engine` are the ones the engine reads. `world_update` is the rules (no drawing, no sound, no clock);
+fields marked `engine` are the ones the engine reads. `world_update` is the rules (no drawing, no sound, no clock; it is given one `Input` for each of the game's players, one by default);
 `world_draw` only reads the World (`const`) and draws it, `alpha` of the way to the next tick.
 <!-- from: halls/game/world.h -->
 ```c
 /* ---- engine ---------------------------------------------------------------------- */
 
 void  world_start(World *w, const GameSetup *setup);
-void  world_update(World *w, const Input *in, float dt);
+void  world_update(World *w, const Input *in, int players, float dt);   /* in[0 .. players-1]: one player, in[0] */
 void  world_draw(const World *w, Renderer *r, const Art *art, Uint64 ui_tick, float alpha);   /* world_draw.c */
 /* The score, for the engine's GAME_SCORE_RUN and GAME_SCORE_BEST hooks
  * (named in game/game_info.h): world_hiscore_counts says whether this run
@@ -80,7 +84,7 @@ void  world_cheat_clear_wave(World *w);
 
 A game that keeps score names the two score functions as hooks in its `game/game_info.h` (without `GAME_SCORE_RUN` it
 has no high-score tables at all); a game with no craft to choose has no `game/ship.h` (the engine's default, one unnamed
-craft, takes its place). `world_cheat_skip_wave` answers the wave the game is at now (0: it has none).
+craft, takes its place). `world_cheat_skip_wave` answers the wave the game is at now (0: it has none). The three `world_cheat_set_immortal / skip_wave / clear_wave` are needed only in a Debug build and only without the two switches `GAME_DEV_NO_WAVES` (no F6 and F10: the engine never calls `skip_wave` or `clear_wave`) and `GAME_DEV_NO_IMMORTAL` (no F9: never calls `set_immortal`, and shows no IMMORTAL), written in `game/game_info.h`; the F1 list names only the keys the game reads (F8 only with a launch screen).
 <!-- from: halls/game/game_info.h -->
 ```c
 struct World;
@@ -104,6 +108,8 @@ GAME_EVENT(KEY_TAKEN,      "key_taken")       /* the keycard was picked up; valu
 GAME_EVENT(DOOR_OPENED,    "door_opened")     /* a door began to open; value = its key (0: a plain door) */
 GAME_EVENT(DOOR_LOCKED,    "door_locked")     /* the player came to a locked door without its key; value = the key */
 GAME_EVENT(BARREL_BLAST,   "barrel_blast")    /* a barrel went off; value = metres from the player */
+GAME_EVENT(SWITCH_USED,    "switch_used")     /* a switch was thrown; value = 1 on, 0 off, 2 refused (locked) */
+GAME_EVENT(LIFT_MOVED,     "lift_moved")      /* a lift set off (value 0) or came to rest (value 1) */
 ```
 
 The rules emit an event with the snapshot every event carries (wave, lives, score, difficulty...), which achievements and
@@ -113,7 +119,7 @@ stats filter on:
 void world_emit(World *w, EventType type, int value, Vec3 at)
 {
     GameEvent e = {
-        .type = type, .value = value, .x = at.x,
+        .type = type, .value = value, .place = EVENT_PLACE_WORLD, .at = at,
         .wave = w->wave, .lives = w->lives, .score = w->score,
         .difficulty = (int)w->difficulty, .mode = (int)w->mode,
         .flawless = !w->wave_life_lost, .perfect = w->wave_misses == 0,
@@ -250,7 +256,7 @@ void combat_add_score(World *w, int points, Vec3 at)
     w->score += gained;
     world_emit(w, EVT_SCORE_CHANGED, gained, at);
     for (int due = run_lives_due(w->score, &w->next_extra_life, tune.extra_life_every); due > 0; due--) {
-        if (run_life_won(&w->lives, tune.lives_max)) world_emit(w, EVT_EXTRA_LIFE, 0, at);
+        if (run_life_won(&w->lives, tune.lives_max)) world_emit_centred(w, EVT_EXTRA_LIFE, 0);
     }
 }
 ```
@@ -480,10 +486,10 @@ static void test_ticks_with_the_bot(void)
     memset(&ib, 0, sizeof ib);
     int shots = 0;
     for (int t = 0; t < GAME_TICK_RATE * 45; t++) {
-        demo_bot_input(&a, &ia, (Uint64)t);
-        demo_bot_input(&b, &ib, (Uint64)t);
-        world_update(&a, &ia, GAME_TICK_DT);
-        world_update(&b, &ib, GAME_TICK_DT);
+        demo_bot_input(&a, 0, &ia, (Uint64)t);
+        demo_bot_input(&b, 0, &ib, (Uint64)t);
+        world_update(&a, &ia, 1, GAME_TICK_DT);
+        world_update(&b, &ib, 1, GAME_TICK_DT);
         shots += saw_event(&a, EVT_SHOT_FIRED, -1) ? 1 : 0;    }
     CHECK(same_bytes(&a.player.body.pos, &b.player.body.pos, sizeof(Vec3)));
     CHECK(a.score == b.score && a.kills == b.kills && a.lives == b.lives);

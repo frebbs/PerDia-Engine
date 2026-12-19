@@ -76,6 +76,7 @@ typedef enum UiSelector {
     UI_SELECT_HOLO,       /* a small solid triangle before it, a faint bar under it, a thin scan line drifting down it */
     UI_SELECT_CHEVRONS,   /* pulsing neon chevrons either side (the arcade look) */
     UI_SELECT_BAR,        /* the faint bar alone: no marker, nothing moves */
+    UI_SELECT_NONE,       /* nothing: only the selected row's colour tells it (the rows laid out as with the bar) */
 } UiSelector;
 
 /* What frames a menu's rows. */

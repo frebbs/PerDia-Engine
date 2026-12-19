@@ -5,7 +5,7 @@
  * (the 2D batch has no depth buffer: what is drawn last is on top):
  *   1. the open lab's own picture (lab_draw), in the 1920 x 1080 screen's
  *      units or through a 3D view of its own;
- *   2. the header strip along the top: "LAB 1/29  HELLO", the line about it,
+ *   2. (in the interface layer, render/layer.h) the header strip along the top: "LAB 1/29  HELLO", the line about it,
  *      and the keys that move between labs. Drawn after the lab so a lab
  *      can never hide which lab it is;
  *   3. the lab list, when it is open: a veil over everything, and the rows.
@@ -18,6 +18,7 @@
 #include <SDL3/SDL.h>
 #include "core/config.h"
 #include "core/tuning.h"
+#include "render/layer.h"
 #include "render/font.h"
 #include "render/neon.h"
 
@@ -90,6 +91,10 @@ void world_draw(const World *w, Renderer *r, const Art *art, Uint64 ui_tick, flo
     (void)ui_tick;
     /* While the list is open the lab waits: drawn as it stood at its last tick. */
     lab_draw(w->lab, &w->lab_state, r, w->list_open ? 1.0f : alpha, w->lab_time);
+    /* The header and the list are the interface: its layer, so a saved frame
+     * takes the lab alone unless PERDIA_SNAP_HUD asks for them (render/layer.h). */
+    const RenderLayer before = renderer_set_layer(r, RENDER_LAYER_UI);
     draw_header(w, r);
     if (w->list_open) draw_list(w, r);
+    renderer_set_layer(r, before);
 }

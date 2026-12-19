@@ -7,9 +7,11 @@
  * chase to a target it sees, goes ROUND the wall by the map, reaches the
  * target, swings and lands a blow (an event with its damage); a hit hurts
  * it and enough kills it; two pools from the same seeds play the same; two
- * walkers on one spot are pushed apart; a wanderer whose way is not searched
- * yet (the map's budget spent) waits for it. Names carry a wk_ prefix (this test
- * is built with every game); the map is big, so it is static.
+ * walkers on one spot are pushed apart; a wanderer makes no search of the
+ * map, and wanders round an L corridor into a room out of its first room's
+ * sight; a full pool of WALKERS3_MAX chases, keeps every event and is
+ * pushed apart, its cost printed. Names carry a wk_ prefix (this test is
+ * built with every game); the map is big, so it is static.
  * ============================================================================= */
 
 #include "test_common.h"
@@ -21,7 +23,7 @@
 static const float WK_TICK = 1.0f / 60.0f;
 
 typedef struct WkLevel {
-    Brush3 brushes[4];
+    Brush3 brushes[10];
     int    count;
 } WkLevel;
 
@@ -300,38 +302,146 @@ static void test_events_between_ticks(void)
     CHECK(hi.y == 0.0f);
 }
 
-/* A wanderer whose way round the wall has not been searched yet (the map's
- * budget for the tick is spent: nav3d_budget) must not take "no next step
- * known" for "arrived" and idle: it stands, still wandering, and walks once
- * the search may go on. The state is set by hand here (a test may; a game
- * leaves it to the tick), so the spot to wander to is known. */
-static void test_wander_waits_for_the_search(void)
+/* A wander makes no search of the map: with a budget of no nodes a tick
+ * (nav3d_budget of 0), a wanderer still walks, behind the wall too, and the
+ * map begins no search for it (before 0.142 each wander searched the map,
+ * more searches than it keeps). It walks at a pace its body keeps: the
+ * engine's wander_speed (1.2 m/s) is below what the default friction lets
+ * a body hold, and before this version a wanderer crept at 0.2 m/s. */
+static void test_wander_makes_no_search(void)
 {
     static Walkers3 ws;
     const PmoveTuning t = pmove3_default_tuning();
     const Walker3World w = wk_world(&t, true);
     walkers3_init(&ws, NULL);
-    ws.kinds[0].wander_time = 60.0f;   /* the wander does not time out in this test */
     const int i = walkers3_spawn(&ws, 0, vec3(-6, 0, -6), 0.0f, 9, &t);
     REQUIRE(i == 0);
-    for (int k = 0; k < 30; k++) walkers3_tick(&ws, &w, vec3(0, 0, 0), false, WK_TICK);   /* it lands and stands */
-    Walker3 *m = &ws.items[i];
-    m->state = WALKER3_WANDER;
-    m->state_time = 0.0f;
-    m->goal = -1;
-    m->wander_to = vec3(-9, 0, 9);   /* the far side of the wall: only the map knows the way */
-    const Vec3 start = m->body.pos;
+    int searches = 0;
+    float walked = 0.0f, best_pace = 0.0f;
+    for (int k = 0; k < 60 * 20; k++) {
+        nav3d_budget(&wk_nav, 0);   /* not one node may be searched */
+        const Vec3 before = ws.items[i].body.pos;
+        walkers3_tick(&ws, &w, vec3(0, 0, 0), false, WK_TICK);
+        searches += wk_nav.search.new_searches;
+        const float step = flat_gap(before, ws.items[i].body.pos);
+        walked += step;
+        best_pace = SDL_max(best_pace, step / WK_TICK);
+    }
+    nav3d_budget(&wk_nav, -1);   /* no limit again (the other tests share this map) */
+    printf("  a wanderer with no search budget: %.1f m walked in 20 s, at most %.2f m/s, %d searches\n", (double)walked, (double)best_pace, searches);
+    CHECK(searches == 0);
+    CHECK(walked > 8.0f);
+    CHECK(best_pace > ws.kinds[0].wander_speed);
+}
 
-    nav3d_budget(&wk_nav, 0);   /* not one node may be searched */
-    for (int k = 0; k < 30; k++) walkers3_tick(&ws, &w, vec3(0, 0, 0), false, WK_TICK);
-    CHECK(m->state == WALKER3_WANDER);
-    CHECK(!nav3d_known(&wk_nav, m->node));   /* the search really is unfinished */
-    CHECK(SDL_fabsf(m->body.pos.x - start.x) < 0.01f && SDL_fabsf(m->body.pos.z - start.z) < 0.01f);
+/* Room A (x -12..-4, z -12..-4) opens only into a corridor 2 m wide that runs
+ * east along z -9..-7 to x 6, turns north along x 4..6 and opens into room B
+ * (x 0..10, z 4..12): B cannot be seen from A, and no straight walk from A
+ * reaches it. Everything else in the 30 x 30 m floor is solid. Rebuilds the
+ * map: wk_build makes the other tests' level again. */
+static void wk_build_corner(void)
+{
+    wk_level.count = 0;
+    static const float BOXES[][4] = {   /* lo x, lo z, hi x, hi z of each solid, 3 m tall */
+        { -15, -15, 15, -12 }, { -15, 12, 15, 15 }, { -15, -12, -12, 12 }, { 10, -12, 15, 12 },
+        { -12, -4, 0, 12 },    { -4, -12, 10, -9 }, { -4, -7, 4, 4 },      { 6, -9, 10, 4 },
+    };
+    brush3_box(&wk_level.brushes[wk_level.count++], vec3(-15, -1, -15), vec3(15, 0, 15), 0);
+    for (int b = 0; b < (int)SDL_arraysize(BOXES); b++) {
+        brush3_box(&wk_level.brushes[wk_level.count++], vec3(BOXES[b][0], 0, BOXES[b][1]), vec3(BOXES[b][2], 3, BOXES[b][3]), 0);
+    }
+    Nav3dConfig cfg = nav3d_config_default();
+    cfg.lo_x = -15;
+    cfg.lo_z = -15;
+    cfg.hi_x = 15;
+    cfg.hi_z = 15;
+    cfg.half = vec3(0.4f, 0.9f, 0.4f);
+    const Nav3dWorld nw = { .user = &wk_level, .trace = wk_nav_trace, .floors = wk_floors };
+    nav3d_build(&wk_nav, &cfg, &nw);
+}
 
-    nav3d_budget(&wk_nav, -1);  /* no limit again (the other tests share this map) */
-    for (int k = 0; k < 240; k++) walkers3_tick(&ws, &w, vec3(0, 0, 0), false, WK_TICK);
-    const float dx = m->body.pos.x - start.x, dz = m->body.pos.z - start.z;
-    CHECK(m->state == WALKER3_WANDER && SDL_sqrtf(dx * dx + dz * dz) > 0.25f);   /* on its way (a wander is a slow walk) */
+/* A wanderer explores ROUND a corner: one spawned in room A, alone and
+ * seeing no one, walks the corridor and comes into room B, out of A's
+ * sight, within WK_CORNER_SECONDS (each of several seeds). Its wander radius
+ * holds room B; the other numbers are the engine's. On 0.142 and 0.143 a
+ * wander went only where a straight walk reached, and none left room A. */
+enum { WK_CORNER_SEEDS = 8, WK_CORNER_SECONDS = 180 };   /* the slowest of the 8 takes 107 s, the median about 30 */
+static void test_wander_round_the_corner(void)
+{
+    static Walkers3 ws;
+    const PmoveTuning t = pmove3_default_tuning();
+    const Walker3World w = wk_world(&t, true);
+    wk_build_corner();
+    int worst = 0, reached = 0;
+    for (int s = 0; s < WK_CORNER_SEEDS; s++) {
+        walkers3_init(&ws, NULL);
+        ws.kinds[0].wander_radius = 30.0f;
+        const int i = walkers3_spawn(&ws, 0, vec3(-8, 0, -8), 0.0f, (Uint64)s * 31 + 3, &t);
+        REQUIRE(i == 0);
+        int at = -1;
+        for (int k = 0; k < 60 * WK_CORNER_SECONDS && at < 0; k++) {
+            walkers3_tick(&ws, &w, vec3(0, 0, 0), false, WK_TICK);
+            const Vec3 p = ws.items[i].body.pos;
+            if (p.x > 0.5f && p.z > 4.5f) at = k;
+        }
+        reached += at >= 0 ? 1 : 0;
+        worst = at >= 0 && at > worst ? at : worst;
+    }
+    printf("  a wanderer round an L corridor: %d of %d seeds reached the far room, the slowest in %.1f s\n", reached, WK_CORNER_SEEDS,
+           (double)worst * WK_TICK);
+    CHECK(reached == WK_CORNER_SEEDS);
+    wk_build();
+}
+
+/* A map rebuilt smaller (a level reloaded) leaves the walkers' node numbers
+ * past its arrays. Walkers wander and chase on the big map, their numbers are
+ * pushed well past the small map's node_count, and the map is rebuilt small:
+ * ticking reads nothing out of bounds (ASan) and the walkers find their nodes
+ * again from where they stand. */
+static void test_stale_nodes_after_rebuild(void)
+{
+    static Walkers3 ws;
+    const PmoveTuning t = pmove3_default_tuning();
+    const Walker3World w = wk_world(&t, true);
+    wk_build();
+    const int big = wk_nav.node_count;
+    walkers3_init(&ws, NULL);
+    for (int s = 0; s < 6; s++) REQUIRE(walkers3_spawn(&ws, 0, vec3(-10 + 3.0f * (float)s, 0, -10), 0.0f, (Uint64)s + 5, &t) == s);
+    for (int k = 0; k < 60 * 5; k++) walkers3_tick(&ws, &w, vec3(-12, 0, -12), k > 120, WK_TICK);
+    /* The map shrinks to 6 x 6 m round the origin. */
+    wk_level.count = 0;
+    brush3_box(&wk_level.brushes[wk_level.count++], vec3(-3, -1, -3), vec3(3, 0, 3), 0);
+    Nav3dConfig cfg = nav3d_config_default();
+    cfg.lo_x = -3;
+    cfg.lo_z = -3;
+    cfg.hi_x = 3;
+    cfg.hi_z = 3;
+    cfg.half = vec3(0.4f, 0.9f, 0.4f);
+    const Nav3dWorld nw = { .user = &wk_level, .trace = wk_nav_trace, .floors = wk_floors };
+    nav3d_build(&wk_nav, &cfg, &nw);
+    const int small = wk_nav.node_count;
+    REQUIRE(small > 0 && small < big);
+    for (int i = 0; i < 6; i++) {   /* every number stale, in each state */
+        Walker3 *m = &ws.items[i];
+        m->body.pos = vec3(-2.0f + (float)i * 0.7f, 0.0f, 1.0f);
+        m->node = small + 50 + i;
+        m->goal = big - 1;
+        m->wander_node = small + 7;
+        m->wander_next = big - 2;
+        if (i % 3 == 1) m->state = WALKER3_CHASE;
+        if (i % 3 == 2) m->state = WALKER3_WANDER;
+        if (i == 5) m->node = -4;
+    }
+    for (int k = 0; k < 60 * 20; k++) walkers3_tick(&ws, &w, vec3(0, 0, 0), k > 600, WK_TICK);
+    int valid = 0, on_map = 0;   /* no number past the map; most walkers have found a node again */
+    for (int i = 0; i < 6; i++) {
+        const Walker3 *m = &ws.items[i];
+        if (m->node < small && m->goal < small && m->wander_node < small && m->wander_next < small) valid++;
+        if (m->node >= 0) on_map++;
+    }
+    CHECK(valid == 6);
+    CHECK(on_map >= 4);
+    wk_build();
 }
 
 static void test_separate(void)
@@ -348,6 +458,66 @@ static void test_separate(void)
     CHECK(walkers3_spawn(&ws, 0, vec3(0, 0, -10), 0.0f, 3, &t) == -1 && ws.dropped == 1);
 }
 
+/* Seconds since 'start' (SDL's performance counter). */
+static double wk_seconds_since(Uint64 start)
+{
+    return (double)(SDL_GetPerformanceCounter() - start) / (double)SDL_GetPerformanceFrequency();
+}
+
+/* A FULL pool (0.141: WALKERS3_MAX is 256, a large level's): every slot
+ * spawns, the 257th is refused; on the first tick every one of them spots
+ * the target at once and every SPOTTED event is kept; they chase it round
+ * the wall by the map, are pushed apart every tick, and none ends on top of
+ * another. The ticks' cost is printed (a Debug build, with its sanitizers,
+ * is slow: the bound is loose, a guard against a cost that grows with the
+ * square of the pool, not a measure). */
+static void test_full_pool(void)
+{
+    static Walkers3 ws;
+    const PmoveTuning t = pmove3_default_tuning();
+    const Walker3World w = wk_world(&t, true);
+    walkers3_init(&ws, NULL);
+    ws.kinds[0].sight_range = 60.0f;   /* every one of them sees the target from where it stands */
+    for (int i = 0; i < WALKERS3_MAX; i++) {   /* 16 x 16, half each side of the wall, 1.7 m apart */
+        const int row = i / 16, col = i % 16;
+        const float z = row < 8 ? -14.0f + (float)row * 1.7f : 2.0f + (float)(row - 8) * 1.7f;
+        CHECK(walkers3_spawn(&ws, 0, vec3(-13.0f + (float)col * 1.7f, 0, z), 0.0f, (Uint64)i + 1, &t) == i);
+    }
+    CHECK(walkers3_spawn(&ws, 0, vec3(0, 0, -10), 0.0f, 1, &t) == -1 && ws.dropped == 1);
+    ws.dropped = 0;
+    const Vec3 target = vec3(12, 0, 8);
+    nav3d_budget(&wk_nav, -1);
+    walkers3_tick(&ws, &w, target, true, WK_TICK);
+    int spotted = 0;
+    for (int e = 0; e < ws.event_count; e++) spotted += ws.events[e].kind == WALKER3_EV_SPOTTED ? 1 : 0;
+    CHECK(spotted == WALKERS3_MAX && ws.dropped == 0);
+    const int ticks = 180;
+    const Uint64 start = SDL_GetPerformanceCounter();
+    for (int k = 0; k < ticks; k++) {
+        walkers3_tick(&ws, &w, target, true, WK_TICK);
+        walkers3_separate(&ws, &w, NULL);
+    }
+    const double per_tick = wk_seconds_since(start) / ticks;
+    printf("  %d walkers: %.3f ms a tick (tick and separate)\n", WALKERS3_MAX, per_tick * 1000.0);
+    CHECK(per_tick < 0.25);
+    CHECK(walkers3_alive_count(&ws) == WALKERS3_MAX && ws.dropped == 0);
+    int stacked = 0, chasing = 0;
+    for (int i = 0; i < WALKERS3_MAX; i++) {
+        const Walker3 *a = &ws.items[i];
+        chasing += a->state != WALKER3_IDLE && a->state != WALKER3_WANDER ? 1 : 0;
+        for (int j = i + 1; j < WALKERS3_MAX; j++) {
+            const Walker3 *b = &ws.items[j];
+            stacked += SDL_fabsf(a->body.pos.x - b->body.pos.x) < 0.05f && SDL_fabsf(a->body.pos.z - b->body.pos.z) < 0.05f;
+        }
+    }
+    CHECK(chasing == WALKERS3_MAX && stacked == 0);
+    /* The worst case of the pairs: all of them on one spot, every pair overlapping. */
+    for (int i = 0; i < WALKERS3_MAX; i++) ws.items[i].body.pos = vec3(5.0f + (float)(i % 4) * 0.01f, 0, -8.0f);
+    const Uint64 crowd = SDL_GetPerformanceCounter();
+    walkers3_separate(&ws, &w, NULL);
+    printf("  %d walkers on one spot: %.3f ms to separate\n", WALKERS3_MAX, wk_seconds_since(crowd) * 1000.0);
+}
+
 int main(void)
 {
     printf("test_walker3d\n");
@@ -359,7 +529,10 @@ int main(void)
     test_ranged_and_retreat();
     test_retreat_cornered();
     test_events_between_ticks();
-    test_wander_waits_for_the_search();
+    test_wander_makes_no_search();
     test_separate();
+    test_stale_nodes_after_rebuild();
+    test_full_pool();
+    test_wander_round_the_corner();
     return test_finish();
 }

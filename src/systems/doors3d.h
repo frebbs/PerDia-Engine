@@ -59,12 +59,22 @@
 #include "physics/mover3d.h"
 #include "render3d/math3d.h"
 
+struct Nav3d;
+struct Nav3dWorld;
+
 /* The pool's fixed sizes (they size the arrays in a Doors3). */
 enum {
-    DOORS3_MAX = 32,       /* doors a Doors3 holds */
+    DOORS3_MAX = 128,      /* doors a Doors3 holds (a large level's; was 32 before 0.141) */
     DOORS3_KEYS = 8,       /* key numbers 0..7: 0 is a plain door, 1..7 the game's colours */
-    DOORS3_EVENTS = 32,    /* events kept a tick (more are counted in 'dropped') */
+    DOORS3_EVENTS = 2 * DOORS3_MAX,   /* events kept a tick: the most a full pool can make (below) */
 };
+/* Why DOORS3_EVENTS cannot overflow: in one doors3_tick a door makes at most
+ * TWO events. A LOCKED_BUMP at most once (it marks the door told, and is not
+ * made again until every told body has walked away), and at most one of
+ * OPENED, BLOCKED and CLOSED (its slab moves one way a tick, and each of the
+ * three ends that move). The list is emptied at the start of each tick, so
+ * 2 * DOORS3_MAX always fits ('dropped' then counts only refused doors). */
+_Static_assert(DOORS3_EVENTS >= 2 * DOORS3_MAX, "a tick of a full pool of doors must fit its events");
 
 /* A set of keys: bit k is key k. */
 typedef Uint32 Keys3;
@@ -92,6 +102,14 @@ typedef enum Door3State {
     DOOR3_CLOSING,
 } Door3State;
 
+/* Who decides whether a door opens (Door3.held): its keys, or a link
+ * (systems/links3d.h) through doors3_set_hold. */
+typedef enum Door3Hold {
+    DOOR3_FREE,           /* as it always was: it opens for a near body that may pass (its key) */
+    DOOR3_HELD_OPEN,      /* it opens and stays open, whoever is near */
+    DOOR3_HELD_SHUT,      /* it shuts (never on a body) and opens for nobody: locked; a told body is told */
+} Door3Hold;
+
 /* One door of the pool (Doors3.doors). The game reads it (to draw it, or
  * for its place: mover.shape.mins); doors3_tick writes it. */
 typedef struct Door3 {
@@ -104,6 +122,8 @@ typedef struct Door3 {
     float      open, prev_open;   /* 0 shut .. 1 open, now and a tick ago (drawing blends them) */
     float      hold;         /* seconds it stays open with nobody near */
     bool       refused;      /* a told body was refused on this visit */
+    Door3Hold  held;         /* its keys decide, or a link holds it open or shut (doors3_set_hold) */
+    bool       relink;       /* its barrier changed since the last doors3_relink */
 } Door3;
 
 /* What a body may do at a door (Door3Body.flags). */
@@ -197,8 +217,20 @@ void doors3_trace(const Doors3 *ds, Trace3 *t, int first_hit, Vec3 start, Vec3 e
  * door, being passable, never is). */
 bool doors3_point_solid(const Doors3 *ds, Vec3 p, float margin);
 
-/* systems/nav3d.h's barrier question: door 'i''s shut box if it is a keyed
- * door (a wall to the walking map), written to '*lo' and '*hi' (out, not
- * NULL). False for a plain door or none; on purpose, '*lo' and '*hi' are
- * then left as they were (only a yes writes, as physics/collide3d.h's Hit3). */
+/* systems/nav3d.h's barrier question: door 'i''s shut box if it is a wall
+ * to the walking map (a keyed door its keys decide, or a door held shut),
+ * written to '*lo' and '*hi' (out, not NULL). False for a plain door, a
+ * door held open, or none; on purpose, '*lo' and '*hi' are then left as
+ * they were (only a yes writes, as physics/collide3d.h's Hit3). */
 bool doors3_barrier(const Doors3 *ds, int i, Vec3 *lo, Vec3 *hi);
+
+/* Gives door 'k' to its keys (DOOR3_FREE) or holds it open or shut (a
+ * link's act, a game's own rule). A held-shut door still never closes on a
+ * body. When the door's answer to doors3_barrier changes, it is marked for
+ * doors3_relink. 'k' out of range: nothing. */
+void doors3_set_hold(Doors3 *ds, int k, Door3Hold hold);
+
+/* Relinks the walking map round every door marked since the last call
+ * (nav3d_relink_box over its shut box) and clears the marks. 'nav' or 'w'
+ * NULL: only the marks are cleared. Returns how many doors. */
+int doors3_relink(Doors3 *ds, struct Nav3d *nav, const struct Nav3dWorld *w);

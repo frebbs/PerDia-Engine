@@ -1,0 +1,65 @@
+// assets/shaders/engine_volume3d_light.comp: a medium's LIGHT TEXTURE
+// (render3d/depth3d_volume.h, "A LIT MEDIUM"; render3d/depth3d_volume_compute.c)
+//
+// One thread a texel of the light texture (a small 3D texture over the
+// medium's box, groups of 4 x 4 x 4). From the texel's middle it walks
+// towards the sun to the box's side, and towards each lamp to the lamp or
+// the box's side, whichever is nearer, in 32 midpoint steps
+// (DEPTH3_VOLUME_LIGHT_STEPS), adding up the extinction met: the optical
+// depth tau. What is left of that light there is e^(-tau) (Beer-Lambert),
+// stored as r (the sun), g, b, a (the lamps, in their order; 1 for none).
+// The march reads it blended between texels, instead of walking towards
+// every light from every step of every pixel. The same sums as
+// depth3_volume_light_through (render3d/depth3d_volume_optics.c).
+#version 450
+layout(local_size_x = 4, local_size_y = 4, local_size_z = 4) in;
+
+layout(set = 0, binding = 0) uniform sampler3D volume_map;          // the medium (rgb albedo, a extinction)
+layout(set = 1, binding = 0, rgba16f) uniform writeonly image3D light_out;
+
+#define VOLUME_UNIFORM_SET 2
+#include "engine_volume3d_block.glsl"
+#define VOLUME_TEXEL_ONLY
+#include "engine_volume3d_march.glsl"
+
+const int LIGHT_STEPS = 32;   // DEPTH3_VOLUME_LIGHT_STEPS
+
+// How far, in world units, the cube way 'w' goes from the cube point 'o' before it leaves the cube.
+float cube_exit(vec3 o, vec3 w)
+{
+    vec3 inv = 1.0 / mix(w, vec3(1e-12), lessThan(abs(w), vec3(1e-12)));
+    vec3 t = max((vec3(1.0) - o) * inv, (vec3(-1.0) - o) * inv);   // the side each axis leaves by
+    return max(min(min(t.x, t.y), t.z), 0.0);
+}
+
+// What is left of light crossing from the cube point 'from' along the cube way 'way' for at most 'reach'.
+float light_through(vec3 from, vec3 way, float reach)
+{
+    float len = min(cube_exit(from, way), reach);
+    if (len <= 0.0) return 1.0;
+    float dt = len / float(LIGHT_STEPS);
+    float tau = 0.0;
+    for (int k = 0; k < LIGHT_STEPS; k++) {
+        tau += max(volume_texel(from + way * ((float(k) + 0.5) * dt)).a, 0.0) * march.y * dt;
+    }
+    return exp(-tau);
+}
+
+void main()
+{
+    ivec3 size = imageSize(light_out);
+    ivec3 id = ivec3(gl_GlobalInvocationID);
+    if (any(greaterThanEqual(id, size))) return;
+    vec3 half_size = vec3(axis_x.w, axis_y.w, axis_z.w);
+    mat3 frame = mat3(axis_x.xyz, axis_y.xyz, axis_z.xyz);
+    vec3 at = (vec3(id) + 0.5) / vec3(size) * 2.0 - 1.0;   // the texel's middle in the cube
+    vec3 x = centre.xyz + frame * (at * half_size);         // ... in the world
+    vec4 left = vec4(1.0);
+    if (lighting.x > 0.0) left.r = light_through(at, (sun_way.xyz * frame) / half_size, 1e30);
+    for (int i = 0; i < int(lighting.w); i++) {
+        vec3 to = lamp_at[i].xyz - x;
+        float r = max(length(to), 1e-6);
+        left[i + 1] = light_through(at, ((to / r) * frame) / half_size, r);
+    }
+    imageStore(light_out, id, left);
+}

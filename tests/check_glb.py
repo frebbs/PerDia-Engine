@@ -5,8 +5,14 @@ A .glb is a 12-byte header ("glTF", version 2, the file's length), a JSON
 chunk (padded with spaces to a multiple of 4) and a BIN chunk (padded with
 zeros). This reads one with the standard library alone and checks what
 systems/gltf_write.c promises: the lengths and the padding, valid JSON with
-one scene, node and mesh, every accessor inside its buffer view, POSITION's
-min and max the true ones, every vertex number below the vertex count, no NaN.
+one scene and mesh (and one node, or one and a node a joint for a skinned
+mesh), every accessor inside its buffer view, POSITION's min and max the true
+ones, every vertex number below the vertex count, no NaN. With the writer's
+extras: a material's picture a PNG inside the BIN chunk, every JOINTS_0 below
+the skin's joints and every vertex's WEIGHTS_0 adding up to 1, the inverse bind
+matrices one a joint, and each animation's times rising with the min and max
+glTF requires and as many values as keys (three times as many on a cubic
+spline).
 For a planet it also checks every position's distance from the centre (the
 radius, plus or minus the relief) and every normal's length (1).
 
@@ -15,6 +21,8 @@ radius, plus or minus the relief) and every normal's length (1).
                                          against the summary line; bad arguments refused
     check_glb.py same PERDIA_GEN WORKDIR   ctest engine.gen_planet_same: one seed with 0 and 4 workers
                                          gives the same bytes; another seed other bytes
+    check_glb.py samples TOOL WORKDIR      ctest engine.gltf_samples: perdia_gltf_samples writes the box,
+                                         the bar, the figure and the face (systems/gltf_samples.h), each checked
 
 Exit code 0 when everything holds; otherwise every problem is printed and it is 1.
 """
@@ -29,7 +37,7 @@ import sys
 TOLERANCE = 0.01          # metres: positions are floats round a planet's centre
 NORMAL_TOLERANCE = 1e-3   # a unit normal stored as three floats
 SIZES = {5120: 1, 5121: 1, 5122: 2, 5123: 2, 5125: 4, 5126: 4}   # componentType: bytes
-COMPONENTS = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4}
+COMPONENTS = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT4": 16}
 FORMATS = {5121: "B", 5125: "I", 5126: "f"}
 
 
@@ -90,8 +98,9 @@ def check_structure(g, problems):
     j = g.json
     if j.get("asset", {}).get("version") != "2.0" or "generator" not in j.get("asset", {}):
         problems.append("asset.version is not 2.0 or no generator")
-    if len(j.get("scenes", [])) != 1 or len(j.get("nodes", [])) != 1 or len(j.get("meshes", [])) != 1:
-        problems.append("not one scene, one node and one mesh")
+    joints = len(j["skins"][0]["joints"]) if j.get("skins") else 0
+    if len(j.get("scenes", [])) != 1 or len(j.get("nodes", [])) != 1 + joints or len(j.get("meshes", [])) != 1:
+        problems.append("not one scene, one node (and a node a joint) and one mesh")
     buf = j["buffers"][0]["byteLength"]
     if buf > len(g.bin) or len(g.bin) - buf > 3:
         problems.append(f"buffer {buf} bytes, BIN chunk {len(g.bin)}")
@@ -127,6 +136,85 @@ def check_primitive(g, prim, args, problems):
     return len(pos), len(idx) // 3
 
 
+def check_materials(g, prims, problems):
+    """The materials: every texture a material names is there, and so is its picture; an extension used is
+    listed; a primitive's TANGENT is length 1, square to its normal, w +1 or -1."""
+    j = g.json
+    textures = len(j.get("textures", []))
+    for mat in j.get("materials", []):
+        pbr = mat.get("pbrMetallicRoughness", {})
+        refs = [pbr.get("baseColorTexture"), pbr.get("metallicRoughnessTexture"), mat.get("normalTexture"),
+                mat.get("occlusionTexture"), mat.get("emissiveTexture")]
+        if any(r is not None and not 0 <= r["index"] < textures for r in refs):
+            problems.append("a material names a texture that is not there")
+        if "extensions" in mat and not set(mat["extensions"]) <= set(j.get("extensionsUsed", [])):
+            problems.append("a material's extension is not in extensionsUsed")
+        if mat.get("alphaMode", "OPAQUE") not in ("OPAQUE", "MASK", "BLEND"):
+            problems.append("an alpha mode glTF does not have")
+    if any(not 0 <= t["source"] < len(j.get("images", [])) for t in j.get("textures", [])):
+        problems.append("a texture's picture is not there")
+    for prim in prims:
+        if "TANGENT" not in prim["attributes"]:
+            continue
+        tan, nor = g.accessor(prim["attributes"]["TANGENT"], problems), g.accessor(prim["attributes"]["NORMAL"], problems)
+        for t, n in zip(tan, nor):
+            if abs(math.sqrt(t[0] * t[0] + t[1] * t[1] + t[2] * t[2]) - 1.0) > NORMAL_TOLERANCE or abs(abs(t[3]) - 1.0) > 0 or \
+                    abs(t[0] * n[0] + t[1] * n[1] + t[2] * n[2]) > NORMAL_TOLERANCE:
+                problems.append("a TANGENT not of length 1, not square to its normal, or w not +1 or -1")
+                break
+
+
+def check_extras(g, prims, problems):
+    """The writer's extras: the picture, the skin's numbers, the animations' keys."""
+    j = g.json
+    check_materials(g, prims, problems)
+    for image in j.get("images", []):
+        v = j["bufferViews"][image["bufferView"]]
+        start = v.get("byteOffset", 0)
+        if g.bin[start:start + 8] != b"\x89PNG\r\n\x1a\n" or image.get("mimeType") != "image/png":
+            problems.append("a picture that is not a PNG inside the BIN chunk")
+    joints = len(j["skins"][0]["joints"]) if j.get("skins") else 0
+    if joints:
+        if len(g.accessor(j["skins"][0]["inverseBindMatrices"], problems)) != joints:
+            problems.append("not one inverse bind matrix a joint")
+        for prim in prims:
+            js = g.accessor(prim["attributes"]["JOINTS_0"], problems)
+            ws = g.accessor(prim["attributes"]["WEIGHTS_0"], problems)
+            if any(k >= joints for row in js for k in row):
+                problems.append("a vertex's joint past the skin's joints")
+            if any(abs(sum(w) - 1.0) > 1e-4 for w in ws):
+                problems.append("a vertex's weights do not add up to 1")
+    targets = len(prims[0].get("targets", [])) if prims else 0
+    for prim in prims:
+        if len(prim.get("targets", [])) != targets:
+            problems.append("primitives with different numbers of morph targets")
+        count = j["accessors"][prim["attributes"]["POSITION"]]["count"]
+        for target in prim.get("targets", []):
+            pos, meta = g.accessor(target["POSITION"], problems), j["accessors"][target["POSITION"]]
+            if len(pos) != count or len(g.accessor(target["NORMAL"], problems)) != count:
+                problems.append("a morph target's deltas are not one a vertex")
+                continue
+            for k in range(3):
+                lo, hi = min(q[k] for q in pos), max(q[k] for q in pos)
+                if struct.pack("<f", lo) != struct.pack("<f", meta["min"][k]) or struct.pack("<f", hi) != struct.pack("<f", meta["max"][k]):
+                    problems.append(f"a morph target's POSITION min/max axis {k} is not the true one")
+    if targets and len(j["meshes"][0].get("weights", [])) != targets:
+        problems.append("the mesh's default weights are not one a target")
+    for anim in j.get("animations", []):
+        weights = {c["sampler"] for c in anim["channels"] if c["target"]["path"] == "weights"}
+        for at, sampler in enumerate(anim["samplers"]):
+            times = g.accessor(sampler["input"], problems)
+            meta = j["accessors"][sampler["input"]]
+            if any(b <= a for a, b in zip(times, times[1:])) or not times:
+                problems.append("an animation's times do not rise")
+            elif struct.pack("<f", times[0]) != struct.pack("<f", meta["min"][0]) or \
+                    struct.pack("<f", times[-1]) != struct.pack("<f", meta["max"][0]):
+                problems.append("an animation's times' min or max is not the true one")
+            per = (3 if sampler.get("interpolation") == "CUBICSPLINE" else 1) * (targets if at in weights else 1)
+            if j["accessors"][sampler["output"]]["count"] != per * len(times):
+                problems.append("an animation's values do not match its keys")
+
+
 def check_outward(pos, idx, problems):
     """A planet's triangles face out: counter-clockwise seen from outside."""
     inward = 0
@@ -147,9 +235,11 @@ def check_file(path, args):
     if g.json is None:
         return problems
     vertices = triangles = 0
-    for prim in check_structure(g, problems):
+    prims = check_structure(g, problems)
+    for prim in prims:
         v, t = check_primitive(g, prim, args, problems)
         vertices, triangles = vertices + v, triangles + t
+    check_extras(g, prims, problems)
     for key, have in (("vertices", vertices), ("triangles", triangles)):
         if args.get(key) is not None and args[key] != have:
             problems.append(f"{have} {key}, the summary said {args[key]}")
@@ -207,9 +297,31 @@ def mode_same(gen, work):
     return problems
 
 
+def mode_samples(tool, work):
+    """engine.gltf_samples: the box (24 vertices, 12 triangles), the bar (20, 32), the figure (360, 180), the face
+    (45, 26: four primitives with three morph targets) and the materials (8992, 16392: sixteen balls of 561 and
+    1024, four quads; five pictures, the emissive strength extension), written and checked."""
+    work.mkdir(parents=True, exist_ok=True)
+    r = subprocess.run([tool, str(work)], capture_output=True, text=True, timeout=60)
+    if r.returncode != 0:
+        return [f"perdia_gltf_samples failed ({r.returncode}): {r.stderr}"]
+    problems = check_file(work / "box.glb", {"vertices": 24, "triangles": 12})
+    problems += check_file(work / "bar.glb", {"vertices": 20, "triangles": 32})
+    problems += check_file(work / "figure.glb", {"vertices": 360, "triangles": 180})
+    problems += check_file(work / "face.glb", {"vertices": 45, "triangles": 26})
+    problems += check_file(work / "materials.glb", {"vertices": 16 * 561 + 16, "triangles": 16 * 1024 + 8})
+    materials = Glb((work / "materials.glb").read_bytes(), problems).json or {}
+    if len(materials.get("images", [])) != 5 or materials.get("extensionsUsed") != ["KHR_materials_emissive_strength"]:
+        problems.append("the materials sample has not five pictures and the emissive strength extension")
+    if subprocess.run([tool], capture_output=True, timeout=60).returncode == 0:
+        problems.append("perdia_gltf_samples with no folder was not refused")
+    return problems
+
+
 def main(argv):
-    if len(argv) >= 3 and argv[0] in ("run", "same"):
-        problems = (mode_run if argv[0] == "run" else mode_same)(argv[1], pathlib.Path(argv[2]))
+    if len(argv) >= 3 and argv[0] in ("run", "same", "samples"):
+        mode = {"run": mode_run, "same": mode_same, "samples": mode_samples}[argv[0]]
+        problems = mode(argv[1], pathlib.Path(argv[2]))
     elif len(argv) >= 2 and argv[0] == "check":
         args, words = {}, argv[2:]
         for k, v in zip(words[::2], words[1::2]):

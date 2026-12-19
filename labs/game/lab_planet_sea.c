@@ -104,7 +104,7 @@ static const double RADIUS     = 1500000.0;   /* the planet's, to sea level */
 static const double RELIEF     = 3000.0;      /* the most the ground rises above the sea */
 static const double SEA_DEPTH  = 3000.0;      /* and the deepest seabed below it (at most the relief: planet3's bounds) */
 static const Uint64 SEED       = 4242u;
-enum { SLOTS = 1536, BUILDS = 10, WORKERS = 4 };   /* the pool (58 KB a patch on the GPU) */
+enum { SLOTS = 1536, BUILDS = 10, WORKERS = 4 };   /* the pool (63 KB a patch on the GPU) */
 static const double LAT        = 0.31;        /* the latitude the beach is looked for along */
 static const double WALK_STEP  = 2000.0;      /* metres a step of that walk */
 static const double WALK_DETAIL = 500.0;      /* the ground's detail read on the walk (the coast's octaves are coarser) */
@@ -353,12 +353,12 @@ static void draw_hud(const LabPlanetSea *s, Renderer *r, bool drawn)
         snprintf(line, sizeof line, "%.0f M UP   %s   SUN: %s   %s", height, sea, sun,
                  drawn ? "NO PLANET (SEE THE LOG)" : "NO LIT PASS HERE (NO GPU): NOTHING 3D IS DRAWN");
     }
-    font_draw_text(r, line, vec2(HUD_X, y), HUD_SIZE, FONT_ALIGN_LEFT, HUD_TEXT);
+    lab_text(r, line, vec2(HUD_X, y), HUD_SIZE, FONT_ALIGN_LEFT, HUD_TEXT);
     y += HUD_STEP;
-    font_draw_text(r, "A PLANET'S SEA FROM 50 KM TO A BEACH - COLOUR BY DEPTH, GLINT, WAVES, FOAM, THE SEABED IN THE SHALLOWS",
+    lab_text(r, "A PLANET'S SEA FROM 50 KM TO A BEACH - COLOUR BY DEPTH, GLINT, WAVES, FOAM, THE SEABED IN THE SHALLOWS",
                    vec2(HUD_X, y), HUD_SIZE, FONT_ALIGN_LEFT, HUD_DIM);
     y += HUD_STEP;
-    font_draw_text(r, "FIRE: THE SUN - DAY / SUNSET / NIGHT    ALT: THE OLD FLAT SEA", vec2(HUD_X, y), HUD_SIZE, FONT_ALIGN_LEFT, HUD_DIM);
+    lab_text(r, "FIRE: THE SUN - DAY / SUNSET / NIGHT    ALT: THE OLD FLAT SEA", vec2(HUD_X, y), HUD_SIZE, FONT_ALIGN_LEFT, HUD_DIM);
 }
 
 static void lab_planet_sea_draw(const LabPlanetSea *s, Renderer *r, float alpha, float time)

@@ -51,6 +51,11 @@ typedef struct Skin3Run {
     Uint32           count;
 } Skin3Run;
 
+/* The passes a copy's runs are kept for: the main pass and each sun's map (parts of
+ * 'instances'), then the lamps' tiles (DEPTH3_CULL_LAMP_BIT is bit DEPTH3_CULL_PASSES:
+ * the same number), whose copies go to 'lamp_instances', made by the first casting lamp. */
+enum { SKIN3_PASSES = DEPTH3_CULL_PASSES + 1 };
+
 /* The pass's skinning objects: GPU objects (NULL on a collecting pass) and
  * the frame's fixed lists, all in one allocation made once. */
 struct Skin3Pass {
@@ -61,17 +66,21 @@ struct Skin3Pass {
     SDL_GPUBuffer           *instances;         /* OWNED: the copies, one part a pass */
     SDL_GPUBuffer           *rows_buffer;       /* OWNED: the poses and palettes, a storage buffer */
     SDL_GPUTransferBuffer   *transfer;          /* OWNED: fills both */
+    SDL_GPUBuffer           *lamp_instances;    /* OWNED: the copies lamps' shadow tiles draw (made by the first casting lamp that reaches one) */
+    SDL_GPUTransferBuffer   *lamp_transfer;     /* OWNED: fills it */
     Uint32                   mesh_ids;          /* skinned meshes made on this pass */
     Uint32                   row_count;         /* rows put this frame */
     Uint32                   dropped;           /* refused this frame */
     Uint32                   in_main;           /* copies left in the main pass */
     bool                     ready;             /* this frame's copies and rows are on the GPU */
-    Uint32                   run_count[DEPTH3_CULL_PASSES];
-    Uint32                   pass_first[DEPTH3_CULL_PASSES];   /* where each pass's copies start in 'instances' */
+    bool                     rows_ready;        /* this frame's rows are on the GPU (skin3_pass_rows) */
+    Uint32                   run_count[SKIN3_PASSES];
+    Uint32                   pass_first[SKIN3_PASSES];   /* where each pass's copies start in 'instances' */
     float                    rows[SKIN3_MAX_ROWS][4];
     Uint8                    pose_bones[SKIN3_MAX_ROWS];   /* at a pose's first row: its bones (0: not a pose) */
     Skin3Item                items[SKIN3_MAX_DRAWS];
     Skin3Run                 runs[DEPTH3_CULL_PASSES][SKIN3_MAX_DRAWS];
+    Skin3Run                *lamp_runs;         /* OWNED: the lamps' tiles' runs (SKIN3_MAX_DRAWS), made with lamp_instances */
 };
 
 /* d->skin, made (zeroed, CPU lists only) if it is not there yet. NULL (logged) with no memory. */
@@ -95,5 +104,11 @@ void skin3_pass_shadow_release(Depth3 *d);
 /* Shadow map 'cascade': the casting copies (the pipeline bound here). */
 void skin3_pass_draw_shadow(Depth3 *d, SDL_GPURenderPass *pass, SDL_GPUCommandBuffer *cmd, const float *sun_matrix,
                             int cascade);
+/* The frame's rows on the GPU, for the textured models that bend
+ * (render3d/depth3d_model_skin.c), or NULL when none were sent this frame. */
+SDL_GPUBuffer *skin3_pass_rows(const Depth3 *d);
+/* The matrices of pose 'handle' put this frame (skin3_put_pose), and in
+ * 'bones' how many; NULL when the handle is not a pose of this frame. */
+const Skin3Matrix *skin3_pass_pose(const Depth3 *d, Uint32 handle, int *bones);
 /* Frees d->skin and its GPU objects (safe if none). */
 void skin3_pass_shutdown(Depth3 *d);

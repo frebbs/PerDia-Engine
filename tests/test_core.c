@@ -312,16 +312,16 @@ static Uint64 co_demo_run(App *app, Uint64 uptime, int ticks)
     app->states.count = 0;
     app->ui_ticks = uptime;
     app_start_demo(app);
-    CHECK(app->screens.demo.ticks == 0);
-    const DemoScreen *d = &app->screens.demo;
+    CHECK(app->players.tick == 0 && app->players.agent[0].act != NULL);   /* the bot seated, its clock at the start */
+    const Input *bot = &app->players.input[0];   /* what the bot pressed: player 0's input */
     Uint64 h = 1469598103934665603ull;
     for (int t = 0; t < ticks && app->states.count == 0; t++) {   /* (a demo that ends goes to the title: stop there) */
         app->ui_ticks++;
         STATE_DEF_DEMO.update(app, GAME_TICK_DT);
         /* 'unsigned char *' may look at any object's bytes; the arrays are
          * bools and floats the bot set, with no padding between elements. */
-        const unsigned char *parts[] = { (const unsigned char *)d->input.down, (const unsigned char *)d->input.pressed, (const unsigned char *)d->input.axis };
-        const size_t sizes[] = { sizeof d->input.down, sizeof d->input.pressed, sizeof d->input.axis };
+        const unsigned char *parts[] = { (const unsigned char *)bot->down, (const unsigned char *)bot->pressed, (const unsigned char *)bot->axis };
+        const size_t sizes[] = { sizeof bot->down, sizeof bot->pressed, sizeof bot->axis };
         for (int p = 0; p < 3; p++) {
             for (size_t i = 0; i < sizes[p]; i++) h = (h ^ parts[p][i]) * 1099511628211ull;
         }
@@ -330,7 +330,8 @@ static Uint64 co_demo_run(App *app, Uint64 uptime, int ticks)
     return h;
 }
 
-/* The demo bot is handed the DEMO's tick count, not the program's uptime:
+/* The demo bot is handed the DEMO's tick count (the players' clock,
+ * core/players.h), not the program's uptime:
  * the same seed plays the same demo whether it starts at once or after the
  * title has idled for an hour. */
 static void test_demo_clock(void)
@@ -340,10 +341,10 @@ static void test_demo_clock(void)
     app.unattended = true;    /* no player file is written, whatever the demo does */
     enum { TICKS = 240 };
     const Uint64 at_once = co_demo_run(&app, 0, TICKS);
-    const int ran = (int)app.screens.demo.ticks;
+    const int ran = (int)app.players.tick;
     CHECK(ran > 0 && ran <= TICKS);
     const Uint64 later = co_demo_run(&app, 216000 + 17, TICKS);   /* an hour and a bit of uptime */
-    CHECK((int)app.screens.demo.ticks == ran);
+    CHECK((int)app.players.tick == ran);
     CHECK(at_once == later);
 }
 

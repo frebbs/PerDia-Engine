@@ -207,8 +207,8 @@ static void draw_hud(const LabWeaponView *s, Renderer *r, bool drawn)
     const char *first = !drawn ? "NO LIT PASS HERE (NO GPU): NOTHING 3D IS DRAWN"
                       : !s->up ? "PUT AWAY: THE GUN SINKS OUT OF THE VIEW, ITS MUZZLE DOWN"
                                : "THE GUN'S PLACE IS THE KIT'S (SWAY - BOB - ROLL - KICK - RAISE); ITS SHAPE IS THE GAME'S";
-    font_draw_text(r, first, vec2(HUD_X, HUD_Y), HUD_SIZE, FONT_ALIGN_LEFT, HUD_TEXT);
-    font_draw_text(r, "A / D: TURN (IT LAGS BEHIND)   W / S: WALK (IT BOBS)   FIRE: SHOOT (IT KICKS)   ALT: PUT AWAY / DRAW",
+    lab_text(r, first, vec2(HUD_X, HUD_Y), HUD_SIZE, FONT_ALIGN_LEFT, HUD_TEXT);
+    lab_text(r, "A / D: TURN (IT LAGS BEHIND)   W / S: WALK (IT BOBS)   FIRE: SHOOT (IT KICKS)   ALT: PUT AWAY / DRAW",
                    vec2(HUD_X, HUD_Y + HUD_STEP), HUD_SIZE, FONT_ALIGN_LEFT, HUD_DIM);
 }
 

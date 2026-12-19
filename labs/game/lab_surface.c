@@ -518,8 +518,8 @@ static void draw_hud(const LabSurface *s, Renderer *r, const Depth3 *d)
                       : s->flat ? "FOUR SURFACES, THEIR RELIEF OFF (COLOUR, SHINE AND GLOW STILL FROM THE PICTURES)"
                       : s->sharp ? "SPECULAR ANTI-ALIASING OFF: SMALL BEVELS AND RIVETS GLITTER AS THE CAMERA TURNS"
                                 : "FOUR SURFACES LAID BY WORLD POSITION: BRICK, TILES, CONCRETE, METAL. NO TEXTURE COORDINATES";
-    font_draw_text(r, first, vec2(HUD_X, HUD_Y), HUD_SIZE, FONT_ALIGN_LEFT, HUD_TEXT);
-    font_draw_text(r, "FIRE: SURFACES   ALT: RELIEF   W: SPECULAR ANTI-ALIASING (EACH OFF / ON)   ARROWS: TURN",
+    lab_text(r, first, vec2(HUD_X, HUD_Y), HUD_SIZE, FONT_ALIGN_LEFT, HUD_TEXT);
+    lab_text(r, "FIRE: SURFACES   ALT: RELIEF   W: SPECULAR ANTI-ALIASING (EACH OFF / ON)   ARROWS: TURN",
                    vec2(HUD_X, HUD_Y + HUD_STEP), HUD_SIZE, FONT_ALIGN_LEFT, HUD_DIM);
 }
 

@@ -10,9 +10,13 @@
  *                            |  store room |----+
  *                            |  barrels    |alc.| key
  *        z -12               +==PLAIN DOOR=+----+
- *                            | entry hall  |
- *        z -28               +-------------+
- *                          x -8           x 8   x 16
+ *                       +----+ entry hall  |
+ *                closet |    D  (switch)   |
+ *        z -28          +----+-------------+
+ *                      x -12 x -8         x 8   x 16
+ *
+ * The LOOKOUT stands in the courtyard's north-east corner, 3 m up; its
+ * lift (data/halls.level) rises beside its south face.
  *
  * The rooms are 4 m tall under a ceiling; the courtyard has walls 6 m tall
  * and the sky. Everything here is fixed: the same level every game.
@@ -82,15 +86,6 @@ static void solid_thing(Level *l, ThingType type, float x, float z, float yaw, f
     (void)box(l, vec3(x - half, 0.0f, z - half), vec3(x + half, h, z + half), MAT_CLIP);
 }
 
-static void light(Level *l, Vec3 pos, float radius, Color c)
-{
-    if (l->light_count >= LEVEL_MAX_LIGHTS) {
-        l->dropped++;
-        return;
-    }
-    l->lights[l->light_count++] = (LevelLight){ pos, radius, c };
-}
-
 static void tree(Level *l, float x, float z, Props3TreeKind kind, float height, Uint32 seed)
 {
     Props3Tree t = props3_tree_default(kind);
@@ -107,7 +102,11 @@ static void build_rooms(Level *l, Doors3 *doors)
     (void)box(l, vec3(-18, -1, -30), vec3(18, 0, 2), MAT_FLOOR);
     (void)box(l, vec3(-18, -1, 2), vec3(18, 0, 30), MAT_GROUND);
     wall_z(l, -28.0f, -8.0f, 8.0f, ROOM_H, MAT_WALL);                                  /* the hall's south wall */
-    wall_x(l, -8.0f, -28.0f, 2.0f, ROOM_H, MAT_WALL);                                  /* the hall's and the store's west wall */
+    wall_x_gap(l, -8.0f, -28.0f, 2.0f, ROOM_H, -21.0f, -19.0f, MAT_WALL);              /* the hall's and the store's west wall, the closet's door */
+    wall_z(l, -23.0f, -12.0f, -8.0f, ROOM_H, MAT_WALL);                                /* the closet */
+    wall_z(l, -17.0f, -12.0f, -8.0f, ROOM_H, MAT_WALL);
+    wall_x(l, -12.0f, -23.0f, -17.0f, ROOM_H, MAT_WALL);
+    (void)box(l, vec3(-12.4f, ROOM_H, -23.4f), vec3(-7.6f, ROOM_H + 0.4f, -16.6f), MAT_CEILING);
     wall_x(l, 8.0f, -28.0f, -12.0f, ROOM_H, MAT_WALL);                                 /* the hall's east wall */
     wall_z_gap(l, -12.0f, -8.0f, 8.0f, ROOM_H, -DOOR_W, DOOR_W, MAT_WALL);             /* hall | store, the plain door */
     wall_x_gap(l, 8.0f, -12.0f, 2.0f, ROOM_H, -8.0f, -4.0f, MAT_WALL);                 /* store | alcove, an opening */
@@ -124,22 +123,21 @@ static void build_rooms(Level *l, Doors3 *doors)
     (void)doors3_add(doors, vec3(-DOOR_W, 0.0f, -12.1f), vec3(DOOR_W, DOOR_H, -11.9f), vec3(0, DOOR_H - 0.1f, 0), 0, MAT_DOOR);
     (void)doors3_add(doors, vec3(-DOOR_W, 0.0f, 1.9f), vec3(DOOR_W, DOOR_H, 2.1f), vec3(DOOR_W * 2.0f - 0.1f, 0, 0),
                      LEVEL_RED_KEY, MAT_DOOR);
+    (void)doors3_add(doors, vec3(-8.1f, 0.0f, -21.0f), vec3(-7.9f, DOOR_H, -19.0f), vec3(0, DOOR_H - 0.1f, 0), 0, MAT_DOOR);
+    /* The lookout in the courtyard: a block of stone 3 m tall (its lift is the level text's). */
+    (void)box(l, vec3(11.0f, 0.0f, 24.0f), vec3(16.0f, 3.0f, 28.0f), MAT_STONE);
 }
 
 /* What stands in the rooms. */
 static void build_inside(Level *l)
 {
-    static const Color WARM = { 1.0f, 0.86f, 0.66f, 1 }, TEAL = { 0.45f, 0.95f, 1.0f, 1 }, RED = { 1.0f, 0.35f, 0.25f, 1 };
-    light(l, vec3(0, 3.5f, -24), 11.0f, color_scale(WARM, 1.3f));
-    light(l, vec3(0, 3.5f, -15), 10.0f, color_scale(WARM, 1.1f));
-    light(l, vec3(-4, 3.5f, -8), 10.0f, color_scale(TEAL, 1.2f));
-    light(l, vec3(4, 3.5f, -1), 10.0f, color_scale(TEAL, 1.1f));
-    light(l, vec3(12.5f, 3.4f, -6), 8.0f, color_scale(RED, 1.4f));
-    /* The entry hall: panels on its walls, a health box and an ammo box. */
+    /* The lights are the level text's (data/halls.level). The entry hall: panels on its walls (none
+     * over the closet's door), a health box and an ammo box; the closet: a health box. */
     for (int i = 0; i < 3; i++) {
-        (void)thing(l, THING_PANEL, -7.8f, -25.0f + 4.5f * (float)i, SDL_PI_F * 0.5f, 0.0f, 0, 0);
+        if (i != 1) (void)thing(l, THING_PANEL, -7.8f, -25.0f + 4.5f * (float)i, SDL_PI_F * 0.5f, 0.0f, 0, 0);
         (void)thing(l, THING_PANEL, 7.8f, -25.0f + 4.5f * (float)i, -SDL_PI_F * 0.5f, 0.0f, 0, 0);
     }
+    (void)thing(l, THING_HEALTH, -10.5f, -20.0f, 0, 0, 0, 0);
     (void)thing(l, THING_HEALTH, 5.0f, -20.0f, 0, 0, 0, 0);
     (void)thing(l, THING_AMMO, -5.0f, -20.0f, 0, 0, 0, 0);
     /* The store room: a row of hazard barrels on the west wall, crates, two pillars, two walkers. */
@@ -167,12 +165,12 @@ static void build_courtyard(Level *l)
     tree(l, -11.0f, 7.0f, PROPS3_TREE_BROADLEAF, 8.5f, 101);
     tree(l, 10.5f, 8.0f, PROPS3_TREE_PINE, 10.0f, 102);
     tree(l, -12.0f, 20.0f, PROPS3_TREE_PINE, 11.0f, 103);
-    tree(l, 11.5f, 21.0f, PROPS3_TREE_BROADLEAF, 9.0f, 104);
+    tree(l, 9.5f, 20.5f, PROPS3_TREE_BROADLEAF, 9.0f, 104);
     tree(l, -6.0f, 16.0f, PROPS3_TREE_PALM, 8.0f, 105);
     tree(l, 6.5f, 13.5f, PROPS3_TREE_DEAD, 6.0f, 106);
     tree(l, 13.0f, 15.0f, PROPS3_TREE_PALM, 7.5f, 107);
-    static const float BUSHES[6][2] = { { -14, 4 }, { -9, 11 }, { 9, 4.5f }, { 14, 11 }, { -13, 25 }, { 13.5f, 25.5f } };
-    for (int i = 0; i < 6; i++) (void)thing(l, THING_BUSH, BUSHES[i][0], BUSHES[i][1], 0, 0, 0, 200u + (Uint32)i);
+    static const float BUSHES[5][2] = { { -14, 4 }, { -9, 11 }, { 9, 4.5f }, { 14, 11 }, { -13, 25 } };
+    for (int i = 0; i < 5; i++) (void)thing(l, THING_BUSH, BUSHES[i][0], BUSHES[i][1], 0, 0, 0, 200u + (Uint32)i);
     for (int i = 0; i < 14; i++) {
         const float a = (float)i * 2.4f, r = 3.0f + 0.7f * (float)i;
         (void)thing(l, THING_GRASS, SDL_clamp(SDL_cosf(a) * r, -14.5f, 14.5f), 15.0f + SDL_sinf(a) * r * 0.9f, 0, 0, 0, 300u + (Uint32)i);
@@ -192,10 +190,28 @@ static void build_courtyard(Level *l)
     (void)thing(l, THING_BARREL, 12.0f, 4.0f, 0, 0, 0, 0);
     solid_thing(l, THING_CRATE, -13.5f, 18.0f, 0.5f, 1.2f, 0, 0, 0.7f, 1.2f);
     (void)thing(l, THING_HEALTH, 10.0f, 26.0f, 0, 0, 0, 0);
+    LevelThing *top = thing(l, THING_AMMO, 13.5f, 26.0f, 0, 0, 0, 0);   /* on the lookout */
+    if (top != NULL) top->pos.y = 3.0f;
     (void)thing(l, THING_AMMO, -10.0f, 10.0f, 0, 0, 0, 0);
     (void)thing(l, THING_WALKER, -8.0f, 14.0f, 0, 0, 0, 21);
     (void)thing(l, THING_WALKER, 8.0f, 18.0f, SDL_PI_F, 0, 1, 22);
     (void)thing(l, THING_WALKER, 1.0f, 23.0f, SDL_PI_F, 0, 0, 23);
+}
+
+const AudioRoom LEVEL_OUTSIDE_ROOM = { .wet = 0.08f, .decay = 0.7f, .damp = 0.6f };
+
+/* The rooms' sound: the entry hall and the store room are bare stone under
+ * a ceiling, a long bright tail; the key's alcove is small and close. By
+ * ear: a reverb's numbers are a taste, not a measurement. */
+static void build_zones(Level *l)
+{
+    static const AudioRoomZone ZONES[] = {
+        { { -8.0f, 0.0f, -28.0f }, { 8.0f, ROOM_H, 2.0f }, { .wet = 0.32f, .decay = 1.6f, .damp = 0.25f } },
+        { { 8.0f, 0.0f, -12.0f }, { 16.0f, ROOM_H, -2.0f }, { .wet = 0.22f, .decay = 0.8f, .damp = 0.4f } },
+        { { -12.0f, 0.0f, -23.0f }, { -8.0f, ROOM_H, -17.0f }, { .wet = 0.2f, .decay = 0.6f, .damp = 0.45f } },   /* the closet */
+    };
+    l->zone_count = (int)SDL_arraysize(ZONES);
+    for (int i = 0; i < l->zone_count; i++) l->zones[i] = ZONES[i];
 }
 
 void level_build(Level *l, Doors3 *doors)
@@ -205,6 +221,7 @@ void level_build(Level *l, Doors3 *doors)
     build_rooms(l, doors);
     build_inside(l);
     build_courtyard(l);
+    build_zones(l);
     l->spawn = vec3(0.0f, 0.0f, -24.0f);
     l->spawn_yaw = 0.0f;
     l->exit_lo = vec3(-2.0f, -0.5f, 24.5f);

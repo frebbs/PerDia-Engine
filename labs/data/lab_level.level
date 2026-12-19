@@ -79,8 +79,8 @@ spot   13 5.5  8      aim 13 0 8  radius 12  cone 25 40  color 1 0.9 0.7  streng
 objective cell  collect power_cell               "FIND THE POWER CELL"
 objective lift  use     lift_terminal after cell "POWER THE LIFT"
 objective look  reach   overlook      optional   "LOOK OVER THE YARD"
-link store_switch lights store_lamps
-link store_switch opens  gate
+link store_switch used store_lamps on
+link store_switch used gate        open
 
 spawn   0 0 -9  yaw 0
 point   overlook  18 0 12.5  yaw 220

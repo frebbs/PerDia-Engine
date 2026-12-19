@@ -267,8 +267,8 @@ static void draw_hud(const LabVolume *s, Renderer *r, const Depth3 *d)
                      STEPS, (double)LEVEL[s->bright], (double)LEVEL[s->dense],
                      s->dist < CLOUD_HALF ? "THE EYE IS INSIDE THE BOX" : "");
     }
-    font_draw_text(r, first, vec2(HUD_X, HUD_Y), HUD_SIZE, FONT_ALIGN_LEFT, HUD_TEXT);
-    font_draw_text(r, "FIRE: BRIGHTNESS   ALT: DENSITY   LEFT/RIGHT: CIRCLE   UP/DOWN: NEARER / FARTHER",
+    lab_text(r, first, vec2(HUD_X, HUD_Y), HUD_SIZE, FONT_ALIGN_LEFT, HUD_TEXT);
+    lab_text(r, "FIRE: BRIGHTNESS   ALT: DENSITY   LEFT/RIGHT: CIRCLE   UP/DOWN: NEARER / FARTHER",
                    vec2(HUD_X, HUD_Y + HUD_STEP), HUD_SIZE, FONT_ALIGN_LEFT, HUD_DIM);
 }
 

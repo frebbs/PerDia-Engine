@@ -217,7 +217,7 @@ static void test_sound(void)
 {
     HostSettings s, want;
     host_settings_default(&s);
-    CHECK(s.narration && s.volume_master == 80 && s.volume_voice == 100 && s.volume_sounds == 70);
+    CHECK(s.narration && s.volume_master == 80 && s.volume_voice == 100 && s.volume_sounds == 70 && s.volume_music == 60);
 
     /* A file from before the sound settings: every line understood, and the
      * four it does not name keep their defaults. */
@@ -231,10 +231,12 @@ static void test_sound(void)
     s.volume_master = 0;
     s.volume_voice = 35;
     s.volume_sounds = 100;
+    s.volume_music = 15;
     char text[HOST_SETTINGS_TEXT_MAX];
     CHECK(host_settings_write(&s, text, sizeof text) > 0);
     CHECK(SDL_strstr(text, "volume_master = 0\n") != NULL && SDL_strstr(text, "volume_voice = 35\n") != NULL);
     CHECK(SDL_strstr(text, "volume_sounds = 100\n") != NULL && SDL_strstr(text, "narration = 0\n") != NULL);
+    CHECK(SDL_strstr(text, "volume_music = 15\n") != NULL);
     HostSettings back;
     host_settings_default(&back);
     CHECK(host_settings_parse(&back, text) && same(&s, &back));
@@ -253,8 +255,9 @@ static void test_sound(void)
     CHECK(!host_audio_on(&h.audio));
     host_audio_init_offline(&h.audio);
     host_settings_apply(&h, &s, NULL);
-    CHECK(h.audio.master == 0.0f && h.audio.sounds_volume == 1.0f && !h.audio.narration);
-    CHECK(SDL_fabsf(h.audio.voice_volume - 0.35f * 0.35f) < 1e-6f);
+    CHECK(h.audio.mix.master == 0.0f && h.audio.mix.sounds_volume == 1.0f && !h.audio.narration);
+    CHECK(SDL_fabsf(h.audio.mix.voice_volume - 0.35f * 0.35f) < 1e-6f);
+    CHECK(SDL_fabsf(h.audio.mix.music_volume - 0.15f * 0.15f) < 1e-6f);   /* the music volume set above, 15 */
     host_audio_shutdown(&h.audio);
 
     /* The page: NARRATION flips on a confirm, a volume moves a step on a push. */
@@ -269,6 +272,9 @@ static void test_sound(void)
     CHECK(sound_pass(&ui, &s, &right) && s.volume_master == 80 + UI_SETTINGS_VOLUME_STEP);
     ui_set_focus(&ui, "SOUNDS VOLUME");
     CHECK(sound_pass(&ui, &s, &left) && s.volume_sounds == 70 - UI_SETTINGS_VOLUME_STEP && s.volume_voice == 100);
+    CHECK(!sound_pass(&ui, &s, &none));   /* LEFT let go: the next push is a new one */
+    ui_set_focus(&ui, "MUSIC VOLUME");
+    CHECK(sound_pass(&ui, &s, &left) && s.volume_music == 60 - UI_SETTINGS_VOLUME_STEP && s.volume_sounds == 65);
     UiSettingsPages pages = { .settings = &s, .words = NULL };
     ui_begin(&ui, NULL, &none, 1.0f / 60.0f);
     ui_panel_begin(&ui, HUD_TOP_LEFT, 40.0f, 40.0f, 860.0f, NULL);

@@ -191,10 +191,10 @@ static void test_world_list(void)
     lab_input_end(&in);
     in.mouse_moved = in.mouse_seen = true;
     in.mouse_y = tune.list_top + tune.list_row_height * 0.5f;
-    world_update(&w, &in, GAME_TICK_DT);
+    world_update(&w, &in, 1, GAME_TICK_DT);
     CHECK(w.list_cursor == lab_list_row_of(w.lab));   /* the heading: the cursor stays */
     in.mouse_y = tune.list_top + tune.list_row_height * 1.5f;
-    world_update(&w, &in, GAME_TICK_DT);
+    world_update(&w, &in, 1, GAME_TICK_DT);
     CHECK(w.list_cursor == 1 && lab_list_row(1).lab != LAB_NONE);
     in.mouse_moved = false;
     lab_world_idle(&w, &in, 1.0f);
@@ -216,7 +216,7 @@ static void point_at_row(World *w, Input *in, int row)
     lab_input_end(in);
     in->mouse_moved = in->mouse_seen = true;
     in->mouse_y = tune.list_top + ((float)row + 0.5f) * tune.list_row_height;
-    world_update(w, in, GAME_TICK_DT);
+    world_update(w, in, 1, GAME_TICK_DT);
 }
 
 /* A list longer than it shows, scrolled to its end: the pointer over a
@@ -257,7 +257,7 @@ static void test_world_list_scrolled(void)
     lab_input_begin(&in);
     lab_input_end(&in);
     in.wheel = -1.0f;
-    world_update(&w, &in, GAME_TICK_DT);
+    world_update(&w, &in, 1, GAME_TICK_DT);
     CHECK(w.list_cursor == first && world_list_first_row(&w) == first - 1);
     /* The pointer again, on the last row shown; a click opens exactly that lab. */
     point_at_row(&w, &in, ROWS - 1);
@@ -309,8 +309,8 @@ static void test_demo(void)
         w.lab_pinned = pinned != 0;
         int changes = 0;
         for (int t = 0; t < ticks; t++) {
-            demo_bot_input(&w, &in, (Uint64)t);
-            world_update(&w, &in, GAME_TICK_DT);
+            demo_bot_input(&w, 0, &in, (Uint64)t);
+            world_update(&w, &in, 1, GAME_TICK_DT);
             changes += saw_event(&w, EVT_LAB_CHANGED, -1);
             CHECK(w.events.dropped == 0);
         }
@@ -335,8 +335,8 @@ static void test_demo_shows_every_lab(void)
     world_start(&w, &setup);
     shown[w.lab] = true;
     for (int t = 0; t < (int)(tune.demo_seconds * (float)GAME_TICK_RATE); t++) {
-        demo_bot_input(&w, &in, (Uint64)t);
-        world_update(&w, &in, GAME_TICK_DT);
+        demo_bot_input(&w, 0, &in, (Uint64)t);
+        world_update(&w, &in, 1, GAME_TICK_DT);
         shown[w.lab] = true;
     }
     int count = 0;
@@ -359,7 +359,7 @@ static void test_demo_pointer_is_cleared(void)
     in.mouse_y = 300.0f;
     in.mouse_moved = in.mouse_seen = true;
     for (int b = 0; b < INPUT_MOUSE_BUTTONS; b++) in.mouse_down[b] = in.mouse_pressed[b] = true;
-    demo_bot_input(&w, &in, 0);
+    demo_bot_input(&w, 0, &in, 0);
     bool clear = in.mouse_x == 0.0f && in.mouse_y == 0.0f && !in.mouse_moved && !in.mouse_seen;
     for (int b = 0; b < INPUT_MOUSE_BUTTONS; b++) clear = clear && !in.mouse_down[b] && !in.mouse_pressed[b] && in.mouse_was_down[b];
     CHECK(clear);
@@ -367,12 +367,12 @@ static void test_demo_pointer_is_cleared(void)
      * lab's first tick the pointer is only what that lab's own bot set. */
     world_open_lab(&w, lab_find("pointer_stick"));
     for (int t = 0; t < 30; t++) {
-        demo_bot_input(&w, &in, (Uint64)t);
-        world_update(&w, &in, GAME_TICK_DT);
+        demo_bot_input(&w, 0, &in, (Uint64)t);
+        world_update(&w, &in, 1, GAME_TICK_DT);
     }
     CHECK(in.mouse_seen && in.mouse_moved);
     world_open_lab(&w, lab_find("hello"));   /* HELLO's bot never touches the pointer */
-    demo_bot_input(&w, &in, 31);
+    demo_bot_input(&w, 0, &in, 31);
     CHECK(!in.mouse_seen && !in.mouse_moved && in.mouse_x == 0.0f && in.mouse_y == 0.0f);
 }
 

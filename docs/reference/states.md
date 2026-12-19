@@ -32,7 +32,7 @@ the lines of numbers under a craft on the launch screen
 
 who gets "back" during play, the play screen or the World
 
-- Types: [`GameBack`](states/play_back.md#gameback)
+- Types: [`GameBack`](states/play_back.md#gameback), [`GamePlayLeft`](states/play_back.md#gameplayleft)
 - Functions: [`play_takes_back`](states/play_back.md#play_takes_back)
 
 ## [`states/screen_draw.h`](states/screen_draw.md)
@@ -40,7 +40,7 @@ who gets "back" during play, the play screen or the World
 what the engine's screens share now that each is a table of parts (ui/screen_layout.h)
 
 - Types: [`ScreenDraw`](states/screen_draw.md#screendraw)
-- Functions: [`screen_open`](states/screen_draw.md#screen_open), [`screen_draw_lights`](states/screen_draw.md#screen_draw_lights), [`screen_draw_title_loop`](states/screen_draw.md#screen_draw_title_loop), [`screen_draw_game_part`](states/screen_draw.md#screen_draw_game_part), [`screen_table_add`](states/screen_draw.md#screen_table_add)
+- Functions: [`screen_open`](states/screen_draw.md#screen_open), [`screen_draw_lights`](states/screen_draw.md#screen_draw_lights), [`screen_draw_title_loop`](states/screen_draw.md#screen_draw_title_loop), [`screen_draw_game_part`](states/screen_draw.md#screen_draw_game_part), [`screen_draw_game_row`](states/screen_draw.md#screen_draw_game_row), [`screen_row_hook`](states/screen_draw.md#screen_row_hook), [`screen_table_add`](states/screen_draw.md#screen_table_add)
 
 ## [`states/screen_tables.h`](states/screen_tables.md)
 
@@ -61,5 +61,5 @@ the screen STATE STACK (the thirteen screens: title, play, pause, settings, achi
 
 - Types: [`StateId`](states/state.md#stateid), [`StateDef`](states/state.md#statedef), [`StateStack`](states/state.md#statestack), [`ScreenView`](states/state.md#screenview)
 - Constants: [`STATE_STACK_MAX`](states/state.md#state_stack_max)
-- Functions: [`state_push`](states/state.md#state_push-state_pop-state_reset), [`state_pop`](states/state.md#state_push-state_pop-state_reset), [`state_reset`](states/state.md#state_push-state_pop-state_reset), [`state_top`](states/state.md#state_top), [`state_view`](states/state.md#state_view), [`state_update`](states/state.md#state_update-state_draw), [`state_draw`](states/state.md#state_update-state_draw)
-- Variables: [`STATE_DEF_TITLE`](states/state.md#state_def_title-state_def_play-state_def_pause-), [`STATE_DEF_PLAY`](states/state.md#state_def_title-state_def_play-state_def_pause-), [`STATE_DEF_PAUSE`](states/state.md#state_def_title-state_def_play-state_def_pause-), [`STATE_DEF_SETTINGS`](states/state.md#state_def_title-state_def_play-state_def_pause-), [`STATE_DEF_ACHIEVEMENTS`](states/state.md#state_def_title-state_def_play-state_def_pause-), [`STATE_DEF_CONTROLS`](states/state.md#state_def_title-state_def_play-state_def_pause-), [`STATE_DEF_ACCESS`](states/state.md#state_def_title-state_def_play-state_def_pause-), [`STATE_DEF_LAUNCH`](states/state.md#state_def_title-state_def_play-state_def_pause-), [`STATE_DEF_DEMO`](states/state.md#state_def_title-state_def_play-state_def_pause-), [`STATE_DEF_NAME_ENTRY`](states/state.md#state_def_title-state_def_play-state_def_pause-), [`STATE_DEF_HISCORES`](states/state.md#state_def_title-state_def_play-state_def_pause-), [`STATE_DEF_HOWTO`](states/state.md#state_def_title-state_def_play-state_def_pause-), [`STATE_DEF_SLOTS`](states/state.md#state_def_title-state_def_play-state_def_pause-)
+- Functions: [`title_do_action`](states/state.md#title_do_action), [`state_push`](states/state.md#state_push-state_pop-state_reset), [`state_pop`](states/state.md#state_push-state_pop-state_reset), [`state_reset`](states/state.md#state_push-state_pop-state_reset), [`state_top`](states/state.md#state_top), [`state_view`](states/state.md#state_view), [`state_update`](states/state.md#state_update-state_draw), [`state_draw`](states/state.md#state_update-state_draw)
+- Variables: [`STATE_DEF_TITLE`](states/state.md#state_def_title), [`STATE_DEF_PLAY`](states/state.md#state_def_play), [`STATE_DEF_PAUSE`](states/state.md#state_def_pause), [`STATE_DEF_SETTINGS`](states/state.md#state_def_settings), [`STATE_DEF_ACHIEVEMENTS`](states/state.md#state_def_achievements), [`STATE_DEF_CONTROLS`](states/state.md#state_def_controls), [`STATE_DEF_ACCESS`](states/state.md#state_def_access), [`STATE_DEF_LAUNCH`](states/state.md#state_def_launch), [`STATE_DEF_DEMO`](states/state.md#state_def_demo), [`STATE_DEF_NAME_ENTRY`](states/state.md#state_def_name_entry), [`STATE_DEF_HISCORES`](states/state.md#state_def_hiscores), [`STATE_DEF_HOWTO`](states/state.md#state_def_howto), [`STATE_DEF_SLOTS`](states/state.md#state_def_slots)

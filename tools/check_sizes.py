@@ -8,7 +8,8 @@ The limits (also in CLAUDE.md):
                                      closing '}' line, both counted; the signature
                                      line above the '{' is not)
 The game's folder (given as the argument) is checked the same way: its game/
-as src, its tests/ as tests.
+as src, its tests/ as tests. A host's folder (host.cmake: the host starter's,
+or a project made from it) the same: its app/ as src, its tests/ as tests.
 Third-party code (src/third_party) and generated files (boss_shapes.c) are
 skipped. Run by ctest as the "sizes" test, so a change that breaks a limit
 fails the build's tests: split the file or the function instead of raising
@@ -56,7 +57,7 @@ def main():
     areas.append((ROOT / "view", "src"))  # the viewer's, the same
     if len(sys.argv) > 1:
         game = pathlib.Path(sys.argv[1]).resolve()
-        areas += [(game / "game", "src"), (game / "tests", "tests")]
+        areas += [(game / "game", "src"), (game / "app", "src"), (game / "tests", "tests")]
     for folder, area in areas:
         limit = FILE_LIMIT[area]
         # Headers count too: a list header (tuning_list.h) is the file that grows with every feature.

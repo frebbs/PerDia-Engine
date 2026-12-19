@@ -1,5 +1,6 @@
 /* =============================================================================
- * systems/nav3d.c: building the walking map, and finding nodes on it (see nav3d.h)
+ * systems/nav3d.c: building and relinking the walking map, and finding nodes
+ * on it (see nav3d.h)
  *
  * Building, in passes over the grid:
  *   1. NODES: in each column, every floor the world offers under the column's
@@ -18,18 +19,18 @@
  * block's area first (Nav3dWorld.region), so a world of many solids can trace
  * through the few near it. The blocks can be built a few at a time, one share
  * per tick (nav3d_build_begin, nav3d_build_step).
- * The flow fields are in systems/nav3d_flow.c.
+ * A RELINK (nav3d_relink_box) runs passes 2 to 4 again over the columns round
+ * one box, for a barrier that came or went: the nodes stay.
+ * The flow fields are in systems/nav3d_flow.c, the level tool's questions in
+ * systems/nav3d_why.c, what the three share in systems/nav3d_internal.h.
  * ============================================================================= */
 #include "systems/nav3d.h"
+#include "systems/nav3d_internal.h"
 
 #include <SDL3/SDL.h>
 
-/* The method's own numbers (not design): */
+/* The method's own number (not design): a block's side, in columns. */
 enum { BLOCK = 16 };
-static const float LIFT = 0.02f;            /* the box is swept this far above the floor */
-static const float THIN = 0.01f;            /* half the height of the slab a level tool's questions probe with */
-static const float SAME_FLOOR = 0.1f;       /* two floors in a column nearer than this are one */
-static const float LANDS_WITHIN = 0.08f;    /* a box set down this near a node's height has reached it */
 
 Nav3dConfig nav3d_config_default(void)
 {
@@ -40,13 +41,6 @@ Nav3dConfig nav3d_config_default(void)
         .step_height = 0.45f, .max_drop = 3.0f, .edge_cost = 1.0f,
         .max_slope_degrees = 45.0f, .forbidden_margin = 0.1f,
     };
-}
-
-/* |x|, inline (SDL_fabsf is a call into the SDL library: the build makes
- * millions of these). */
-static inline float absf(float x)
-{
-    return x < 0.0f ? -x : x;
 }
 
 /* The direction of a step of (dx, dz) columns (each -1..1), -1 for none. */
@@ -64,21 +58,6 @@ static bool walkable(const Nav3d *n, Vec3 normal)
 }
 
 /* ---- The grid -------------------------------------------------------------- */
-
-static int column_x(const Nav3d *n, float x)
-{
-    return (int)SDL_floorf((x - n->x0) / n->cell + 0.5f);
-}
-
-static int column_z(const Nav3d *n, float z)
-{
-    return (int)SDL_floorf((z - n->z0) / n->cell + 0.5f);
-}
-
-static bool column_inside(const Nav3d *n, int cx, int cz)
-{
-    return cx >= 0 && cz >= 0 && cx < n->side_x && cz < n->side_z;
-}
 
 /* One axis of the grid: its first column's middle and how many columns,
  * covering lo..hi, or (when that is too many) the NAV3D_MAX_SIDE round 'keep'. */
@@ -117,16 +96,16 @@ Vec3 nav3d_pos(const Nav3d *n, int node)
 /* Sets the box down at (x, z) onto the floor at 'top': from a step above
  * it, or (under a low roof) from just above. True, with the feet's height,
  * if it stands there on walkable ground clear of forbidden spots. */
-static bool stand(const Nav3d *n, const Nav3dWorld *w, float x, float z, float top, float *feet, Nav3dWhy *why)
+bool nv_stand(const Nav3d *n, const Nav3dWorld *w, float x, float z, float top, float *feet, Nav3dWhy *why)
 {
     const Vec3 half = n->cfg.half;
-    const float lifts[2] = { n->cfg.step_height, LIFT };
+    const float lifts[2] = { n->cfg.step_height, NV_LIFT };
     const float m = n->cfg.forbidden_margin;
     Nav3dWhy reason = NAV3D_WHY_NO_ROOM;   /* what is said when the box starts inside something both times */
     for (int i = 0; i < 2; i++) {
         const Vec3 c = vec3(x, top + lifts[i] + half.y, z);
         Nav3dTrace t;
-        w->trace(w->user, c, vec3_sub(c, vec3(0.0f, lifts[i] + SAME_FLOOR, 0.0f)), half, &t);
+        w->trace(w->user, c, vec3_sub(c, vec3(0.0f, lifts[i] + NV_SAME_FLOOR, 0.0f)), half, &t);
         if (t.start_solid) continue;
         if (t.fraction >= 1.0f) {
             reason = NAV3D_WHY_NO_FLOOR;
@@ -162,9 +141,9 @@ static void build_column(Nav3d *n, const Nav3dWorld *w, int cx, int cz)
     }
     for (int i = 0; i < count; i++) {
         float feet;
-        if (!stand(n, w, x, z, tops[i], &feet, NULL)) continue;
+        if (!nv_stand(n, w, x, z, tops[i], &feet, NULL)) continue;
         bool known = false;
-        for (int k = 0; k < n->col_count[col]; k++) known = known || SDL_fabsf(n->nodes[n->col_first[col] + k].y - feet) < SAME_FLOOR;
+        for (int k = 0; k < n->col_count[col]; k++) known = known || SDL_fabsf(n->nodes[n->col_first[col] + k].y - feet) < NV_SAME_FLOOR;
         if (known) continue;
         if (n->col_count[col] >= NAV3D_MAX_LAYERS || n->node_count >= NAV3D_MAX_NODES) {
             n->dropped++;
@@ -187,10 +166,10 @@ static void build_column(Nav3d *n, const Nav3dWorld *w, int cx, int cz)
 /* Sweeps the box from above a to above b: at the higher one's height, or
  * else a step above the lower one (over a sill). True, with the feet's
  * height it went at, if nothing was in the way. */
-static bool sweep(const Nav3d *n, const Nav3dWorld *w, Vec3 a, Vec3 b, float *height)
+bool nv_sweep(const Nav3d *n, const Nav3dWorld *w, Vec3 a, Vec3 b, float *height)
 {
     const Vec3 half = n->cfg.half;
-    const float heights[2] = { SDL_max(a.y, b.y) + LIFT, SDL_min(a.y, b.y) + n->cfg.step_height };
+    const float heights[2] = { SDL_max(a.y, b.y) + NV_LIFT, SDL_min(a.y, b.y) + n->cfg.step_height };
     for (int i = 0; i < 2; i++) {
         if (i == 1 && heights[1] <= heights[0]) break;
         const Vec3 from = vec3(a.x, heights[i] + half.y, a.z), to = vec3(b.x, heights[i] + half.y, b.z);
@@ -205,13 +184,13 @@ static bool sweep(const Nav3d *n, const Nav3dWorld *w, Vec3 a, Vec3 b, float *he
 }
 
 /* The box set down at 'at' from 'height' lands on the node there. */
-static bool lands(const Nav3d *n, const Nav3dWorld *w, Vec3 at, float height)
+bool nv_lands(const Nav3d *n, const Nav3dWorld *w, Vec3 at, float height)
 {
     const Vec3 half = n->cfg.half;
     const Vec3 from = vec3(at.x, height + half.y, at.z);
     Nav3dTrace t;
-    w->trace(w->user, from, vec3(at.x, at.y + half.y - SAME_FLOOR, at.z), half, &t);
-    return !t.start_solid && absf(t.end.y - half.y - at.y) < LANDS_WITHIN;
+    w->trace(w->user, from, vec3(at.x, at.y + half.y - NV_SAME_FLOOR, at.z), half, &t);
+    return !t.start_solid && nv_absf(t.end.y - half.y - at.y) < NV_LANDS_WITHIN;
 }
 
 static void set_link(Nav3d *n, int from, int d, int to)
@@ -232,11 +211,22 @@ static void link_pair(Nav3d *n, const Nav3dWorld *w, int u, int v, int d)
     if (!a_to_b && !b_to_a) return;
     const Vec3 pa = nav3d_pos(n, u), pb = nav3d_pos(n, v);
     float height;
-    if (!sweep(n, w, pa, pb, &height)) return;
+    if (!nv_sweep(n, w, pa, pb, &height)) return;
     /* Level with each other (most pairs): swept clear at their height, the box is already on both. */
-    const bool level = absf(dy) <= LIFT && height <= SDL_max(a->y, b->y) + LIFT;
-    if (a_to_b && (level || lands(n, w, pb, height))) set_link(n, u, d, v);
-    if (b_to_a && (level || lands(n, w, pa, height))) set_link(n, v, nav3d_opposite(d), u);
+    const bool level = nv_absf(dy) <= NV_LIFT && height <= SDL_max(a->y, b->y) + NV_LIFT;
+    if (a_to_b && (level || nv_lands(n, w, pb, height))) set_link(n, u, d, v);
+    if (b_to_a && (level || nv_lands(n, w, pa, height))) set_link(n, v, nav3d_opposite(d), u);
+}
+
+/* Every node of column 'col' with every node of 'other', the column in
+ * direction d (0 .. 3) from it: lower layers first, as the build tries them
+ * (a node's link in a direction goes to the first layer that can be walked
+ * to, so the order is part of the map). */
+static void link_columns(Nav3d *n, const Nav3dWorld *w, int col, int other, int d)
+{
+    for (int i = 0; i < n->col_count[col]; i++) {
+        for (int j = 0; j < n->col_count[other]; j++) link_pair(n, w, n->col_first[col] + i, n->col_first[other] + j, d);
+    }
 }
 
 static void link_column(Nav3d *n, const Nav3dWorld *w, int cx, int cz)
@@ -244,13 +234,7 @@ static void link_column(Nav3d *n, const Nav3dWorld *w, int cx, int cz)
     const int col = cz * n->side_x + cx;
     for (int d = 0; d < NAV3D_DIRS / 2; d++) {
         const int ox = cx + nav3d_dir_x(d), oz = cz + nav3d_dir_z(d);
-        if (!column_inside(n, ox, oz)) continue;
-        const int other = oz * n->side_x + ox;
-        for (int i = 0; i < n->col_count[col]; i++) {
-            for (int j = 0; j < n->col_count[other]; j++) {
-                link_pair(n, w, n->col_first[col] + i, n->col_first[other] + j, d);
-            }
-        }
+        if (nv_column_inside(n, ox, oz)) link_columns(n, w, col, oz * n->side_x + ox, d);
     }
 }
 
@@ -282,17 +266,16 @@ static void run_block(Nav3d *n, const Nav3dWorld *w, ColumnPass pass, int block)
     }
 }
 
-/* Pass 4: a node that cannot walk level (within a step) to all 8 round it. */
-static void mark_edges(Nav3d *n)
+/* Pass 4: node u is an EDGE if it cannot walk level (within a step) to all 8
+ * round it. It depends on u's own links and its neighbours' heights alone. */
+static void mark_edge(Nav3d *n, int u)
 {
-    for (int u = 0; u < n->node_count; u++) {
-        NavNode3d *v = &n->nodes[u];
-        int level = 0;
-        for (int d = 0; d < NAV3D_DIRS; d++) {
-            if (v->links & (1u << d)) level += absf(n->nodes[nav3d_link_target(n, u, d)].y - v->y) <= n->cfg.step_height;
-        }
-        if (level < NAV3D_DIRS) v->flags |= NAV3D_EDGE;
+    NavNode3d *v = &n->nodes[u];
+    int level = 0;
+    for (int d = 0; d < NAV3D_DIRS; d++) {
+        if (v->links & (1u << d)) level += nv_absf(n->nodes[nav3d_link_target(n, u, d)].y - v->y) <= n->cfg.step_height;
     }
+    v->flags = (Uint8)((v->flags & ~NAV3D_EDGE) | (level < NAV3D_DIRS ? NAV3D_EDGE : 0));
 }
 
 /* True if the walk from a to b (feet, seen from above) passes through the
@@ -303,7 +286,7 @@ static bool walk_crosses(Vec3 a, Vec3 b, Vec3 lo, Vec3 hi)
     const float from[2] = { a.x, a.z }, way[2] = { b.x - a.x, b.z - a.z };
     const float box_lo[2] = { lo.x, lo.z }, box_hi[2] = { hi.x, hi.z };
     for (int k = 0; k < 2; k++) {
-        if (absf(way[k]) < 1e-6f) {
+        if (nv_absf(way[k]) < 1e-6f) {
             if (from[k] < box_lo[k] || from[k] > box_hi[k]) return false;   /* beside it all the way */
             continue;
         }
@@ -320,51 +303,105 @@ static bool walk_crosses(Vec3 a, Vec3 b, Vec3 lo, Vec3 hi)
     return true;
 }
 
+/* Cuts node u's links whose walk passes through the box lo..hi (see cut_barriers). */
+static void cut_links_through(Nav3d *n, int u, Vec3 lo, Vec3 hi)
+{
+    NavNode3d *v = &n->nodes[u];
+    const Vec3 half = n->cfg.half;
+    for (int d = 0; d < NAV3D_DIRS; d++) {
+        if (!(v->links & (1u << d))) continue;
+        const Vec3 a = nav3d_pos(n, u), b = nav3d_pos(n, nav3d_link_target(n, u, d));
+        const float bottom = SDL_min(a.y, b.y), top = SDL_max(a.y, b.y) + half.y * 2.0f;
+        if (top < lo.y || bottom > hi.y || !walk_crosses(a, b, lo, hi)) continue;
+        v->links &= (Uint8)~(1u << d);
+    }
+}
+
+/* A rectangle of columns, x0..x1 by z0..z1, clipped to the grid (empty when
+ * x0 > x1 or z0 > z1). */
+typedef struct NvColumns {
+    int x0, z0, x1, z1;
+} NvColumns;
+
+/* The columns round a box (lo..hi, already grown by the body's half width)
+ * whose links may cross it: a link joins a column to a neighbour, so a walk
+ * that enters the box starts at most a column (and a rounding) outside it;
+ * two columns of margin keep every such link. The build's cuts and a relink
+ * use this one rule, so they look at the same columns to the last rounding. */
+static NvColumns columns_round(const Nav3d *n, Vec3 lo, Vec3 hi)
+{
+    return (NvColumns){ SDL_max(nv_column_x(n, lo.x) - 2, 0), SDL_max(nv_column_z(n, lo.z) - 2, 0),
+                        SDL_min(nv_column_x(n, hi.x) + 2, n->side_x - 1), SDL_min(nv_column_z(n, hi.z) + 2, n->side_z - 1) };
+}
+
+/* Barrier k's box grown by the body's half width, if it is one now. */
+static bool barrier_grown(const Nav3d *n, const Nav3dWorld *w, int k, Vec3 *lo, Vec3 *hi)
+{
+    if (!w->barrier(w->user, k, lo, hi)) return false;
+    const Vec3 half = n->cfg.half;
+    *lo = vec3_sub(*lo, vec3(half.x, 0.0f, half.z));
+    *hi = vec3_add(*hi, vec3(half.x, 0.0f, half.z));
+    return true;
+}
+
 /* Pass 3: every link whose walk passes through a barrier box, grown by the
- * body's half width, is cut, for good (a locked door that opens only for
- * the player is a wall to every walker that follows the map). */
-static void cut_barriers(Nav3d *n, const Nav3dWorld *w)
+ * body's half width, is cut (a locked door that opens only for the player is
+ * a wall to every walker that follows the map, until the game relinks it:
+ * nav3d_relink_box). Only the columns round each box (columns_round), and of
+ * them only those inside 'within', are looked at. Each cut depends on the
+ * link's own two ends alone, so the order the nodes are visited in does not
+ * change the map. A level of many locked doors then costs a few columns a
+ * door, not the whole map a door. */
+static void cut_barriers(Nav3d *n, const Nav3dWorld *w, NvColumns within)
 {
     if (w->barrier == NULL) return;
-    const Vec3 half = n->cfg.half;
     for (int k = 0; k < w->barrier_count; k++) {
         Vec3 lo, hi;
-        if (!w->barrier(w->user, k, &lo, &hi)) continue;
-        lo = vec3_sub(lo, vec3(half.x, 0.0f, half.z));
-        hi = vec3_add(hi, vec3(half.x, 0.0f, half.z));
-        for (int u = 0; u < n->node_count; u++) {
-            NavNode3d *v = &n->nodes[u];
-            for (int d = 0; d < NAV3D_DIRS; d++) {
-                if (!(v->links & (1u << d))) continue;
-                const Vec3 a = nav3d_pos(n, u), b = nav3d_pos(n, nav3d_link_target(n, u, d));
-                const float bottom = SDL_min(a.y, b.y), top = SDL_max(a.y, b.y) + half.y * 2.0f;
-                if (top < lo.y || bottom > hi.y || !walk_crosses(a, b, lo, hi)) continue;
-                v->links &= (Uint8)~(1u << d);
+        if (!barrier_grown(n, w, k, &lo, &hi)) continue;
+        const NvColumns r = columns_round(n, lo, hi);
+        for (int cz = SDL_max(r.z0, within.z0); cz <= SDL_min(r.z1, within.z1); cz++) {
+            for (int cx = SDL_max(r.x0, within.x0); cx <= SDL_min(r.x1, within.x1); cx++) {
+                const int col = cz * n->side_x + cx;
+                for (int i = 0; i < n->col_count[col]; i++) cut_links_through(n, n->col_first[col] + i, lo, hi);
             }
         }
     }
 }
 
-void nav3d_build_begin(Nav3d *n, const Nav3dConfig *cfg)
+/* Pass 4 over the columns of 'r'. */
+static void mark_edges(Nav3d *n, NvColumns r)
+{
+    for (int cz = r.z0; cz <= r.z1; cz++) {
+        for (int cx = r.x0; cx <= r.x1; cx++) {
+            const int col = cz * n->side_x + cx;
+            for (int i = 0; i < n->col_count[col]; i++) mark_edge(n, n->col_first[col] + i);
+        }
+    }
+}
+
+/* Every column of the grid. */
+static NvColumns whole_grid(const Nav3d *n)
+{
+    return (NvColumns){ 0, 0, n->side_x - 1, n->side_z - 1 };
+}
+
+void nav3d_build_map_begin(Nav3d *n, const Nav3dConfig *cfg)
 {
     n->built = false;
     n->cfg = cfg != NULL ? *cfg : nav3d_config_default();   /* a copy: the caller's may go */
     n->min_normal_y = SDL_cosf(n->cfg.max_slope_degrees * SDL_PI_F / 180.0f);
     n->node_count = 0;
     n->dropped = 0;
-    n->flow_target = -1;
-    n->flow_slot = 0;
-    n->flow_clock = 0;
-    for (int s = 0; s < NAV3D_FLOW_SLOTS; s++) {
-        n->flow_targets[s] = -1;
-        n->flow_used[s] = 0;
-        n->heap_count[s] = 0;
-    }
     SDL_memset(n->seen, 0, sizeof n->seen);
-    n->search_budget = -1;
     grid_setup(n);
     n->build_step = 0;
     n->build_steps = 2 * block_count(n);   /* every block's nodes, then every block's links */
+}
+
+void nav3d_build_begin(Nav3d *n, const Nav3dConfig *cfg)
+{
+    nav3d_build_map_begin(n, cfg);
+    nav3d_search_reset(n);   /* no field, no queue: the searches begin again on the new map */
 }
 
 bool nav3d_build_step(Nav3d *n, const Nav3dWorld *w, int blocks)
@@ -377,8 +414,8 @@ bool nav3d_build_step(Nav3d *n, const Nav3dWorld *w, int blocks)
         run_block(n, w, nodes ? build_column : link_column, nodes ? n->build_step : n->build_step - per_pass);
     }
     if (n->build_step < n->build_steps) return false;
-    cut_barriers(n, w);   /* once the links are all made */
-    mark_edges(n);
+    cut_barriers(n, w, whole_grid(n));   /* once the links are all made */
+    mark_edges(n, whole_grid(n));
     n->built = true;
     return true;
 }
@@ -389,12 +426,85 @@ void nav3d_build(Nav3d *n, const Nav3dConfig *cfg, const Nav3dWorld *w)
     nav3d_build_step(n, w, n->build_steps);
 }
 
+void nav3d_build_map(Nav3d *n, const Nav3dConfig *cfg, const Nav3dWorld *w)
+{
+    nav3d_build_map_begin(n, cfg);
+    nav3d_build_step(n, w, n->build_steps);
+}
+
+/* ---- Relinking round a box --------------------------------------------------------- */
+
+/* Forgets every link between column 'col' and 'other' (in direction d from
+ * it), both ways: the bits and the layers, so the pair is as a build finds
+ * it before it links them. */
+static void unlink_columns(Nav3d *n, int col, int other, int d)
+{
+    const int back = nav3d_opposite(d);
+    for (int i = 0; i < n->col_count[col]; i++) {
+        NavNode3d *v = &n->nodes[n->col_first[col] + i];
+        v->links &= (Uint8)~(1u << d);
+        v->link_layer &= (Uint16)~(3u << (2 * d));
+    }
+    for (int j = 0; j < n->col_count[other]; j++) {
+        NavNode3d *v = &n->nodes[n->col_first[other] + j];
+        v->links &= (Uint8)~(1u << back);
+        v->link_layer &= (Uint16)~(3u << (2 * back));
+    }
+}
+
+static bool columns_hold(NvColumns r, int cx, int cz)
+{
+    return cx >= r.x0 && cx <= r.x1 && cz >= r.z0 && cz <= r.z1;
+}
+
+/* WHY IT GIVES THE BUILD'S MAP. Let R be the columns round the box
+ * (columns_round), and RING R and the columns next to it.
+ *   - Every link whose walk, or whose swept box, meets the box joins two
+ *     columns of R (columns_round's own argument), so a link with an end
+ *     outside R is the same as before; the pairs of columns with an end in R
+ *     (all inside RING) are made again, each pair as the build makes it
+ *     (link_columns: the same pairs, layers in the same order).
+ *   - The cuts: each link is cut by the barriers it crosses, now. Every
+ *     barrier is looked at, but only in RING: links further away were not
+ *     made again and still carry the right cuts (a barrier that changed is
+ *     inside the box, and none of them crosses it).
+ *   - The edge flags depend on a node's own links: only RING's can change.
+ * So R and RING hold every change; the flow fields that met a node of RING
+ * are made new (nv_fields_relinked). */
+void nav3d_relink_box(Nav3d *n, const Nav3dWorld *w, Vec3 lo, Vec3 hi)
+{
+    if (!n->built) return;   /* a build under way reads the barriers when it ends */
+    const Vec3 half = n->cfg.half;
+    const NvColumns r = columns_round(n, vec3_sub(lo, vec3(half.x, 0.0f, half.z)), vec3_add(hi, vec3(half.x, 0.0f, half.z)));
+    if (r.x0 > r.x1 || r.z0 > r.z1) return;   /* the box is off the grid */
+    const NvColumns ring = { SDL_max(r.x0 - 1, 0), SDL_max(r.z0 - 1, 0), SDL_min(r.x1 + 1, n->side_x - 1), SDL_min(r.z1 + 1, n->side_z - 1) };
+    if (w->region != NULL) {   /* the area the traces stay in, as run_block says it */
+        const float reach = half.x + n->cell * 1.5f;
+        w->region(w->user, n->x0 + (float)ring.x0 * n->cell - reach, n->z0 + (float)ring.z0 * n->cell - reach,
+                  n->x0 + (float)ring.x1 * n->cell + reach, n->z0 + (float)ring.z1 * n->cell + reach);
+    }
+    for (int cz = ring.z0; cz <= ring.z1; cz++) {
+        for (int cx = ring.x0; cx <= ring.x1; cx++) {
+            for (int d = 0; d < NAV3D_DIRS / 2; d++) {
+                const int ox = cx + nav3d_dir_x(d), oz = cz + nav3d_dir_z(d);
+                if (!nv_column_inside(n, ox, oz) || !(columns_hold(r, cx, cz) || columns_hold(r, ox, oz))) continue;
+                const int col = cz * n->side_x + cx, other = oz * n->side_x + ox;
+                unlink_columns(n, col, other, d);
+                link_columns(n, w, col, other, d);
+            }
+        }
+    }
+    cut_barriers(n, w, ring);
+    mark_edges(n, ring);
+    nv_fields_relinked(n, ring.x0, ring.z0, ring.x1, ring.z1);
+}
+
 /* ---- Finding nodes ---------------------------------------------------------------- */
 
 /* In column (cx, cz): the highest node from 'below' under the feet to a step above them. */
 static int find_in_column(const Nav3d *n, int cx, int cz, Vec3 feet, float below)
 {
-    if (!column_inside(n, cx, cz)) return -1;
+    if (!nv_column_inside(n, cx, cz)) return -1;
     const int col = cz * n->side_x + cx;
     int best = -1;
     for (int i = 0; i < n->col_count[col]; i++) {
@@ -409,7 +519,7 @@ static int find_in_column(const Nav3d *n, int cx, int cz, Vec3 feet, float below
 int nav3d_find(const Nav3d *n, Vec3 feet, float below)
 {
     if (!n->built) return -1;
-    const int cx = column_x(n, feet.x), cz = column_z(n, feet.z);
+    const int cx = nv_column_x(n, feet.x), cz = nv_column_z(n, feet.z);
     const int own = find_in_column(n, cx, cz, feet, below);
     if (own >= 0) return own;
     int best = -1;
@@ -436,7 +546,7 @@ bool nav3d_line(const Nav3d *n, int from_node, Vec3 from, Vec3 to, int to_node)
     int ccx = n->nodes[cur].col % n->side_x, ccz = n->nodes[cur].col / n->side_x;
     for (int i = 1; i <= steps; i++) {
         const float f = (float)i / (float)steps;
-        const int cx = column_x(n, from.x + dx * f), cz = column_z(n, from.z + dz * f);
+        const int cx = nv_column_x(n, from.x + dx * f), cz = nv_column_z(n, from.z + dz * f);
         if (cx == ccx && cz == ccz) continue;
         const int d = dir_of(cx - ccx, cz - ccz);
         if (d < 0 || !(n->nodes[cur].links & (1u << d))) return false;
@@ -456,12 +566,12 @@ static float node_distance2(const Nav3d *n, int node, Vec3 p)
 int nav3d_nearest(const Nav3d *n, Vec3 pos, float radius)
 {
     if (!n->built) return -1;
-    const int cx = column_x(n, pos.x), cz = column_z(n, pos.z), r = (int)SDL_ceilf(radius / n->cell);
+    const int cx = nv_column_x(n, pos.x), cz = nv_column_z(n, pos.z), r = (int)SDL_ceilf(radius / n->cell);
     int best = -1;
     float least = radius * radius;
     for (int z = cz - r; z <= cz + r; z++) {
         for (int x = cx - r; x <= cx + r; x++) {
-            if (!column_inside(n, x, z)) continue;
+            if (!nv_column_inside(n, x, z)) continue;
             const int col = z * n->side_x + x;
             for (int i = 0; i < n->col_count[col]; i++) {
                 const int u = n->col_first[col] + i;
@@ -505,199 +615,3 @@ int nav3d_nearest_reachable(Nav3d *n, int from, Vec3 to)
     for (int i = 0; i < tail; i++) n->seen[n->scratch[i]] = 0;
     return best;
 }
-
-/* ---- Why not: questions a level tool asks ------------------------------------- */
-
-/* The room over the floor 'top' at (x, z): how far up a thin slab as wide
- * as the body goes before it meets something ('limit' if nothing does), or
- * -1 if it starts inside a solid (a wall stands within the body's width). */
-static float headroom(const Nav3d *n, const Nav3dWorld *w, float x, float z, float top, float limit)
-{
-    const Vec3 slab = vec3(n->cfg.half.x, THIN, n->cfg.half.z);
-    Nav3dTrace t;
-    w->trace(w->user, vec3(x, top + LIFT + THIN, z), vec3(x, top + limit, z), slab, &t);
-    if (t.start_solid) return -1.0f;
-    return t.fraction >= 1.0f ? limit : t.end.y + THIN - top;
-}
-
-/* Tells the world the area the next traces stay in, as a build does. */
-static void why_region(const Nav3d *n, const Nav3dWorld *w, Vec3 a, Vec3 b)
-{
-    const float pad = n->cell + n->cfg.half.x + n->cfg.half.z;
-    if (w->region != NULL) w->region(w->user, SDL_min(a.x, b.x) - pad, SDL_min(a.z, b.z) - pad, SDL_max(a.x, b.x) + pad, SDL_max(a.z, b.z) + pad);
-}
-
-Nav3dWhy nav3d_why_stand(const Nav3d *n, const Nav3dWorld *w, Vec3 feet, Nav3dReason *out)
-{
-    Nav3dReason local;   /* so the code below always has somewhere to write */
-    if (out == NULL) out = &local;
-    *out = (Nav3dReason){ .why = NAV3D_WHY_OUTSIDE, .at = feet, .towards = feet };
-    /* An unbuilt map has no grid (its cell is 0, and 0 / 0 makes no column), so it is asked first. */
-    if (!n->built) return out->why;
-    const int cx = column_x(n, feet.x), cz = column_z(n, feet.z);
-    if (!column_inside(n, cx, cz)) return out->why;
-    const float x = n->x0 + (float)cx * n->cell, z = n->z0 + (float)cz * n->cell;
-    out->at = out->towards = vec3(x, feet.y, z);
-    why_region(n, w, out->at, out->at);
-    /* The floor asked about: of those on offer in the column, the nearest to the feet. */
-    float tops[NAV3D_MAX_FLOORS];
-    const int offered = w->floors(w->user, x, z, n->min_normal_y, tops, NAV3D_MAX_FLOORS);
-    const int count = SDL_clamp(offered, 0, NAV3D_MAX_FLOORS);
-    out->why = NAV3D_WHY_NO_FLOOR;
-    if (count == 0) return out->why;
-    float top = tops[0];
-    for (int i = 1; i < count; i++) {
-        if (absf(tops[i] - feet.y) < absf(top - feet.y)) top = tops[i];
-    }
-    out->at.y = out->towards.y = top;
-    float stood = 0.0f;
-    if (stand(n, w, x, z, top, &stood, &out->why)) {
-        out->why = NAV3D_WHY_NONE;
-        return out->why;
-    }
-    if (out->why == NAV3D_WHY_NO_ROOM) {
-        /* The roof, or a wall? A body needs its height (and the sliver it is held above the floor). */
-        const float need = n->cfg.half.y * 2.0f + LIFT, room = headroom(n, w, x, z, top, need + n->cfg.step_height + 1.0f);
-        if (room >= 0.0f && room < need) *out = (Nav3dReason){ NAV3D_WHY_HEADROOM, out->at, out->towards, room, need };
-    }
-    return out->why;
-}
-
-/* Why the sweep from a to b found something in the way: the roof (a thin
- * slab at the feet's height goes through) or a wall. */
-static void why_swept(const Nav3d *n, const Nav3dWorld *w, Vec3 a, Vec3 b, Nav3dReason *out)
-{
-    const Vec3 slab = vec3(n->cfg.half.x, THIN, n->cfg.half.z);
-    const float base = SDL_max(a.y, b.y), need = n->cfg.half.y * 2.0f + LIFT, limit = need + n->cfg.step_height + 1.0f;
-    Nav3dTrace t;
-    w->trace(w->user, vec3(a.x, base + LIFT + THIN, a.z), vec3(b.x, base + LIFT + THIN, b.z), slab, &t);
-    out->why = NAV3D_WHY_BLOCKED;
-    if (t.start_solid || t.fraction < 1.0f) return;
-    /* The lowest roof over the walk: at its two ends and its middle. */
-    float room = limit;
-    for (int i = 0; i <= 2; i++) {
-        const Vec3 at = vec3_lerp(a, b, (float)i * 0.5f);
-        room = SDL_min(room, SDL_max(headroom(n, w, at.x, at.z, base, limit), 0.0f));
-    }
-    if (room >= need) return;   /* the feet pass and so would a body: something thin, then */
-    out->why = NAV3D_WHY_HEADROOM;
-    out->have = room;
-    out->need = need;
-}
-
-Nav3dWhy nav3d_why_link(const Nav3d *n, const Nav3dWorld *w, int node, int d, Nav3dReason *out)
-{
-    Nav3dReason local;
-    if (out == NULL) out = &local;
-    *out = (Nav3dReason){ .why = NAV3D_WHY_OUTSIDE };
-    if (!n->built || node < 0 || node >= n->node_count || d < 0 || d >= NAV3D_DIRS) return out->why;
-    const NavNode3d *a = &n->nodes[node];
-    const Vec3 pa = nav3d_pos(n, node);
-    const int ox = a->col % n->side_x + nav3d_dir_x(d), oz = a->col / n->side_x + nav3d_dir_z(d);
-    out->at = pa;
-    out->towards = vec3(pa.x + (float)nav3d_dir_x(d) * n->cell, pa.y, pa.z + (float)nav3d_dir_z(d) * n->cell);
-    if (a->links & (1u << d)) {
-        out->why = NAV3D_WHY_NONE;
-        return out->why;
-    }
-    if (!column_inside(n, ox, oz)) return out->why;
-    const int other = oz * n->side_x + ox;
-    if (n->col_count[other] == 0) {
-        /* Nowhere to stand there: say why (the reason keeps this node as its 'at'). */
-        Nav3dReason there;
-        (void)nav3d_why_stand(n, w, out->towards, &there);
-        *out = (Nav3dReason){ there.why == NAV3D_WHY_NONE ? NAV3D_WHY_BLOCKED : there.why, pa, there.at, there.have, there.need };
-        return out->why;
-    }
-    int v = n->col_first[other];   /* the node there nearest in height */
-    for (int i = 1; i < n->col_count[other]; i++) {
-        if (absf(n->nodes[n->col_first[other] + i].y - a->y) < absf(n->nodes[v].y - a->y)) v = n->col_first[other] + i;
-    }
-    const Vec3 pb = nav3d_pos(n, v);
-    const float dy = pb.y - pa.y;
-    out->towards = pb;
-    why_region(n, w, pa, pb);
-    float height = 0.0f;
-    if (dy > n->cfg.step_height) {
-        *out = (Nav3dReason){ NAV3D_WHY_RISE, pa, pb, dy, n->cfg.step_height };
-    } else if (-dy > n->cfg.max_drop) {
-        *out = (Nav3dReason){ NAV3D_WHY_DROP, pa, pb, -dy, n->cfg.max_drop };
-    } else if (!sweep(n, w, pa, pb, &height)) {
-        why_swept(n, w, pa, pb, out);
-    } else if (!(absf(dy) <= LIFT && height <= SDL_max(pa.y, pb.y) + LIFT) && !lands(n, w, pb, height)) {
-        out->why = NAV3D_WHY_BLOCKED;
-    } else {
-        out->why = NAV3D_WHY_BARRIER;   /* the walk itself is free: a barrier cut the link */
-    }
-    return out->why;
-}
-
-bool nav3d_why_unreached(Nav3d *n, const Nav3dWorld *w, int from, Vec3 to, Nav3dReason *out)
-{
-    Nav3dReason local;
-    if (out == NULL) out = &local;
-    *out = (Nav3dReason){ .why = NAV3D_WHY_OUTSIDE, .at = to, .towards = to };
-    if (!n->built || from < 0 || from >= n->node_count) return false;
-    const int target = nav3d_find(n, to, n->cfg.step_height);
-    if (target < 0) {
-        /* Nowhere to stand at the place itself. */
-        if (nav3d_why_stand(n, w, to, out) == NAV3D_WHY_NONE) out->why = NAV3D_WHY_BLOCKED;
-        return false;
-    }
-    /* The same breadth-first walk as nav3d_nearest_reachable; on the way,
-     * of every step the map does NOT allow, the one that would end nearest
-     * the target is kept: that is where the map stops short of it. */
-    int head = 0, tail = 0, stop_node = -1, stop_dir = 0;
-    float least = 0.0f;
-    n->scratch[tail++] = (Uint16)from;
-    n->seen[from] = 1;
-    while (head < tail) {
-        const int u = n->scratch[head++];
-        const Vec3 p = nav3d_pos(n, u);
-        for (int dir = 0; dir < NAV3D_DIRS; dir++) {
-            if (n->nodes[u].links & (1u << dir)) {
-                const int v = nav3d_link_target(n, u, dir);
-                if (n->seen[v]) continue;
-                n->seen[v] = 1;
-                n->scratch[tail++] = (Uint16)v;
-                continue;
-            }
-            const Vec3 q = vec3(p.x + (float)nav3d_dir_x(dir) * n->cell, p.y, p.z + (float)nav3d_dir_z(dir) * n->cell);
-            const float dist = vec3_dot(vec3_sub(q, to), vec3_sub(q, to));
-            if (stop_node < 0 || dist < least) {
-                stop_node = u;
-                stop_dir = dir;
-                least = dist;
-            }
-        }
-    }
-    const bool reached = n->seen[target] != 0;
-    for (int i = 0; i < tail; i++) n->seen[n->scratch[i]] = 0;
-    if (reached) {
-        *out = (Nav3dReason){ .why = NAV3D_WHY_NONE, .at = nav3d_pos(n, from), .towards = nav3d_pos(n, target) };
-        return true;
-    }
-    if (stop_node >= 0) (void)nav3d_why_link(n, w, stop_node, stop_dir, out);
-    return false;
-}
-
-void nav3d_reason_text(const Nav3dReason *r, char *text, size_t size)
-{
-    static const char *const WHY[] = { "can be walked",
-                                       "outside the map",
-                                       "no floor to stand on",
-                                       "the floor is too steep",
-                                       "no room to stand (a wall within the body's width)",
-                                       "the headroom is too low",
-                                       "a forbidden spot",
-                                       "the step up is too high",
-                                       "the drop is too deep",
-                                       "something stands in the way",
-                                       "a barrier (a locked door) cuts the way" };
-    const char *why = (r->why >= 0 && (size_t)r->why < SDL_arraysize(WHY)) ? WHY[r->why] : "unknown";
-    char numbers[64] = "";
-    if (r->need > 0.0f) SDL_snprintf(numbers, sizeof numbers, " (%.2f m, %s %.2f m)", (double)r->have, r->why == NAV3D_WHY_HEADROOM ? "a body needs" : "at most", (double)r->need);
-    SDL_snprintf(text, size, "at (%.2f, %.2f, %.2f) towards (%.2f, %.2f, %.2f): %s%s", (double)r->at.x, (double)r->at.y, (double)r->at.z, (double)r->towards.x,
-                 (double)r->towards.y, (double)r->towards.z, why, numbers);
-}
-

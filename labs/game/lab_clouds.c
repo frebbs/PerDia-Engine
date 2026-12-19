@@ -416,12 +416,12 @@ static void draw_hud(const LabCloudsShot *shot, Renderer *r, bool drawn, float t
              shot->height, WEATHER_NAME[SDL_clamp(shot->weather, 0, LAB_CLOUDS_WEATHERS - 1)], SUN_NAME[SDL_clamp(shot->sun, 0, LAB_CLOUDS_SUNS - 1)],
              (double)cover * 100.0, (double)sun * 100.0,
              !drawn ? "   NO LIT PASS HERE (NO GPU): NOTHING 3D IS DRAWN" : g_made ? "" : "   NO PLANET (SEE THE LOG)");
-    font_draw_text(r, line, vec2(HUD_X, y), HUD_SIZE, FONT_ALIGN_LEFT, HUD_TEXT);
+    lab_text(r, line, vec2(HUD_X, y), HUD_SIZE, FONT_ALIGN_LEFT, HUD_TEXT);
     y += HUD_STEP;
-    font_draw_text(r, "A PLANET'S WEATHER FROM ORBIT TO THE STREET - THE DECK FROM ABOVE, INSIDE AND BELOW, ITS SHADOWS",
+    lab_text(r, "A PLANET'S WEATHER FROM ORBIT TO THE STREET - THE DECK FROM ABOVE, INSIDE AND BELOW, ITS SHADOWS",
                    vec2(HUD_X, y), HUD_SIZE, FONT_ALIGN_LEFT, HUD_DIM);
     y += HUD_STEP;
-    font_draw_text(r, "ALT: THE WEATHER - CLEAR / SCATTERED / OVERCAST     FIRE: THE SUN - SUNSET / DAY / NIGHT",
+    lab_text(r, "ALT: THE WEATHER - CLEAR / SCATTERED / OVERCAST     FIRE: THE SUN - SUNSET / DAY / NIGHT",
                    vec2(HUD_X, y), HUD_SIZE, FONT_ALIGN_LEFT, HUD_DIM);
 }
 

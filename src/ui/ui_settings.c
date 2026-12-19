@@ -27,7 +27,8 @@ const UiSettingsWords ui_settings_words_english = {
     .volume_master = "MASTER VOLUME",
     .volume_voice = "NARRATION VOLUME",
     .volume_sounds = "SOUNDS VOLUME",
-    .sound_note = "WHILE THE NARRATION SPEAKS, THE OTHER SOUNDS ARE LOWERED.",
+    .volume_music = "MUSIC VOLUME",
+    .sound_note = "WHILE THE NARRATION SPEAKS, THE MUSIC AND THE OTHER SOUNDS ARE LOWERED.",
     .large_text = "LARGE TEXT",
     .reduce_flashing = "REDUCE FLASHING",
     .access_note = "LARGE TEXT DRAWS THE INTERFACE BIGGER. REDUCE FLASHING STOPS BLINKS AND SOFTENS FLASHES.",
@@ -129,6 +130,7 @@ bool ui_settings_sound(Ui *ui, HostSettings *s, const UiSettingsWords *words)
     changed = volume_slider(ui, w->volume_master, &s->volume_master) || changed;   /* the piece first, as above */
     changed = volume_slider(ui, w->volume_voice, &s->volume_voice) || changed;
     changed = volume_slider(ui, w->volume_sounds, &s->volume_sounds) || changed;
+    changed = volume_slider(ui, w->volume_music, &s->volume_music) || changed;
     if (w->sound_note != NULL) ui_note(ui, w->sound_note, UI_ROLE_DIM);
     return changed;
 }

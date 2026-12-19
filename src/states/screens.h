@@ -75,9 +75,7 @@ typedef struct ControlsScreen {   /* M10: key rebinding */
 /* Attract mode: the bot's run and its pretend controller. */
 typedef struct DemoScreen {       /* attract mode */
     float time;               /* seconds the current demo has run */
-    Uint64 ticks;             /* ticks the current demo has run: the bot's clock (0 when a demo starts, so a seed plays the same game every time) */
     int   count;              /* demos shown so far (picks the next one's seed) */
-    Input input;              /* the bot's "controller" (zeroed: owns no gamepads, never shut down) */
 } DemoScreen;
 
 /* Playing: what the play screen remembers across ticks. */
@@ -116,7 +114,8 @@ typedef struct HowtoScreen {      /* M13: HOW TO PLAY */
  * game's title rows opened it. */
 typedef struct SlotsScreen {
     SlotList     list;        /* rows, cursor and question (ui/slot_list.h): filled by the game's GAME_SLOTS_OPEN */
-    int          action;      /* the game's own action that opened it: handed to GAME_SLOTS_OPEN and GAME_SLOTS_CHOSEN */
+    int          action;      /* the game's own action that opened it: handed to GAME_SLOTS_OPEN and GAME_SLOTS_CHOSEN (or GAME_FRONT_ASK) */
+    FrontQuestion ask;        /* a plain question (list.mode SLOT_LIST_ASK): the words and the action YES takes */
     ScreenLayout layout;      /* its parts */
 } SlotsScreen;
 

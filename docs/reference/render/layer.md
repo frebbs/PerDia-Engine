@@ -92,6 +92,7 @@ typedef enum RenderKind {
     RENDER_KIND_DISTANCE,   /* the texture's alpha is a distance field (a real font's glyphs) */
     RENDER_KIND_CORNER,     /* no texture: (u, v) in a quarter circle of radius 1 */
     RENDER_KIND_EDGE,       /* no texture: (u, v) in a box -1..1 with a soft rim (a line in an interface layer) */
+    RENDER_KIND_OWN_GLOW,   /* texture x colour, in the scene layer REPLACING what is under it and left out of the renderer's glow (a picture with a glow of its own: the lit pass's under a lens, render3d/depth3d_lens.h); 2D drawn over it later glows as it would. Elsewhere: PLAIN */
     RENDER_KIND_COUNT
 } RenderKind;
 ```

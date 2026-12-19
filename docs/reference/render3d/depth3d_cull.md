@@ -6,8 +6,9 @@
 
 - [About](#about) · [Example](#example)
 - Types: [`Depth3Frustum`](#depth3frustum), [`Depth3Cull`](#depth3cull)
-- Constants: [`DEPTH3_FRUSTUM_PLANES`](#depth3_frustum_planes), [`DEPTH3_CULL_PASSES`](#depth3_cull_passes)
+- Constants: [`DEPTH3_FRUSTUM_PLANES`](#depth3_frustum_planes), [`DEPTH3_CULL_PASSES`](#depth3_cull_passes), [`DEPTH3_CULL_LAMPS`](#depth3_cull_lamps)
 - Functions: [`depth3_frustum_from_matrix`](#depth3_frustum_from_matrix), [`depth3_sphere_visible`](#depth3_sphere_visible), [`depth3_box_visible`](#depth3_box_visible), [`depth3_sweep_visible`](#depth3_sweep_visible), [`depth3_sphere_placed`](#depth3_sphere_placed), [`depth3_projected_radius`](#depth3_projected_radius), [`depth3_set_culling`](#depth3_set_culling)
+- [Macros](#macros): `DEPTH3_CULL_LAMP_BIT`
 
 ## About
 
@@ -122,6 +123,14 @@ Passes a mesh copy or a block of ground may be drawn in: the main pass and each 
 enum { DEPTH3_CULL_PASSES = 3 };
 ```
 
+### `DEPTH3_CULL_LAMPS`
+
+Lamps that cast at once, at most (DEPTH3_LAMP_SHADOW_MAX_LAMPS in depth3d_lamp_shadow.h, checked equal there).
+
+```c
+enum { DEPTH3_CULL_LAMPS = 32 };
+```
+
 ### `Depth3Cull`
 
 What depth3_end works out once a frame for the culling (depth3d_cull.c), kept in the pass (Depth3.cull): read 'counts' to see what it left out, change nothing else (depth3_set_culling turns it off).
@@ -137,6 +146,8 @@ typedef struct Depth3Cull {
     Uint32        skip;        /* the benchmark's switches this frame (RENDERER_SKIP_*, render/renderer.h) */
     bool          off;         /* depth3_set_culling(d, false): everything drawn (to compare) */
     Uint32        pass_first[DEPTH3_CULL_PASSES];   /* where each pass's mesh copies start in the instance buffer */
+    float         lamp[DEPTH3_CULL_LAMPS][4];       /* the casting lamps' spheres (x, y, z, radius): DEPTH3_CULL_LAMP_BIT */
+    int           lamp_count;                       /* ... this frame's (0: no lamp casts) */
     RendererCull  counts;      /* this frame's: copies and blocks there were, and drawn (reported to the renderer) */
 } Depth3Cull;
 ```
@@ -148,3 +159,7 @@ typedef struct Depth3Cull {
 ```c
 void depth3_set_culling(struct Depth3 *d, bool on);
 ```
+
+## Macros
+
+- `#define DEPTH3_CULL_LAMP_BIT (1u << DEPTH3_CULL_PASSES)`: Passes a mesh copy or a block of ground may be drawn in: the main pass and each shadow map (DEPTH3_SHADOW_CASCADES in depth3d.h; a static assertion in depth3d_cull.c keeps the two equal). Lamps that cast at once, at most (DEPTH3_LAMP_SHADOW_MAX_LAMPS in depth3d_lamp_shadow.h, checked equal there). The bit beside the passes' of a casting thing whose sphere meets a casting lamp's (render3d/depth3d_lamp_shadow.h): it is drawn into that lamp's tiles.

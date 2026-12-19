@@ -25,6 +25,15 @@
  * answered, checked against the same flags. The title (states/title.c) and
  * the story_frontend lab both call it, and tests/test_front.c drives it.
  *
+ * A QUESTION (FRONT_ROUTE_ASK) is a plain yes/no the title shows before going
+ * on: "START A NEW GAME? THE SAVED LEVEL IS LOST". The game's action answers
+ * FRONT_ROUTE_ASK, GAME_FRONT_ASK fills a FrontQuestion with its words and
+ * with 'yes_action', another of the game's actions. The screen is the save
+ * slots' own (the same panel and keys, states/slots.c): NO is chosen to start
+ * with; YES runs 'yes_action' as if its title row had been chosen (it need not
+ * be a row: GAME_FRONT_CHOSEN answers it with the route to follow); NO, BACK
+ * and Esc go straight back to the title, one press. Only a title row asks.
+ *
  * A LIST OF SAVE SLOTS (NEW GAME, LOAD) is an engine screen (ui/slot_list.h,
  * states/slots.c): a game's action answers FRONT_ROUTE_SLOTS, the screen
  * asks the game's GAME_SLOTS_OPEN to fill its rows, and once a slot is
@@ -43,6 +52,10 @@
  *                                      its route; for FRONT_ROUTE_PLAY it
  *                                      changes the GameSetup it is handed
  *                                      (filled as PLAY would start)
+ *   GAME_FRONT_ASK(action, question)   the route was FRONT_ROUTE_ASK: fills the
+ *                                      FrontQuestion (front_question_set) for
+ *                                      'action'; without the hook asking is
+ *                                      denied
  *   GAME_SLOTS_OPEN(action, list)      the route was FRONT_ROUTE_SLOTS: fills
  *                                      the list of save slots for 'action'
  *                                      (slot_list_open with the rows); a game
@@ -55,7 +68,8 @@
  *                                      play starts with
  *   GAME_PLAY_LEAVES(world, &action)   asked after every tick of play: a
  *                                      FrontRoute other than NONE leaves
- *                                      play for the title; FRONT_ROUTE_SLOTS
+ *                                      play for the title (FRONT_ROUTE_TITLE
+ *                                      says only that); FRONT_ROUTE_SLOTS
  *                                      also opens the list of save slots
  *                                      over it, for the game's own action
  *                                      written to 'action' (a finished
@@ -125,6 +139,8 @@ typedef enum FrontRoute {
     FRONT_ROUTE_SETTINGS,        /* the engine's settings */
     FRONT_ROUTE_QUIT,            /* quit the program */
     FRONT_ROUTE_SLOTS,           /* the engine's list of save slots (ui/slot_list.h, states/slots.c), for a game's own action: the game's GAME_SLOTS_OPEN fills it, GAME_SLOTS_CHOSEN starts play from the row chosen */
+    FRONT_ROUTE_ASK,             /* a yes/no question first (a FrontQuestion filled by the game's GAME_FRONT_ASK); YES follows its yes_action, NO is the title again. Title rows only: GAME_PLAY_LEAVES answering it just leaves play */
+    FRONT_ROUTE_TITLE,           /* the title screen: from play (GAME_PLAY_LEAVES) it leaves play for the title; answered for a title row it stays on the title, with the select sound */
     FRONT_ROUTE_COUNT            /* how many there are (not a route) */
 } FrontRoute;
 
@@ -154,12 +170,34 @@ typedef struct FrontMenu {
     int       count;               /* rows in use: items[0 .. count-1] */
 } FrontMenu;
 
+/* Capacity of a question's lines (not tuning): '\0' included, longer is cut. */
+enum { FRONT_QUESTION_LEN = 64 };
+
+/* A yes/no question the title asks (FRONT_ROUTE_ASK). Plain data, no pointer
+ * inside: copying it copies the words. */
+typedef struct FrontQuestion {
+    char heading[FRONT_WORDS_LEN];     /* the screen's heading ("NEW GAME") */
+    char line[FRONT_QUESTION_LEN];     /* the question ("START A NEW GAME?") */
+    char note[FRONT_QUESTION_LEN];     /* the line under it ("THE SAVED LEVEL IS LOST"), "" for none */
+    int  yes_action;                   /* YES: this action of the game's is taken as if its row was chosen (GAME_FRONT_CHOSEN answers its route) */
+} FrontQuestion;
+
+/* Fills '*q' (everything else cleared): the words are copied (any may be
+ * NULL: ""), so they may go away after the call. */
+void front_question_set(FrontQuestion *q, const char *heading, const char *line, const char *note, int yes_action);
+
 /* Empties the menu (every row and word cleared). */
 void front_menu_clear(FrontMenu *m);
 
 /* Adds a row at the bottom: 'words' and 'value' are copied in (either may
  * be NULL: ""). Returns false, adding nothing, when the menu is full. */
 bool front_menu_add(FrontMenu *m, const char *words, const char *value, int action);
+
+/* Inserts a row so that it becomes row 'index' (0 = the top); the rows from
+ * 'index' down move one place down. 'index' is clamped to 0 .. count (count
+ * is the same as front_menu_add). 'words', 'value' and 'action' as
+ * front_menu_add. Returns false, changing nothing, when the menu is full. */
+bool front_menu_insert(FrontMenu *m, int index, const char *words, const char *value, int action);
 
 /* Clears the menu and fills it with the front end's rows: a game's, as the
  * title has always had them: PLAY, HOW TO PLAY, HIGH SCORES, ACHIEVEMENTS,

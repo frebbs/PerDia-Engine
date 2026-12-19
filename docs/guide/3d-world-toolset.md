@@ -15,6 +15,7 @@ The pieces:
 |---|---|
 | `render3d/props3d.h` | Shapes: trees (broadleaf, pine, palm, dead), bush, grass, mushroom, rock, crate, barrel (plain and hazard-striped), wall panel, pillar, arch, door slab, keycard, health and ammo boxes, lamp post (it returns its light); rigs: a humanoid and a quadruped with poses |
 | `render3d/props3d_fittings.h` | More built things, each with a skin and a solid: console, pipe run, vent, locker, tank, ceiling light (it returns its light), railing, girder and truss, rubble, hull fragment |
+| `render3d/props3d_hulls.h` | The props' HULLS: `props3_<thing>_hulls` gives a prop's tight convex shapes (`Brush3`, as the traces take) from the same params it is drawn from, for shots and sight to stop at |
 | `render3d/mech3d.h` | Rigs of rigid parts for machines: a walker, a crawler, a turret, a drone, a strider; poses, feet planted by IK, an aim at a point, eye and muzzle points, a hit box (and the turret's base alone as a solid), parts that fly apart and come to rest on the floor a callback gives, a WEAR amount (a second surface and tint on some of the parts), a surface that is not loaded left out; `shape_wear` and `shape_bare` (`render3d/shape3d.h`) lay a surface's pictures in a frame of your own |
 | `render3d/viewmodel3d.h` | Where a first-person weapon sits in the view: sway, bob, kick and raise from a few numbers; the shape stays the game's |
 | `render3d/depth3d_space.h` | A pattern space for streamed faces: surfaces and patterns that ride with a thing (what a prop's `Props3Skin` uses) |
@@ -41,7 +42,10 @@ Everything a shape varies by comes from its **seed** (`props3_hash01`), never fr
 stored. Plants and rocks stand at a base point; built things (crates, barrels, panels, pillars, arches, doors,
 pickups) stand on a `Frame3` (`frame3_yaw(pos, yaw)`, render3d/shape3d.h). A far thing gets fewer faces with
 `view.low = true`. A shape is drawing only: what should block bodies is a solid of your own (a clip brush round a
-trunk: `props3_tree_trunk_radius`). A lamp post returns a `Depth3Light`: add it to the frame's `Depth3Scene.lights`.
+trunk: `props3_tree_trunk_radius`); for a shot, a projectile or a line of sight, `props3_<thing>_hulls(&params, base, yaw, out, max)`
+(render3d/props3d_hulls.h) gives the prop's tight shapes as brushes (a pillar's narrow shaft, a tank between its cradles, a console's sloping deck)
+from the numbers the drawing uses, so a game keeps no copy of them: add them to the game's brushes for its shots, `props3_*_solid` stays
+the coarse box for bodies. A lamp post returns a `Depth3Light`: add it to the frame's `Depth3Scene.lights`.
 Halls: `halls/game/scene_draw.c`.
 
 **Rigs: a walking figure.** Make a pose from what the creature does and draw the rig in it:
@@ -105,6 +109,26 @@ call `events3_doors`, `events3_pickups`, `events3_hazards`, `events3_walkers` or
 the same fields whatever its system (index, type, amount, body, position) and a pointer to the system's own event (a
 blast's radius). Halls: `ENGINE_EVENTS` in `game/combat.c`; the engine's test:
 `tests/test_events3d.c`.
+
+**Levels that respond: links, switches, lifts, lamps and areas.** Beside the doors and walkers: `systems/switches3d.h` (a
+lever used with the USE action, drawn by `render3d/props3d_controls.h`), `lifts3d.h` (a platform with up to 4 stops, called,
+ridden or looping, that carries bodies), `lamps3d.h` (lamps with a state and a pattern, fed to the lit pass with
+`lamps3_feed`) and `areas3d.h` (boxes that report who entered and left), tied together by `links3d.h`: a table of links, a
+source (a switch used, an area entered, a door opened, walkers killed, a start, a timer) driving a target (a door, a lift, a
+lamp, walkers, another link, the game's own), once, repeating or toggling, after a delay. Tick them in the order the LINKS
+lab does (lifts, the player's move, switches, pickups, doors, walkers, areas, lamps, then the links that read their events).
+A level text writes them as `link`, `light`, `switch`, `lift` and `area` lines ([the format](../level_format.md), "Things that
+respond"). Lab: LINKS; the example: halls, which reads its own from `halls/data/halls.level`.
+
+**Time of day and spawning (`systems/dayclock.h`, `daylight.h`, `spawn3d.h`).** A `DayClock` is World state: a day and a
+tick (whole numbers) at a length of day the game sets, paused, set, or run fast by an integer rate, and exact after any
+number of ticks. Named hours (dawn, noon, dusk, a game's own) are raised once each per step, however large the step; a jump
+raises nothing. `day_light` turns the clock into the sun, the sky and the daylight on open ground, and `day3_apply` writes it
+into a scene (the guide's "The sky by the hour"). A `Spawn3` spawner takes rules as data (hours, daylight and light ranges, a
+distance band round each player, out of view, caps, group sizes, a bounded number of attempts a tick) and the game's callbacks
+(stand on the ground, light, make, remove), passed to each call and never stored. It despawns what stays far away or burns in
+the daylight, draws its random numbers from the World's seed, and notes why for every spawn and refusal. The clock and the
+spawner's choices are the same on every machine; the daylight's colours may differ in the last bit. Labs: DAY and SPAWNER.
 
 **Testing.** All four behaviours are pure and headless: build a tiny world of boxes, tick it, check the states and
 events (the engine's own tests: `tests/test_doors3d.c`, `test_pickups3d.c`, `test_hazards3d.c`, `test_walker3d.c`, `test_units3d.c`, `test_events3d.c`;

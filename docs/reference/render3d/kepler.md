@@ -5,9 +5,9 @@
 **Contents**
 
 - [About](#about) · [Example](#example)
-- Types: [`KeplerOrbit`](#keplerorbit), [`KeplerWell`](#keplerwell)
+- Types: [`KeplerOrbit`](#keplerorbit), [`KeplerWell`](#keplerwell), [`KeplerAxes`](#kepleraxes)
 - Constants: [`KEPLER_MAX_SEGMENTS`](#kepler_max_segments)
-- Functions: [`kepler_eccentric_anomaly`](#kepler_eccentric_anomaly), [`kepler_position`](#kepler_position), [`kepler_velocity`](#kepler_velocity), [`kepler_point_at_angle`](#kepler_point_at_angle), [`kepler_points`](#kepler_points), [`kepler_period_for`](#kepler_period_for), [`kepler_mu_for`](#kepler_mu_for), [`kepler_mu_for_period`](#kepler_mu_for_period), [`kepler_circular_speed`](#kepler_circular_speed), [`kepler_pull`](#kepler_pull), [`kepler_draw_orbit`](#kepler_draw_orbit), [`kepler_draw_orbit_r`](#kepler_draw_orbit_r), [`kepler_well_pull`](#kepler_well_pull), [`kepler_well_find`](#kepler_well_find)
+- Functions: [`kepler_eccentric_anomaly`](#kepler_eccentric_anomaly), [`kepler_position`](#kepler_position), [`kepler_velocity`](#kepler_velocity), [`kepler_point_at_angle`](#kepler_point_at_angle), [`kepler_points`](#kepler_points), [`kepler_period_for`](#kepler_period_for), [`kepler_mu_for`](#kepler_mu_for), [`kepler_mu_for_period`](#kepler_mu_for_period), [`kepler_circular_speed`](#kepler_circular_speed), [`kepler_pull`](#kepler_pull), [`kepler_axes_from_elements`](#kepler_axes_from_elements), [`kepler_axes_at`](#kepler_axes_at), [`kepler_draw_orbit`](#kepler_draw_orbit), [`kepler_draw_orbit_r`](#kepler_draw_orbit_r), [`kepler_well_pull`](#kepler_well_pull), [`kepler_well_find`](#kepler_well_find)
 
 ## About
 
@@ -174,6 +174,45 @@ The pull at 'offset' from a body's centre: mu / d^2 towards the centre, with d a
 
 ```c
 DVec3 kepler_pull(DVec3 offset, double mu, double surface);
+```
+
+**an orbit's axes, as astronomy gives the elements**
+
+### `KeplerAxes`
+
+An ellipse round its focus by its two AXES: the point at the eccentric anomaly E is  p (cos E - e) + q sin E,  where p is the semi-major axis a times P (the unit vector from the focus to the nearest point) and q is b = a sqrt(1 - e^2) times Q (P turned 90 degrees on in the orbit's plane, the way the body goes). A body's place from the clock is this with E from Kepler's equation (kepler_eccentric_anomaly); an orbit's line is it at evenly spaced E (render3d/kepler_lines3d.h); a GPU cloud of bodies keeps p and q in floats (render3d/kepler_cloud3d.h). A zeroed one is a point.
+
+```c
+typedef struct KeplerAxes {
+    DVec3  p;     /* a P: to the nearest point, as long as the semi-major axis */
+    DVec3  q;     /* a sqrt(1 - e^2) Q: square to it, the way the body goes */
+    double e;     /* the eccentricity, 0 <= e < 1 */
+} KeplerAxes;
+```
+
+### `kepler_axes_from_elements`
+
+The axes of an orbit given by astronomy's elements: the semi-major axis 'a' (any length unit), the eccentricity 'e', the inclination 'incl', the longitude of the ascending node 'node' and the argument of the nearest point 'peri' (radians), in astronomy's frame: the reference plane is x-y (the ecliptic), z its pole, the node measured from +x towards +y and a body with no tilt going round from +x towards +y. (kepler.h's own KeplerOrbit is in the engine's axes instead, y up; the two differ.)
+
+```text
+P = ( cos node cos peri - sin node sin peri cos incl,
+      sin node cos peri + cos node sin peri cos incl,  sin peri sin incl )
+Q = (-cos node sin peri - sin node cos peri cos incl,
+     -sin node sin peri + cos node cos peri cos incl,  cos peri sin incl )
+```
+
+'turn' (may be NULL: none) then turns both into the caller's axes, a rotation as a matrix of rows: out = turn x v. False, and '\*out' zeroed, for an 'a' not above 0 or an 'e' outside 0 &lt;= e &lt; 1 (NaN included).
+
+```c
+bool kepler_axes_from_elements(double a, double e, double incl, double node, double peri, const double turn[3][3], KeplerAxes *out);
+```
+
+### `kepler_axes_at`
+
+The point at the eccentric anomaly 'big_e' (radians) of an orbit by its axes, relative to its focus: p (cos E - e) + q sin E.
+
+```c
+DVec3 kepler_axes_at(const KeplerAxes *ax, double big_e);
 ```
 
 **drawing**

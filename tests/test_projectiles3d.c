@@ -150,6 +150,13 @@ static void test_expiry_and_pool(void)
     CHECK(projectiles3_spawn(&p, &PJ_CFG, PJ_KINDS, vec3(0, 1, 0), vec3(0, 1, 0), 1) == -1);   /* no such kind */
     p.items[5].active = false;
     CHECK(projectiles3_spawn(&p, &PJ_CFG, PJ_FAST, vec3(0, 1, 0), vec3(0, 1, 0), 1) == 5);
+    /* The full pool (0.141: PROJECTILES3_MAX is 256) flies at the wall (10 m square): each one ends there once. */
+    projectiles3_clear(&p);
+    for (int i = 0; i < PROJECTILES3_MAX; i++) (void)projectiles3_spawn(&p, &PJ_CFG, PJ_SLOW, vec3(0, 1.0f + (float)(i / 64) * 0.5f, (float)(i % 64) * 0.1f - 3.0f), vec3(1, 0, 0), 1);
+    w = pj_world();
+    w.wall_x = 3.0f;
+    pj_run(&p, &w, 60);
+    CHECK(projectiles3_count(&p) == 0 && w.events == PROJECTILES3_MAX && w.log[0].type == PROJECTILE3_EV_BURST);
 }
 
 /* A NULL world: no walls, no bodies, nobody listening: the projectile just flies and ends. */

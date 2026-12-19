@@ -103,7 +103,7 @@ static const double RADIUS      = 2000.0;   /* the planet's, to sea level */
 static const float  RELIEF      = 150.0f;   /* the most the ground rises above the sea (the surface stays inside) */
 static const double FREQ        = 2.5;      /* the continents: noise cubes across the unit sphere */
 static const Uint64 SEED        = 2026u;
-enum { SLOTS = 1024, BUILDS = 6, MAX_OCTAVES = 9 };   /* the pool (58 KB a patch on the GPU); patches a frame */
+enum { SLOTS = 1024, BUILDS = 6, MAX_OCTAVES = 9 };   /* the pool (63 KB a patch on the GPU); patches a frame */
 static const float  START_ANGLE = 0.5f;     /* high and coming down */
 static const float  ORBIT_RATE  = 0.12f;    /* the eye's turn round the planet, radians a second */
 static const double LOW         = 25.0;     /* the eye's least height above the ground, metres */
@@ -320,12 +320,12 @@ static void draw_hud(const LabPlanet3d *s, Renderer *r, bool drawn)
     } else {
         snprintf(line, sizeof line, "%d WORKERS   NO LIT PASS HERE (NO GPU): NOTHING 3D IS DRAWN", workers);
     }
-    font_draw_text(r, line, vec2(HUD_X, y), HUD_SIZE, FONT_ALIGN_LEFT, HUD_TEXT);
+    lab_text(r, line, vec2(HUD_X, y), HUD_SIZE, FONT_ALIGN_LEFT, HUD_TEXT);
     y += HUD_STEP;
-    font_draw_text(r, "PATCHES SPLIT ROUND THE EYE AS THEIR JOBS FINISH - NOISE3D GROUND - A FLAT SEA",
+    lab_text(r, "PATCHES SPLIT ROUND THE EYE AS THEIR JOBS FINISH - NOISE3D GROUND - A FLAT SEA",
                    vec2(HUD_X, y), HUD_SIZE, FONT_ALIGN_LEFT, HUD_DIM);
     y += HUD_STEP;
-    font_draw_text(r, "FIRE: WORKERS 0 / 2 / 4 (THE PLANET IS MADE AGAIN)", vec2(HUD_X, y), HUD_SIZE, FONT_ALIGN_LEFT, HUD_DIM);
+    lab_text(r, "FIRE: WORKERS 0 / 2 / 4 (THE PLANET IS MADE AGAIN)", vec2(HUD_X, y), HUD_SIZE, FONT_ALIGN_LEFT, HUD_DIM);
 }
 
 static void lab_planet3d_draw(const LabPlanet3d *s, Renderer *r, float alpha, float time)

@@ -10,6 +10,8 @@
 #include <stdio.h>            /* printf */
 #include "core/app.h"
 #include "core/startup.h"
+#include "core/playtest.h"      /* playtest_main: --playtest and --replay */
+#include "core/world_open.h"    /* world_open_main: --dump, --why, --diff, --ticks */
 #include "core/heapcount.h"     /* counts allocations: installed before SDL makes any */
 #include "render/gpu_ledger.h"  /* GPU objects still alive at the end */
 #include "game/game_info.h"   /* the game's name */
@@ -31,6 +33,15 @@ int main(int argc, char *argv[])
     const StartupCommand command = startup_parse_args(argc, argv);
     if (command == STARTUP_EXIT_OK) return 0;
     if (command == STARTUP_EXIT_USAGE) return 2;
+    /* --playtest and --replay: the World alone, headless, no window (core/playtest.h). */
+    if (command == STARTUP_PLAYTEST) return playtest_main(argc, argv);
+    /* --dump, --why, --diff and --ticks: the World laid open, headless (core/world_open.h). */
+    if (command == STARTUP_WORLD_OPEN) return world_open_main(argc, argv);
+
+    /* The game's own headless word, if it names one (GAME_HEADLESS_WORD in game/game_info.h). */
+#ifdef GAME_HEADLESS_MAIN
+    if (command == STARTUP_GAME_TOOL) return GAME_HEADLESS_MAIN(argc, argv);
+#endif
 
     /* 'app' is STATIC: it lives for the whole run in the program's data,
      * not on the stack. The App holds the game's World, which can be many
@@ -44,6 +55,7 @@ int main(int argc, char *argv[])
     }
 
     app_run(&app);
+    const int replay_exit = app.tape.replay_exit;   /* read before app_shutdown zeroes the tape */
     const int bench_code = bench_exit_code(&app.bench);   /* a soak run that found memory growing: non-zero */
     /* A leak fails a Debug build and every unattended run (--check, the
      * benchmark, snapshots): there nobody reads the log, so the exit code says it. */
@@ -67,6 +79,7 @@ int main(int argc, char *argv[])
     /* A snapshot run that could not start, or could not write a frame in
      * full (a full disk): its files are missing or cut short (core/snap.h). */
     if (snap_failed(&app.snap)) return SNAP_EXIT_FAILED;
+    if (replay_exit != 0) return replay_exit;   /* PERDIA_REPLAY's tape was unreadable (3) or refused (4), as --replay (core/app_tape.h) */
     if (startup_check_requested()) printf("%s: check passed\n", GAME_WINDOW_NAME);
     return bench_code;
 }

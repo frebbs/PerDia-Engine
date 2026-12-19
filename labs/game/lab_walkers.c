@@ -3,8 +3,11 @@
  *
  * The lab of systems/walker3d.h (and of the strike pose, render3d/mech3d.h). On a flat floor a SENTRY (a
  * ranged kind: it fires from 11 m, an event with the muzzle and the aim, and walks BACKWARDS, still
- * facing you, when you come nearer than 5 m; its legs step back with it) and a CRAWLER (a melee kind: it
- * runs at you and strikes from close, its hull thrown forward) hunt a small green marker you move.
+ * facing you, when you come nearer than 5 m; its legs step back with it; but within 1.8 m it closes and
+ * CLAWS you instead, its arm thrown forward, and does not back off) and a CRAWLER (a melee kind: it
+ * runs at you and strikes from close, its hull thrown forward; from 3 to 7 m away it CROUCHES and LEAPS
+ * at you, a pounce that bites as it comes down; its body, the box it walks and is pushed with, is its
+ * own low one) hunt a small green marker you move.
  * Both show their HIT BOX as glass: the crawler's is longer than it is wide and TURNS with it.
  *
  * MOVE: the marker. FIRE: hurts the nearest machine (a stagger, then it goes down). ALT: new machines.
@@ -28,6 +31,7 @@
 #include "systems/walker3d.h"
 #include "game/lab_tick.h"
 #include "game/lab.h"
+#include "game/labs_run.h"
 
 #include <SDL3/SDL.h>
 #include "core/config.h"
@@ -53,6 +57,7 @@ typedef struct LabWalkers {
     float          clock;
     float          marker_hit;                   /* 1 just after a blow landed on the marker, fading */
     int            fires, strikes, backsteps;    /* shots fired, blows landed, ticks a machine stepped back (the tests read them) */
+    int            leaps;                        /* pounces sprung */
 } LabWalkers;
 
 /* Starts the lab: the floor, a sentry and a crawler a few metres off, the marker in the middle. */
@@ -119,6 +124,8 @@ static void make_kinds(Walkers3 *ws)
     s->fire_range = 11.0f;       /* it shoots from here ... */
     s->keep_distance = 5.0f;     /* ... and backs away from anyone nearer */
     s->retreat_speed = 1.8f;
+    s->claw_reach = 1.8f;        /* ... but close in and claw what comes within this, never backing off from it */
+    s->claw_damage = 14;
     s->windup = 0.5f;
     s->cooldown = 2.0f;
     s->sight_range = 30.0f;
@@ -143,6 +150,22 @@ static void make_kinds(Walkers3 *ws)
     c->box_offset_x = cbox.centre.x;
     c->box_offset_z = cbox.centre.z;
     c->box_height = cbox.centre.y + cbox.half.y;
+    c->body_half_width = cbox.half.x;   /* its body: as wide as its hull (the body does not turn), as tall */
+    c->body_height = c->box_height;
+    c->leap_min = 3.0f;                 /* THE POUNCE: from 3 to 7 m away ... */
+    c->leap_max = 7.0f;
+    c->leap_rise = 1.0f;
+    c->leap_crouch = 0.35f;             /* ... a crouch (the warning), a spring ... */
+    c->leap_height = 0.9f;
+    c->leap_speed = 12.0f;
+    c->leap_time = 1.5f;
+    c->leap_reach = 1.2f;               /* ... a bite as it comes down ... */
+    c->leap_below = 0.6f;
+    c->leap_above = 1.6f;
+    c->leap_damage = 8;
+    c->leap_recover = 0.5f;             /* ... and a pause; the next not before 2.5 s, give or take a third */
+    c->leap_cooldown = 2.5f;
+    c->leap_jitter = 0.35f;
 }
 
 static void spawn_machines(LabWalkers *s, Uint64 seed)
@@ -221,9 +244,11 @@ static void lab_walkers_update(LabWalkers *s, const LabTick *t)
             add_bolt(s, ev);
             s->fires++;
             lab_emit(t, EVT_LAB_PING, 1, (float)GAME_WIDTH * 0.5f);
-        } else if (ev->kind == WALKER3_EV_HIT) {
+        } else if (ev->kind == WALKER3_EV_HIT || ev->kind == WALKER3_EV_BITE) {   /* a blow, or a pounce's bite */
             s->strikes++;
             s->marker_hit = 1.0f;
+        } else if (ev->kind == WALKER3_EV_LEAP) {
+            s->leaps++;
         }
     }
     for (int i = 0; i < WALKERS3_MAX; i++) {   /* a machine that went back this tick: the cycle ran back too */
@@ -250,12 +275,17 @@ static Mech3Pose pose_of(const LabWalkers *s, int i, float alpha, Frame3 *root, 
     const float back = (1.0f - alpha) * GAME_TICK_DT;
     const float t = m->state_time - back;
     const bool dead = m->state == WALKER3_DEAD;
-    const bool hunts = m->state == WALKER3_CHASE || m->state == WALKER3_ATTACK || m->state == WALKER3_HURT;
+    const bool hunts = m->state == WALKER3_CHASE || m->state == WALKER3_ATTACK || m->state == WALKER3_HURT || m->state == WALKER3_LEAP;
     const float stride = dead ? 0.0f : SDL_clamp(pmove3_ground_speed(&m->body) / 1.5f, 0.0f, 1.0f);
     Mech3Pose p = mech3_pose_walk(phase, stride);
     if (m->state == WALKER3_ATTACK) {
-        if (c->fire_range > 0.0f && m->struck) p = mech3_pose_fire(p, SDL_max(t - c->windup, 0.0f) / RECOIL_TIME);   /* a shot: the recoil */
-        if (c->fire_range <= 0.0f) p = mech3_pose_strike(p, SDL_clamp(t / SDL_max(c->windup + c->recover, 0.01f), 0.0f, 1.0f));   /* a blow */
+        if (c->fire_range > 0.0f && !m->clawing && m->struck) p = mech3_pose_fire(p, SDL_max(t - c->windup, 0.0f) / RECOIL_TIME);   /* a shot: the recoil */
+        if (c->fire_range <= 0.0f || m->clawing) p = mech3_pose_strike(p, SDL_clamp(t / SDL_max(c->windup + c->recover, 0.01f), 0.0f, 1.0f));   /* a blow */
+    }
+    if (m->state == WALKER3_LEAP) {   /* the pounce as a blow: drawn back in the crouch, thrown forward in the air */
+        const float crouch = SDL_clamp(t / SDL_max(c->leap_crouch, 0.01f), 0.0f, 1.0f);
+        const float k = m->leap_phase == WALKER3_LEAP_CROUCH ? 0.4f * crouch : m->leap_phase == WALKER3_LEAP_AIR ? 0.6f : 0.6f + 0.4f * SDL_clamp(t / SDL_max(c->leap_recover, 0.01f), 0.0f, 1.0f);
+        p = mech3_pose_strike(p, k);
     }
     if (m->state == WALKER3_HURT) p = mech3_pose_hurt(p, SDL_clamp(t / SDL_max(c->hurt_time, 0.01f), 0.0f, 1.0f));
     if (dead) p = mech3_pose_dead(p, SDL_clamp(t / FALL_TIME, 0.0f, 1.0f));
@@ -340,10 +370,10 @@ static void draw_world(const LabWalkers *s, Depth3 *d, Renderer *r, float alpha,
 static void draw_hud(Renderer *r, bool drawn)
 {
     renderer_rect(r, vec2((float)GAME_WIDTH * 0.5f, HUD_Y + HUD_STEP * 0.9f), (float)GAME_WIDTH, HUD_STEP * 2.8f, (Color){ 0, 0, 0, 0.55f });
-    font_draw_text(r, drawn ? "SENTRY: SHOOTS, STEPS BACK FACING YOU   CRAWLER: STRIKES, ITS BOX TURNS"
+    lab_text(r, drawn ? "SENTRY: SHOOTS, STEPS BACK FACING YOU   CRAWLER: STRIKES, ITS BOX TURNS"
                             : "NO LIT PASS HERE (NO GPU): NOTHING 3D IS DRAWN",
                    vec2(HUD_X, HUD_Y), HUD_SIZE, FONT_ALIGN_LEFT, HUD_TEXT);
-    font_draw_text(r, "MOVE: THE GREEN MARKER   FIRE: HURT THE NEAREST   ALT: NEW MACHINES",
+    lab_text(r, "MOVE: THE GREEN MARKER   FIRE: HURT THE NEAREST   ALT: NEW MACHINES",
                    vec2(HUD_X, HUD_Y + HUD_STEP), HUD_SIZE, FONT_ALIGN_LEFT, HUD_DIM);
 }
 
@@ -364,4 +394,14 @@ static void lab_walkers_bot(const LabWalkers *s, Input *in, Uint64 tick)
 }
 
 /* ---- Registration: this file is the whole lab ---------------------------------- */
-LAB_DEFINE(walkers, LabWalkers, "WALKERS", "A SENTRY SHOOTS AND STEPS BACK, A CRAWLER STRIKES. FIRE: HURT  ALT: NEW", "world", NULL);
+/* WALKERS: in ten seconds of the bot's play the crawler (its own low body) has pounced at least once, and a
+ * blow or a bite has landed on the marker. */
+static void lab_walkers_check(void)
+{
+    static LabRun run;
+    run_lab(&run, lab_find("walkers"), 1, LAB_TEST_TICKS);
+    const LabWalkers *s = LAB_AS(LabWalkers, &run.state);
+    CHECK(s->leaps >= 1 && s->strikes >= 1 && s->walkers.dropped == 0);
+}
+
+LAB_DEFINE(walkers, LabWalkers, "WALKERS", "A SENTRY SHOOTS, STEPS BACK AND CLAWS WHEN CLOSE, A CRAWLER LEAPS AND STRIKES. FIRE: HURT  ALT: NEW", "world", lab_walkers_check);

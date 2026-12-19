@@ -1,0 +1,41 @@
+// =============================================================================
+// assets/shaders/engine_probe3d_trace.comp: the probe bake's rays traced
+// once (render3d/probe3d_gpu.h; the CPU's STAGE_TRACE in probe3d_bake.c)
+//
+// ONE THREAD A RAY: probe p = thread / rays, ray r = thread % rays. A valid
+// probe's ray (pr3_ray_dir: the same hash as the CPU's) goes through every
+// brush (pr3_trace) and its hit is kept: x the distance, y the face's plane
+// number (-1: the sky, -2: nothing, an invalid probe).
+// =============================================================================
+#version 450
+#extension GL_GOOGLE_include_directive : require
+layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
+
+layout(std430, set = 0, binding = 0) readonly buffer Planes { vec4 plane_rows[]; };
+layout(std430, set = 0, binding = 1) readonly buffer Boxes { vec4 box_rows[]; };
+layout(std430, set = 0, binding = 2) readonly buffer Free { vec4 free_rows[]; };
+layout(std430, set = 0, binding = 3) readonly buffer Grids { vec4 grid_rows[]; };
+layout(std430, set = 1, binding = 0) buffer Hits { vec2 hits[]; };
+
+vec4 pr3_plane_row(uint row) { return plane_rows[row]; }
+vec4 pr3_box_row(uint row) { return box_rows[row]; }
+vec4 pr3_lamp_row(uint row) { return vec4(0.0); }   // (no lamps here: pr3_direct is not called)
+vec4 pr3_grid_row(uint row) { return grid_rows[row]; }
+
+#define PR3_SCENE 1
+#include "engine_probe3d.glsl"
+#include "engine_probe3d_bake.glsl"
+
+void main()
+{
+    uint t = pr3_thread();
+    uint probe = t / counts.y;
+    if (probe >= counts.x) return;
+    vec2 hit = vec2(0.0, -2.0);
+    if (free_rows[probe * 2u].w > 0.5) {
+        vec3 d = pr3_ray_dir(job.x, probe, t % counts.y);
+        vec4 h = pr3_trace(int(counts.z), pr3_place(probe), d, params.x);
+        hit = h.xy;
+    }
+    hits[t] = hit;
+}

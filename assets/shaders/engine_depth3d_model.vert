@@ -16,10 +16,11 @@ layout(location = 0) in vec3 in_position;   // Depth3ModelVertex.x/y/z, in the m
 layout(location = 1) in vec3 in_normal;     // .nx/ny/nz
 layout(location = 2) in vec4 in_tangent;    // .tx/ty/tz: the way u grows along the surface; .tw: +1 or -1 (which side v grows)
 layout(location = 3) in vec2 in_uv;         // .u/.v: where the pictures are read
+layout(location = 6) in vec4 in_colour;     // .colour: r, g, b, a 0..1 (all 0: none, m_tint.a 0)
 
 layout(location = 0) out vec3 v_world;
 layout(location = 1) out vec3 v_normal;
-layout(location = 2) out vec3 v_tint;
+layout(location = 2) out vec4 v_tint;      // rgb: the copy's tint times the vertex's colour, a: the vertex's coverage
 layout(location = 3) out vec2 v_uv;
 layout(location = 4) out vec3 v_shadow;
 layout(location = 5) out vec3 v_shadow_far;
@@ -51,7 +52,8 @@ layout(set = 1, binding = 1) uniform Model {
     vec4 m_x;      // xyz: where its x axis goes (its length: the scale)
     vec4 m_y;
     vec4 m_z;
-    vec4 m_tint;   // rgb: the picture's colour times this
+    vec4 m_tint;   // rgb: the base colour times this; a: 1 when the model's vertices' colours are drawn
+    vec4 m_pose;   // unused here: the bending form's (engine_depth3d_model_skin.vert), one block for both
 };
 
 void main()
@@ -66,7 +68,7 @@ void main()
     v_world = world;
     v_normal = n;
     v_tangent = vec4(t, in_tangent.w * (det < 0.0 ? -1.0 : 1.0));   // a mirrored copy flips the side v grows
-    v_tint = m_tint.rgb;
+    v_tint = vec4(m_tint.rgb, 1.0) * (m_tint.a > 0.5 ? in_colour : vec4(1.0));
     v_uv = in_uv;
     v_shadow = (sun_matrix[0] * vec4(world + n * shadow_bias.x, 1.0)).xyz;
     v_shadow_far = (sun_matrix[1] * vec4(world + n * shadow_bias.y, 1.0)).xyz;

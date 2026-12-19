@@ -390,13 +390,13 @@ static void draw_hud(const LabUnits *s, Renderer *r, bool drawn)
     const char *first = !drawn ? "NO LIT PASS HERE (NO GPU): NOTHING 3D IS DRAWN"
                       : s->hiding ? "THE TARGET HIDES BEHIND THE PILLAR: THE UNITS LOSE IT AND IDLE"
                                   : "TURRET: BURSTS OF THREE - DRONE: KEEPS ITS DISTANCE AND HEIGHT, SINGLE SHOTS";
-    font_draw_text(r, first, vec2(HUD_X, HUD_Y), HUD_SIZE, FONT_ALIGN_LEFT, HUD_TEXT);
+    lab_text(r, first, vec2(HUD_X, HUD_Y), HUD_SIZE, FONT_ALIGN_LEFT, HUD_TEXT);
     char line[160];
     SDL_snprintf(line, sizeof line, "TURRET %s  DRONE %s  SPOTTED %d  SHOTS %d  HITS %d   FIRE: HIT THEM  ALT: HIDE",
                  !t->active ? "-" : t->state == UNIT3_DEAD ? "DEAD" : t->state == UNIT3_TRACK ? "TRACKS" : "IDLE",
                  !dr->active ? "-" : dr->state == UNIT3_DEAD ? "DEAD" : dr->state == UNIT3_TRACK ? "TRACKS" : "IDLE",
                  s->spotted, s->shots, s->hits);
-    font_draw_text(r, line, vec2(HUD_X, HUD_Y + HUD_STEP), HUD_SIZE, FONT_ALIGN_LEFT, HUD_DIM);
+    lab_text(r, line, vec2(HUD_X, HUD_Y + HUD_STEP), HUD_SIZE, FONT_ALIGN_LEFT, HUD_DIM);
 }
 
 static void lab_units_draw(const LabUnits *s, Renderer *r, float alpha, float time)

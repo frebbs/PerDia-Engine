@@ -29,10 +29,6 @@
 static void demo_enter(App *app)
 {
     app_play_music(app, app_music_for_world(&app->world));   /* the track this game would play */
-    /* The bot's Input carries the PLAYER'S bindings (the bot presses actions,
-     * not keys, so they change nothing it does): a HUD that names the keys
-     * of its actions shows the real ones while the demo plays. */
-    input_copy_bindings(&app->screens.demo.input, &app->input);
 }
 
 /* True if the player touched anything: an action, a stick, or ANY key or
@@ -54,15 +50,15 @@ static void demo_update(App *app, float dt)
         state_reset(app, STATE_TITLE);
         return;
     }
-    /* The bot's clock is the DEMO's own tick count (1 on its first tick),
-     * not the program's uptime: a bot steers by it, and the same seed must
-     * give the same game whenever the demo starts. */
-    d->ticks++;
-    demo_bot_input(w, &d->input, d->ticks);
-    if (w->phase == PHASE_GAME_OVER) {   /* the demo doesn't play again: no game action is pressed there */
-        for (int a = 0; a < ACTION_GAME_COUNT; a++) d->input.pressed[a] = false;
-    }
-    world_update(w, &d->input, dt);
+    /* The players' agents (the game's bot, seated by app_start_demo) are
+     * asked for this tick. Their clock is the DEMO's own tick count (1 on
+     * its first tick), not the program's uptime: a bot steers by it, and the
+     * same seed must give the same game whenever the demo starts. The bot
+     * sees no device; its Inputs carry the PLAYER'S bindings (players_tick),
+     * so a HUD that names the keys of its actions shows the real ones. At
+     * game over it presses no game action: the demo doesn't play again. */
+    const Input *in = players_tick(&app->players, &app->input, w);
+    world_update(w, in, app->players.count, dt);
     app_play_music(app, app_music_for_world(w));   /* (cheap when that track already plays) */
     app_dispatch_events(app);
     audio_set_music_intensity(&app->audio, world_music_intensity(w));
@@ -109,9 +105,9 @@ static void demo_draw(App *app, float alpha)
     /* The game's hook of every drawn frame, as the play screen calls it
      * (states/play.c): a game that looks at its files there (a level watched
      * for a save while it is written) does so while the demo plays too. It
-     * is handed the BOT'S Input, the one that drives this World: the
-     * player's mouse must not turn the demo's view. */
-    GAME_FRAME_INPUT(&app->world, &app->screens.demo.input);
+     * is handed the BOT'S Input (player 0's), the one that drives this
+     * World: the player's mouse must not turn the demo's view. */
+    GAME_FRAME_INPUT(&app->world, &app->players.input[0]);
 #endif
     world_draw(&app->world, r, &app->art, app->ui_ticks, alpha);
 #ifdef PERDIA_DEV_SCENES

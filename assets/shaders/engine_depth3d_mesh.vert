@@ -22,7 +22,7 @@
 layout(location = 0) in vec3 in_position;   // Depth3Vertex.x/y/z, in the mesh's own space
 layout(location = 1) in vec3 in_normal;     // Depth3Vertex.nx/ny/nz
 layout(location = 2) in vec3 in_albedo;     // Depth3Vertex.r/g/b
-layout(location = 3) in vec3 in_material;   // Depth3Vertex.emissive, pattern, see_through
+layout(location = 3) in vec4 in_material;   // Depth3Vertex.emissive, pattern, see_through, water
 layout(location = 4) in vec4 inst_pos;      // the instance: xyz its origin, w its glow (times the emissive)
 layout(location = 5) in vec4 inst_x;        // xyz: where the mesh's x axis goes (its length: the scale), w: tint red
 layout(location = 6) in vec4 inst_y;        // ... its y axis, w: tint green
@@ -32,7 +32,7 @@ layout(location = 8) in vec4 inst_glow;     // rgb: its own glow colour (0: the 
 layout(location = 0) out vec3 v_world;
 layout(location = 1) out vec3 v_normal;
 layout(location = 2) out vec3 v_albedo;
-layout(location = 3) out vec3 v_material;
+layout(location = 3) out vec4 v_material;
 layout(location = 4) out vec3 v_shadow;
 layout(location = 5) out vec3 v_shadow_far;
 layout(location = 6) out vec3 v_glow;
@@ -95,7 +95,7 @@ void main()
     // The glow: the albedo's colour (in v_material.x), or the instance's own glow colour (v_glow).
     float glow = in_material.x * inst_pos.w;
     bool coloured = max(inst_glow.r, max(inst_glow.g, inst_glow.b)) > 0.0;
-    v_material = vec3(coloured ? 0.0 : glow, in_material.y, joined_see_through(in_material.z, inst_glow.a));
+    v_material = vec4(coloured ? 0.0 : glow, in_material.y, joined_see_through(in_material.z, inst_glow.a), in_material.w);
     v_glow = coloured ? inst_glow.rgb * glow : vec3(0.0);
     v_shadow = (sun_matrix[0] * vec4(world + n * shadow_bias.x, 1.0)).xyz;
     v_shadow_far = (sun_matrix[1] * vec4(world + n * shadow_bias.y, 1.0)).xyz;

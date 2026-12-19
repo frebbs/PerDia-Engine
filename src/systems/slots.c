@@ -534,6 +534,11 @@ void save_slots_init(SaveSlots *s, const char *folder, const char *prefix, int f
     if (!slash) s->folder[len] = '/';
 }
 
+void save_slots_set_writable(SaveSlots *s, bool writable)
+{
+    s->read_only = !writable;
+}
+
 void save_slots_summary_keys(SaveSlots *s, const char *first_name, const char *second_name)
 {
     const char *const names[SLOT_SUMMARY_NUMBERS] = { first_name, second_name };
@@ -611,7 +616,7 @@ int save_slots_scan(SaveSlots *s)
 bool save_slots_save(SaveSlots *s, int slot, const SlotData *d)
 {
     char path[SAVE_SLOTS_PATH + 64];
-    if (d == NULL || !slot_path(s, slot, path, sizeof path)) return false;
+    if (d == NULL || s->read_only || !slot_path(s, slot, path, sizeof path)) return false;
     char text[SLOT_TEXT_MAX];
     const int len = slot_encode(d, text, (int)sizeof text);
     if (len < 0) {
@@ -634,7 +639,7 @@ SlotStatus save_slots_load(SaveSlots *s, int slot, SlotData *out)
 bool save_slots_delete(SaveSlots *s, int slot)
 {
     char path[SAVE_SLOTS_PATH + 64];
-    if (!slot_path(s, slot, path, sizeof path)) return false;
+    if (s->read_only || !slot_path(s, slot, path, sizeof path)) return false;
     /* A file that is not there is already deleted: only one that IS there
      * and will not go is a failure. */
     if (SDL_GetPathInfo(path, NULL) && !SDL_RemovePath(path)) {

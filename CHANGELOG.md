@@ -10,7 +10,1659 @@ outside game in the gate are changed in the same branch, and TECH_DEBT.md's migr
 Other games catch up when they are next worked on.
 
 Newest first. "Must" = the game does not build or behaves differently until it is done. "May" = new and optional.
-A branch writes its entry under `## Unreleased
+A branch writes its entry under `## Unreleased`; the merge to `main` gives it its number and date and raises `VERSION`
+(PLAN.md, "Who gives out a version number").
+
+## 0.192 (2026-12-19): the Debug cheat keys follow the game
+
+- **Migration:** none for a game that keeps its waves and its immortal switch. A game without them may define the switches
+  below and delete `world_cheat_skip_wave` and `world_cheat_clear_wave` (waves) or `world_cheat_set_immortal` (immortal).
+- **May:** two optional switches in `game/game_info.h`. `GAME_DEV_NO_WAVES`: F6 and F10 are neither read nor listed in the
+  F1 list, and `app_skip_to_wave` answers `wave <= 1` without asking the game. `GAME_DEV_NO_IMMORTAL`: F9 is neither read
+  nor listed, the dev status line shows no IMMORTAL, and the engine does not read `World.cheat_immortal`.
+- F8's line in the F1 list is shown only when the game has a launch screen (not with `GAME_FRONT_NO_LAUNCH`).
+- `engine.optional_lists` builds a game with both switches and without the three functions.
+
+## 0.191 (2026-12-19): shaded block edges
+
+- **Migration:** none; off by default. `Block3Kind` is 32 bytes larger (two floats in its main look and in each of its three
+  face looks).
+- **May:** block faces may have a shaded edge, like cut stone: `Block3Look` and `Block3FaceLook` (`physics/block3d_kinds.h`)
+  gain `edge_width` (the band's width as a share of the cell; 0 off, about 0.08 a chamfer, at most 0.5) and `edge_light`
+  (0 to 1, about 0.15). The lit pass draws a face's upper edges lighter and its lower and side edges darker; up is the
+  world's +y, so a top has a light rim all round and a bottom a dark one, and corners are mitred. The cell's outline stays
+  square, and merged faces are shaded cell by cell. The edge is resolved apart from the colours: a face takes its own look's
+  edge when its `edge_width` is not 0, else the main look's, and edge fields alone do not count as giving a face look.
+  Liquids and plants take none. `block3_edge_shade` says on the CPU what the GPU draws. The FACE LOOKS lab shows it (view
+  `edges`: shaded on the left, plain on the right).
+
+## 0.190 (2026-12-19): swimming
+
+- **Migration (none for movement):** a command with no liquid moves the body exactly as before. Tapes recorded before this
+  version are refused (exit 4), because the body's description has three new fields; record them again.
+- **May:** the walking body wades, swims, floats and climbs out (`physics/pmove3d.h`). The game says each tick how deep the body
+  is in a liquid, `PmoveCmd.liquid` (the surface's height above the feet, metres; 0, below 0 or NaN: dry); in a block world
+  `block3_liquid_depth` (`physics/block3d_sweep.h`) measures it from the column under the feet. Shallower than `swim_depth` it
+  wades (slower, a fall braked); deeper it swims along the view with no gravity, floats with its eye just out when left alone,
+  sinks slowly when swimming without JUMP, and is braked by drag so a fall into deep water is soft; JUMP and forward against an
+  edge at most `swim_climb_height` above the surface jumps out. Nine new `PmoveTuning` fields with defaults, and
+  `PmoveBody.swimming`, `.liquid` and `.water_jump`. New lab: SWIM; test `tests/test_pmove3d_swim.c`. Not yet: walkers stay dry
+  (`walker3d` builds its own command), a liquid's level bits are not read.
+
+## 0.189 (2026-12-19): a block's top, sides and bottom may look different
+
+- **May:** a block kind may give its top, its sides and its bottom looks of their own (`Block3Look.top`, `.side`, `.bottom`, a
+  `Block3FaceLook` each: colour, second colour, pattern, glow; `physics/block3d_kinds.h`). One left all zero takes the main look,
+  so a kind that gives none looks exactly as before; one given replaces the main look whole on its faces. The top is +y, or the
+  face a FACING kind faces; the bottom its opposite; the rest are the sides. `block3_face_group` and `block3_face_look` say on the
+  CPU which look a face takes; the lit pass picks it on the GPU from the face each corner already carries (the kind table holds
+  three looks a kind; the vertex and the mesher are unchanged). A CUTOUT kind's holes, a plant's look and whether a kind casts a
+  shadow stay per kind. New lab: FACE LOOKS; test `test_face_looks` in `tests/test_block3d_mesh.c`.
+- No migration: a kind table written with named fields builds as it is.
+
+## 0.188 (2026-12-19): a hook when play is left
+
+- **Migration (Must, for a game that saved on leaving play in `GAME_BETWEEN_TICKS`):** `app_between_ticks` is no longer called an
+  extra time when play is left; the game names `GAME_PLAY_LEFT` in `game/game_info.h` and saves there.
+- **May:** a new game hook `GAME_PLAY_LEFT(World *w, GamePlayLeft why)` (`states/play_back.h`, `core/app.h` `app_play_left`), called
+  once a play when play ends: `GAME_PLAY_LEFT_TITLE` from the pause menu's QUIT TO TITLE and the game-over screen's way out,
+  `GAME_PLAY_LEFT_QUIT` when the program closes with play (or its pause menu) on the stack: the window closed, a signal, or
+  `app_quit`. A game writes its world there, so closing the window loses nothing since the last autosave. Test:
+  `labs.labs_interface`.
+
+## 0.187 (2026-12-19): far from the origin on foot (a floating origin of whole cells)
+
+- **Migration (Must, for a game with a block world):** `depth3_blocks_set_origin(d, x, y, z)` becomes
+  `depth3_blocks_set_origin(d, (Block3Pos){ x, y, z })`. A game with no moving origin changes nothing else (`Depth3Scene.origin`
+  and `AudioScene.origin` default to zero, and with them zero every picture and sound is as before, to the bit).
+- **May:** PLAN.md's B7, a block world walked thousands of kilometres from its start (`physics/block3d_origin.h`, part 3d; lab
+  FAR WALK; test `halls.block3d_origin`).
+  - **The origin:** a whole cell (`Block3Pos`) that follows the walker past a reach (`BLOCK3_ORIGIN_REACH`, 512 m), along x and z
+    only (a grid is at most 1024 cells tall and the height fog reads y). Floats are measured from it; the grid, the ring, the light,
+    the stores and `Block3Frame` already work in whole cells, so the walking body's contract is unchanged. A rebase moves the
+    origin to the walker's own cell, an exact move.
+  - **What a game does:** each tick `block3_origin_follow`; on a rebase `pmove3_shift`, `spawn3_shift` and `walkers3_shift` with the
+    shift; each frame `depth3_blocks_set_origin(d, origin)` and `Depth3Scene.origin` and `AudioScene.origin` set to
+    `block3_origin_world(origin, zero)`. Its own projectiles, particles, decals, rigid bodies and lamps it moves itself.
+  - **The picture:** section places are summed in 64-bit cells; the block shaders draw patterns by the world place, wrapped every
+    `BLOCK3_LOOK_PERIOD` (4096) cells, so a block looks the same after a rebase; the shadow maps' whole-texel steps are counted from
+    the world's zero (in doubles), so shadows hold still. The same view drawn from origins a rebase apart differs in 567 of 1.5
+    million pixels (97,914 without the shadow change). Sounds still playing move with the origin.
+  - **Checked:** a 3,000-tick walk with more than 20 rebases matches bit for bit at home and 10,000 km east and west; walkers
+    chasing through a block world across rebases match bit for bit with paths exactly 10,000 km apart; rays, mesh places and the
+    pattern wrap are exact far out.
+  - Left: the cloud deck jumps at a rebase (the lab sets no cloud cover); a smooth noise's seam every 4096 m; no budget scene for
+    FAR WALK.
+
+## 0.186 (2026-12-19): paths through blocks (walkers in a block world)
+
+- **Migration:** `Walker3World` has two new fields, `paths` and `blocks`: a game that fills it with positional initialisers
+  moves to designated ones; leaving both NULL keeps the nav map. `Walker3` gained three fields, so a World saved by an older
+  build is read with another layout.
+- **May:** PLAN.md's B8, walkers that find their way through a block grid (`systems/blockpath3d.h`, `walker3d_blocks.c`; part fps;
+  lab BLOCK PATHS; test `halls.blockpath3d`).
+  - **The search:** A* over whole cells round each walker, in whole-number costs (10 a step, 14 a diagonal, more to climb or drop),
+    ties broken by the order cells were met, so the same world and request give the same path at any budget. A cell is walkable
+    when it and the room above it for the body's height are clear and the cell under it is solid; the kinds a walker avoids come
+    from the game's kinds table (`avoid_flags`, liquids by default, and `avoid_tags`). Diagonals are level only and cut no corner.
+  - **Bodies:** the climb is the whole cells the body's `step_height` walks up, so at the engine's 0.55 m a walker climbs no block:
+    a block game sets it (the BLOCK PATHS and BLOCK WORLD labs use 1.05 m). The height is the body's, rounded up to whole cells.
+  - **Budget:** a search stays in a box of 32 cells round its start (at most 48) and 4096 cells; all searches share 2048 cells a tick,
+    served round-robin; a `BlockPaths3` is plain data, about 150 KB, with one slot a walker and no allocation.
+  - **Mending:** each step compares the column hashes under every kept path; a path an edit cuts is shortened to its first broken
+    move and marked stale for its walker to ask again; a partial answer is stale on any change in its box, so a way dug open is
+    found. Unloaded columns are not walkable.
+  - **A failed search** gives a partial path to the nearest cell it met, with the reason (no way, the box, an unloaded column, the
+    node cap, longer than the 128 cells a path keeps).
+  - Left: bodies wider than one cell, a retreat's way back (straight now), paths kept in a save, why notes for block paths, and a
+    shared flow field for a crowd chasing one target (each walker searches its own path now: 64 chasers took 8.6 ms a tick in a
+    Debug build with sanitisers, bodies included).
+
+## 0.185 (2026-12-19): chunk meshes in the lit pass (a block world drawn, lit and walked)
+
+- **Migration:** none (nothing a game supplies or calls changed).
+- **May:** PLAN.md's B4, a block world drawn by the lit pass from the grid, lit by the grid's light, attached to the ring. With it the
+  pieces a block game starts on are all in (the grid, rays and bodies, a world without an edge, meshes, light, binary saves, outside
+  libraries, items and recipes, a day clock and a spawner). Part 3d (the mesher) and fps (the pass); no `block3d*` or `blocklight3d*`
+  file was edited. A game with no block world is unchanged.
+  - **The mesher** (`render3d/block3d_mesh.h`): a padded section to quads, in three runs (opaque, cutout, clear). Hidden faces are
+    removed. Faces are merged only where the four corners agree (kind, state, lowered height, corner shading and light), so merging
+    changes no pixel; a test compares the unit faces of 2,000 seeded sections merged and unmerged. Corner shading uses the three
+    neighbours of each corner (opaque cells only: leaves and water do not darken), and a quad is split along its brighter diagonal.
+    A cutout kind that is not solid is a plant: two crossed quads, each for both sides, lit upward, not drawn when all six
+    neighbours are opaque. A liquid's top is lowered by its level. A vertex is 8 bytes (position in 1/16 m local to the section, face,
+    shade, kind, state, sky and block light). A section has at most 24,576 quads, which a three-dimensional checkerboard of two leaf
+    kinds reaches exactly, so the mesher never refuses.
+  - **The lit pass's side** (`render3d/depth3d_blocks.h`): `depth3_blocks_draw` between `depth3_begin` and `depth3_end` keeps a mesh a
+    section up to date from the grid's change list (a section is meshed again only when the cells it reads, or its light, changed;
+    the main thread waits for its own jobs only, on the caller's queue, and meshes on the spot any that no worker has started), in a
+    GPU pool of 4 KB blocks. Sections are culled on the CPU (view, both shadow cascades, casting lamps) and each list is one indirect
+    draw call. Six pipelines of their own and their own block shaders; a kind's vector look is worked out in the shader.
+  - **Cutout** is `discard` on the kind's pattern, in the lit pass and both shadow passes (a leaf's shadow has holes); the cut adapts
+    to distance, so far canopies are solid and do not shimmer. **Clear** sections (water, glass) are merged into the blended sub-pass's
+    far-to-near order of quads and volumes. Blocks cast into the sun's cascades and the lamps' tiles; glowing and clear kinds cast
+    nothing. An edit shows in the first frame drawn after it.
+  - **The grid's light in the meshes.** Each corner reads the light's bytes (`blocklight3_near_padded`); `depth3_blocks_set_light`
+    each frame. How the lights combine: the sky light replaces the ambient (the scene's ambient and sky by the normal, times
+    0.8 to the power of 15 minus the sky light, times the pass's daylight factor), inside an irradiance-probe grid the probes take
+    over, and corner shading darkens the result. The sun keeps its real shadows and is shut out where the sky light is below 3 (a cave
+    beyond the shadow maps' reach is not sunlit). Block light is added, warm, with no shadows. Lamps (`Depth3Lamp`) are a light of their
+    own: a lamp block given both a `Depth3Lamp` and block light is counted twice, by the game's choice. `depth3_blocks_set_daylight`
+    is a uniform that defaults to 1: a game whose scene follows the hour through `day3_apply` leaves it at 1 (the scene's ambient
+    already carries the hour, and moonlight), or the hour would count twice; a game with one ambient all day passes
+    `DayLight.daylight`. A change of hour meshes nothing.
+  - **On a ring:** `depth3_blocks_stream_attach` registers the pass with the streamer's hooks. A column is meshed once its eight
+    neighbours are loaded and, with a light given, `blocklight3_ready` is true, so no column is meshed with unlit values and again a
+    tick later. At that cost the ring's outermost columns, about 2 deep, are not drawn. Meshes are given back as a column unloads.
+    A mesh refused for want of room in the pool is tried again when another gives blocks back; the upload budget is given out in a
+    fixed order (nearest first, ties by position), so which sections wait a frame is the same on every run.
+  - **Two labs.** BLOCK MESHES (group `lit`): a patch with trees, plants, a lake, glass, frames and a grating, lamp blocks with
+    shadow-casting lamps, a cave; put and dug blocks; views of the quads (wireframe, merged and unmerged) and of corner shading off.
+    BLOCK WORLD (group `world`): the pieces together and walked in first person: a ring of land made on jobs with its own trees,
+    plants, a lamp post and a lit tunnel, the light and the meshes on the ring, a day of 240 s through `day3_apply`, a walker that
+    climbs one block, and the eye's ray (FIRE digs, ALT places stone, the light mended at once). New budget scenes `lab_block_mesh`,
+    `lab_block_ring16` and `lab_block_world`.
+  - **What a game without a block world pays:** one pointer in `Depth3` and about eight tests for NULL a frame; no GPU object, binding
+    or shader change for any other draw. `tools/budget.py record` now keeps the comment lines of the counts section.
+- **Measured** (Debug build at 1080p; per-pass numbers are differences between whole-frame GPU times with passes switched off, not
+  timers; 4K not measured). Land of plain terrain 512 cells tall, one section a 16 m cube:
+
+  | Ring | Columns | Quads (faces) | Vertices merged / unmerged | Pool | Draw calls | Frame GPU |
+  |---|---|---|---|---|---|---|
+  | radius 8 | 289 | 45,253 (92,575) | 1.4 / 2.8 MB | 2.1 MB | 4 | 0.670 ms |
+  | radius 16 | 1,089 | 171,411 (349,862) | 5.2 / 10.7 MB | 7.8 MB | 4 | 1.08 ms |
+
+  At radius 16 the blocks' main pass costs about 0.60 ms, the shadow passes 0.08 ms and the clear run 0.07 ms, 0.72 ms for all of the
+  block world. In the BLOCK WORLD lab (radius 8, first person, lit, by day) the frame is 0.655 ms: the main pass's blocks about
+  0.07 ms, shadows 0.20 ms, 0.28 ms in all; the light costs nothing on the GPU (two bytes of each vertex that were already there).
+  The mesher on one thread (gcc -O2, no sanitisers): air 3 us, a surface section 33 us (476 quads for 638 faces), a cave of 55 %
+  random rock 383 us (6,075 quads), a checkerboard 338 us, the worst case 665 us (24,576 quads): about 30,000 surface sections a
+  second a worker. In the Debug build a surface section is 80 us and 64 a frame cost the main thread 4.4 ms of waiting on 8
+  workers. The radius-16 pool's ledger is 146 MB for the pass.
+- **Open, as facts:** particles and point sets are drawn before the clear sections whatever their distance, so water covers sparks in
+  front of it; two different clear kinds in one section are not sorted; a lake's surface is not seen from below; water at different
+  levels side by side shows a gap; cutout edges are aliased (a discard is one decision a pixel); the vertex shaders read a buffer's
+  length, unproven on Metal (compiled for SPIR-V only); there is no GPU read-back check; the noon view is bright and the undersides of
+  leaves dark; per-face colours, flowing water, slabs and picture packs (B11) are not yet there.
+
+## 0.184 (2026-12-19): light in the block grid
+
+- **Migration:** none (nothing that exists changed).
+- **May:** PLAN.md's B5, sky light and block light in a block world, and what lets a ring of columns and a spawner use it. Part 3d
+  and fps; no `block3d*` file of the grid was edited (the light reads `physics/block3d_internal.h`: TD-065). A game that does not
+  use it is unchanged.
+  - **Two lights a cell** (`physics/blocklight3d.h`): sky light (15 in a cell open to the sky, falling by 1 plus the kind's `dims`
+    a cell) and block light (a kind's `light`, passed on the same way), each 0 to 15, in one byte (sky high, block low). Opaque
+    kinds, and kinds with `dims` 15, let nothing in. One channel of block light: coloured light is a follow-up.
+  - **Storage:** a 4 KB page for each section that holds more than one value, from a fixed pool; a section whose cells all hold
+    one value (open sky, rock, a cave no light reaches) keeps that byte in its header and no page. One block of the caller's,
+    named by numbers and no pointers, keyed by the grid's column slots: a copy is a working light.
+  - **Working it out:** a column's own light (its cells alone, its neighbours taken as dark) is a pure function and runs on a job
+    (`BlockLight3Work`) or the main thread; it goes in at a fixed tick (`blocklight3_column_loaded`, then `delay` + 1 ticks). The
+    borders between columns are joined, and every edit mended (`blocklight3_set`, `blocklight3_changed`), on the main thread by a
+    remove queue and an add queue, under a budget counted in cell steps (`blocklight3_tick`, default 65536), not time.
+  - **What a game may trust:** `blocklight3_ready(cx, cz)` is true when the column and its eight neighbours are lit, joined and
+    have no queued step: the light there is then the true light of the world until an edit. While a mend runs the light is too
+    dark, never too bright.
+  - **Reads:** `blocklight3_get`, `_level` (0 to 1 each) and `_level_at` (a point in metres), `_seen` (the larger of the block
+    light and the sky times a daylight); for a mesher `blocklight3_near_padded` (a section with a one-cell border, laid out as the
+    grid's) and `blocklight3_next_change` (on the grid's change stamp, so one mark serves cells and light); `_hash`, `_usage`.
+  - **On a ring** (`physics/blocklight3d_stream.h`): `blocklight3_stream_attach` registers the light with a `Block3Stream`'s hooks
+    (`whole` lights the column, `unloading` finishes or cancels the jobs that read it and unpins it, takes back the light it gave
+    and frees its pages); the game calls `blocklight3_tick` once a tick after `block3_stream_step`.
+  - **For the spawner:** `blocklight3_spawn_light` has the shape of `Spawn3Game.light` and answers `{sky, block}`, each 0 to 1,
+    the sky not multiplied by the hour (the spawner does that); a column not lit reads as dark, so a game refuses to spawn where
+    `blocklight3_ready` is false.
+  - `systems/describe3d.h` gains `desc_blocklight3_config` and `desc_blocklight3`. **The BLOCK LIGHT lab** (group `world`): a
+    patch of block world cut through at one plane, both lights drawn on the faces, a lamp put and dug with the mend slowed to
+    watch it spread.
+- **Why two runs agree:** a column's own light depends on its cells alone, and goes in at a tick fixed by when it was loaded; a
+  job that is late is waited for, and one not started is cancelled and the work done on the main thread. Joins and mends run on
+  the main thread in a fixed order within a budget of steps, so the light's bytes at every tick depend on the calls and never on
+  job timing.
+- **Measured** (-O2, a shared machine): a column's own light 61 us on open land and 197 us in a cave system with a torch in 2,000
+  cells (a stress case); 25 columns lit and joined 2.7 ms on open land, 9.8 ms in the caves. A block put on the surface 32 us
+  (19 steps); a torch placed in a cave 44 us (1,295 steps), taken away 47 us (1,632 steps). The worst case, a cavern 481 cells
+  tall and three columns wide opened to the sky through a shaft, 5.5 ms (202,535 steps; closed again 4.4 ms): four ticks at the
+  default budget. Memory for a ring of radius 16 (1,089 columns): 6.0 MB on open land, 41.7 MB in the caves for a world 512
+  cells tall (6.4 and 42.1 MB at 768), with the queues (2^18 entries, 2.3 MB) and one 1 MB scratch for each job in addition.
+- **Tested:** every result equals a brute-force sweep of the rule, over 1,050 random worlds by default (1,000 of 2 x 2 columns and
+  50 of 3 x 3 columns, two sections; `BLOCKLIGHT3_WORLDS=10000` runs 10,500, equal as well), in every load order, after edits,
+  unloads and reloads; the same light at every tick with no job queue and 1, 4 and 8 workers and injected delays (the queue
+  clamps a request for 16 workers to 8); pages too few, a queue too small and a full pool leave the light correct or put off, never
+  too bright. On a ring flown out and back with edits, the light and the grid have the same hash at every tick with 0, 1 and 4
+  workers, and the columns round the point are ready.
+- **Open:** a pool far too small can put columns off again and again (counted, never wrong, never ready); the light of a column
+  being unloaded runs the pending queues to the end first, with no budget (at worst one whole mend, about 5 ms); one channel of
+  block light, coloured light is a follow-up; the light is not saved, it is worked out again at load (61 to 197 us a column).
+
+## 0.183 (2026-12-19): rays and bodies in the block grid
+
+- **Migration:** none (nothing that exists changed).
+- **May:** PLAN.md's B2, looking at, digging, placing and walking in a block world. Parts 3d and fps; no `block3d*` file of the
+  grid was edited. A game that does not use them is unchanged.
+  - **A ray through the grid** (`physics/block3d_ray.h`): `block3_ray` walks a ray cell by cell and returns the first cell a filter
+    accepts (solid, anything not air, kind flags or a kind mask), the face it was entered by, the exact point and distance, and
+    the cell in front of that face (`before`, where a placed block goes). A `Block3Frame` names the grid, its kinds and the whole
+    cell that float positions are measured from.
+  - **A box swept through the grid** (`physics/block3d_sweep.h`): `block3_sweep` moves a box through the solid cells and says
+    where it stops and which face stopped it. A solid cell's face counts only when the cell across it is not solid, so a body
+    slides over the seams between blocks and never catches on them; no speed tunnels through a one-block wall.
+  - **Questions about a box**: `block3_box_overlaps` and `block3_box_cells` (what a box is in), `block3_stand` (what the feet
+    stand on and are in, what the eye is in, with liquid and solid flags) and `block3_free_place` (the nearest place within 8 m
+    where a box fits, to rescue a body that a placed block or a teleport left inside the ground).
+  - **Walking and shooting** (`physics/block3d_trace.h`): `block3_pmove_trace` is a `Pmove3TraceFn`, so `pmove3d` walks a block
+    world unchanged; `block3_trace_clip` narrows a `Trace3` so a block grid, brushes and movers answer in one callback;
+    `block3_point_trace` is the trace for `Projectiles3World`. `Trace3.hit` names the kind of the cell touched, so
+    `PmoveBody.ground_hit` says what the body stands on (footsteps).
+  - **The BLOCK RAYS lab** (group `world`): a course of single-block stairs, a platform and a wall of separate blocks, walked in
+    first person; the ray lights the cell and face looked at; FIRE digs, ALT places.
+- **Exactness:** positions are measured from the frame's whole-cell origin; the ray works from the start's own cell with whole
+  cells (`Sint64`), so a ray gives the same cell, face and distance under any whole-cell shift (tested at +-2,147,472,000
+  cells), and a sweep or a 900-tick walk gives the same bytes. A ray is exact for any start in the frame and stops at the edge of
+  the cells the grid can name.
+- **Limits:** a sweep longer than 4096 m on an axis is refused (it reports `start_solid` and `all_solid`, fraction 0, instead of
+  walking about 1e8 walls); bodies must be within about 4 km of the frame's origin (a float holds 1/4096 m there), which a game
+  keeps by moving the origin by whole cells with the player and shifting the body's positions by the same cells; inputs beyond
+  1e9 m or not finite give no ray hit and a refused sweep. **The walking body's default step height of 0.55 m cannot climb a 1 m
+  block: a game sets `PmoveTuning.step_height` (the lab uses 1.05 m, a tuned figure: one block and a margin over the 1/256 m
+  gap) or the body must jump.** A ray that slips exactly between three solid cells has an accepted `before`: a placer checks that
+  the cell is empty (the lab does). Solid cells are whole cubes.
+- **Measured** (gcc -O2, Ryzen 9 9950X, load average about 4, only these files): rays of 8 m (13 cells each) through a world 10 %
+  full, 6.0 million a second; rays of 200 m (143 cells), 1.0 million a second (about 7 ns a cell); box sweeps of the player's box,
+  0.17 m moves on a floor, 7 to 8 million a second; a walking body's tick (about 3 sweeps), 0.33 us. In Debug with the sanitizers: 1.1
+  million short rays and 1.15 million sweeps a second. `block3_free_place` is a rescue and not for every tick: deep in rock at
+  its full reach it tries about 40,000 places (tens of ms).
+- **Tested** (`tests/test_block3d_rays.c`): 4000 seeded rays against a brute-force walk (cell, face, before and distance equal
+  bit for bit under four filters), 1500 seeded sweeps against a per-cell first-overlap time and a path in small steps, the seams
+  (a box sunk a hair into a floor or a wall, across column borders, a ledge corner), 1000 m/s through a one-block wall, 6000
+  walking ticks over a floor of separate cells, a climb with 1.05 m and a stop with 0.55 m, a fall and a ceiling, the queries.
+- **Not done:** rigid bodies (`rigid3d`) do not collide with the grid (they need a query for the solid cells near a body and
+  contacts from exposed faces only; a row of its own to come); lifts made of world blocks (the trace side composes with
+  `mover3_clip`, the movement of cells into a mover and back is not built); kinds with their own shapes, slabs and stairs (the
+  place is `layer_contact` in `block3d_sweep.c`); swimming (`block3_stand` reports liquid; `pmove3d` has no swim mode).
+- **Doubtful:** `physics/block3d_read_internal.h` reads the grid's private section layout for speed (TECH_DEBT.md); nothing was
+  run on macOS.
+
+## 0.182 (2026-12-19): a world without an edge
+
+- **Migration:** none (nothing that exists changed).
+- **May:** PLAN.md's B3, columns made and loaded as a point moves. A game that streams nothing is unchanged. Part 3d, plus a
+  small addition at the end of `physics/block3d_blob.h`.
+  - **A ring of columns round each point** (`physics/block3d_stream.h`): up to 8 points (a player, a camera), each with a radius
+    in columns, loaded as a disc, and a `keep` band outside it that unloads a column only past `radius + keep` (so a point
+    standing on an edge does not make columns flicker). A `must` disc round a point (0: its own column) is always loaded when
+    a step returns, because simulation reads there; a look-ahead (`ahead_x`, `ahead_z`) moves the priority centre the way the
+    point is going, and columns load nearest first. A column comes from the store if it was edited and saved, otherwise from
+    the game's generator, both on `core/jobs` and checked on the job, so the main thread only copies words into pages.
+  - **STRICT and LOOSE:** in STRICT mode (the World's rule) which columns are loaded after each step depends only on the
+    points' movement so far, never on how fast the jobs or the disk ran: a slow machine gets longer steps (counted in
+    `machinery.waits`) and never a different World, so the World's hash is the same with no queue and with 0, 1, 4 or 8 workers.
+    LOOSE mode is for viewers: it loads what is ready within a time cap and never waits, and two runs may differ.
+  - **Budget:** a count of columns a tick (`loads_per_tick`), not a time, because a time cap would break the rule; step and
+    load times are readouts. A full pool evicts the column farthest from every point, never one nearer than the one wanted.
+    `block3_stream_ready` says whether a disc is whole.
+  - **Hooks** (up to 4, main thread) for a mesher and a light pass: `unloading` (before a column goes: finish or wait for your
+    jobs and unpin the slot), `loaded` (with the mask of neighbours present), `whole` (a column's 8 neighbours are present:
+    mesh it, or spread light across its borders) and `settled` (every ring whole, nothing requested).
+  - **Edits kept:** a column edited since it was loaded or last saved is saved before it unloads; save points
+    (`block3_stream_save_begin`, `_done`) write a few columns a step (`saves_per_tick`) and `block3_stream_save_all` writes all
+    and flushes, for quitting. Each column has a save mark, so a column read back and not touched is not written again.
+  - **The store** (`physics/block3d_store.h`): a table of functions (`ask`, `answer`, `put`, `flush`) that may answer later, and a
+    store in memory (`Block3MemStore`) for tests and labs. `physics/block3d_chunkstore.h` makes the table for the chunk store
+    of 0.180 (region files, LZ4, a disk thread of its own): `block3_chunkstore(&chunkstore)`; a put that is BUSY makes the
+    streamer flush and try again.
+  - **A load checked on a job** (`physics/block3d_blob.h`): `block3_blob_check_seen` does the decode, the canonical rules and the
+    hash on a job and keeps what a load needs; `block3_column_load_seen` then loads in about 5 us instead of about 186 us (64
+    generated columns 512 cells tall, gcc -O2), with a byte-identical grid and the same hash. A blob that is not the one that
+    was checked is loaded the slow, checking way.
+  - **Described:** `desc_block3_stream_point` and `desc_block3_stream_state` (the points, the counts, the request table and the
+    save marks; the works and the times are machinery and not described).
+  - **The BLOCK STREAM lab** (group `world`): a camera flying over endless land, a map of the ring, three speeds, three radii,
+    scribbles that are read back from the store after a fly-away. Budget scene `lab_block_stream` (`tools/budgets.cfg`).
+- **Measured** (gcc -O2, 8 workers, Ryzen 9 9950X, load average 4 to 6, ticks paced at 60 Hz, `loads_per_tick` 12, `lead` 4,
+  `keep` 2, `must` 1): 13,000 to 13,600 columns a second generated, checked and loaded unpaced in LOOSE mode at 512 cells tall
+  (9,300 to 12,200 at 768). Filling from nothing in STRICT mode: radius 8, 225 columns in 22 ticks (0.35 s); radius 16, 861 in 75
+  (1.23 s); radius 24, 1,885 in 161 (2.67 s; 1.37 s with 24 loads a tick). The worst step is the first, 4.8 to 6.2 ms, when
+  the `must` disc is made on the main thread; the load part of a step is at most 0.24 ms. Flying at radius 24 with 40 works: at
+  10 m/s 29 loads a second, mean step 0.11 ms; at 50 m/s 149 a second, 0.13 ms; at 200 m/s 605 a second, 0.49 ms, worst 5.8 ms
+  and 108 waits (62 ms over 5 s), none with 96 works. Memory (512 cells tall): radius 8, 3.3 MB of grid in use of 6.8 MB
+  pooled; radius 16, 12.5 of 19.0; radius 24, 27.2 of 37.6; the streamer 10.6 to 18 MB.
+- **Limits:** at most 8 points, 4 hooks, a radius of 64 columns, 128 works (a fast point wants about `loads_per_tick` x
+  (`lead` + 2) works: the default is 32) and 16384 requests; the streamer holds at most 32 of the job queue's 64 slots, so a
+  mesher's and a light pass's jobs find room (they must still handle a full queue); the determinism test ran 0, 1, 4 and 8
+  workers, which is the queue's limit. The ring's far edge lags: the half-radius disc was whole on every tick at every speed,
+  but the full ring is whole 92 to 95 % of ticks at 10 m/s, 58 to 73 % at 50 and almost never at 200, where its leading row (74 to 86
+  columns at radius 24) is still to come, the same on every run. Remedies: draw less than is loaded, a larger `loads_per_tick`,
+  a smaller `lead`. A column that a hook leaves pinned is left loaded and counted (`pinned_unloads`), so runs may then part.
+- **Tested:** the same flight with edits and a save point gives the same World hash at every tick over the store in memory (no
+  queue) and over region files (0, 1 and 4 workers, `tests/test_block3d_chunkstore.c`), and over 0, 1, 4 and 8 workers with jobs
+  and store answers slowed at random (`tests/test_block3d_stream.c`); edited columns survive a fly-away and a store closed
+  and opened again; no work or job slot is left behind; a save point while jobs run writes each dirty column as it was; the
+  steps allocate nothing. The stream test also ran under ThreadSanitizer with no report.
+- **Doubtful:** saves are packed on the main thread (about 0.2 ms a column, 1 to 3 ms in Debug); the store in memory's compaction
+  is quadratic in the blobs kept (fine for tests and labs); the lab draws four tiles a column and not blocks; nothing was run on
+  macOS.
+
+## 0.181 (2026-12-19): items, recipes and a crafting screen
+
+- **Must (one case):** `ui/pack.h` and `ui/pack_draw.h` are gone (with the PACK lab and the `pack` test), replaced by the items
+  below. A pack is a `Container` of `systems/items.h` (`container_init`, `container_add`, `container_take` and the rest);
+  `PackSlot`'s kind, param and count are an `ItemStack`'s kind, tag and count; a stack limit is the kind's `ItemKind.stack` in
+  the game's `ItemKinds` table (a key that never stacks is a kind with stack 1); its cursor and its use and drop are
+  `ui/hotbar.h` (`hotbar_step`, `hotbar_held`) or `ui/item_screen.h`; its grid is `ui/item_draw.h`. An item lying as a pickup
+  (`pack_code`) is `pickups3`'s kind set to the item kind and its amount to the count (a pickup does not carry wear). `ui/inventory.h`
+  is unchanged. No game in the engine used the pack.
+- **May:** PLAN.md's B9, a larger pack with a hotbar and crafting. A game that uses none of it is unchanged. All core.
+  - **Items and containers** (`systems/items.h`): the game's table of item kinds (largest stack, wear, the block it places, flags,
+    its own numbers, a vector look; row 0 is nothing), borrowed by each call. A stack is a kind, a count, a wear and a tag: only
+    the same item (kind, wear and tag equal) stacks, so worn tools never merge; at the kind's wear one item breaks. A `Container`
+    is World state of a fixed 64 slots and a size (1 KB each; a furnace's three slots waste the rest), with total, exact
+    operations (add, take, put, put one, swap, split, move, shift-click transfer, merge, sort, count, room, wear) taking ranges so
+    a hotbar row and the main rows are two areas of one container; an out-of-range slot, an unknown kind or a bad count changes
+    nothing and the remainder is returned; `container_valid` states the invariant. `ItemLedger` counts what was made and used.
+    `ItemKind.block` is the block kind an item places (0: none), the other half of `Block3Kind.drop` (physics/block3d_kinds.h)
+    which names the item kind a dug block gives.
+  - **Recipes** (`systems/recipes.h`): read from a game's text file, one line to a thing (station, group, shaped, shapeless, timed,
+    fuel; comments with `#`, errors as "line N: ..."; groups are written `@name`; a station names a side, and "station table 3
+    hand" makes a table serve the hand's recipes). Shaped recipes may be mirrored, shapeless ones take counts, an input may leave
+    something (a bucket); a duplicate is refused, and overlaps only through groups are allowed (file order wins). Matched anywhere
+    in a 2 x 2 or 3 x 3 grid by a sorted index and then cell by cell (shapeless by backtracking, so a group that overlaps a kind is
+    handled), taken once or as often as the inputs last: "make all" works on copies and commits only when the result and every
+    leftover fit. A timed station (`RecipeBurner`) lights a fuel only when there is work that fits; a fuel that leaves something
+    burns only as the last of its stack. The limits: 512 recipes, 64 groups of 32 kinds, 16 stations, 64 fuels, 64 slots a
+    container, 8 areas on a screen, 999 for "make all" (tuned, not derived).
+  - **The hotbar and the item screen** (`ui/hotbar.h`, `ui/item_screen.h`, `ui/item_draw.h`): World state, with the logic a pure step
+    of the state, a setup made anew for each call and a press. Pointer: primary picks, puts, merges or swaps; secondary takes
+    half or puts one; a primary drag spreads evenly, a secondary drag puts one in each slot; shift and primary send (on a result:
+    make all); primary outside every area drops the held stack. Keys and pad: the menu directions move a cursor to the nearest slot
+    that way, confirm acts as primary, and the game's own actions give half, send, drop and close; one move a push, and keys do not
+    spread. A held stack is never lost on closing: back to its own slot, then the pack, the rest in a drop list of 80 for the game to
+    put into the world. The adapters that read a game's `Input` (`item_screen_input.c`) read only tape-recorded fields. Drawn with
+    vector shapes (block, disc, diamond, rod, tool, blade, pot) or a game callback, in the look of a `UiStyle`; every word on it
+    is the game's.
+  - **Described:** `desc_item_stack`, `desc_container`, `desc_item_ledger`, `desc_recipe_burner`, `desc_hotbar`, `desc_item_screen`.
+  - **The ITEMS lab** (group `world`) replaces PACK, with four actions (ITEMS, HALF A STACK, SEND A STACK, DROP AN ITEM) and a
+    recipe file of 14 recipes (shaped and shapeless, two timed, four fuels).
+- **Tested:** conservation over 20000 random container operations; 20000 random screen presses and 6 runs of 3000 with the furnace
+  burning; the same presses give the same bytes.
+- **Doubtful:** drags (spreading and one each) and the keys' cursor have been driven only by the bot and the tests, not by a hand
+  (TD-052); very dark kinds (coal) are dim on the dark slot; the labs' Escape pauses the lab and does not close the screen
+  (a game decides); a drag spreads in the order of the areas and slots and not the order they were crossed.
+
+## 0.180 (2026-12-19): binary saves
+
+- **May:** PLAN.md's B6, saves of worlds that are too big for text. All new; text saves, slots and `save.cfg` are as they were.
+  A game that uses none is unchanged.
+  - **Compression** (`core/compress.h`): LZ4 1.11.1 (BSD 2-Clause, vendored in `src/third_party/`, the licence and the file
+    hashes in THIRD-PARTY-NOTICES.md) behind a method byte, `STORED` or `LZ4`, so a tighter method can be added later without
+    breaking old files. The compressor's 16 KB table is lent by the caller, so a call uses no heap and little stack. LZ4 was
+    chosen for unpacking speed, since chunks are read as the player moves: on 400 made-up block columns of about 50 KB it packs
+    4.35 times smaller at 1256 MB/s and unpacks at 3942 MB/s, against zlib level 1 at 7.19 times, 320 and 742 MB/s, and level 6
+    at 9.69 times, 77 and 942 MB/s.
+  - **Files that reach the disk** (`systems/savefs.h`): read, write, `fsync` (`F_FULLFSYNC` on macOS), rename, hard link and folder
+    sync, with a crash injector for tests (`savefs_fault_after`: stop after N operations, the last write whole or torn).
+    POSIX only.
+  - **Binary files** (`systems/binfile.h`): a head (magic, kind, format, game, game version, CRC) and records (a tag, a method,
+    lengths, two CRC-32s), ending in `END `. A refusal has a name: not ours, wrong kind, newer format, another game, newer game
+    version, damaged, cut short, does not fit (`BIN_MISMATCH`). `bin_load` falls back to the `.bak` file when the file is missing,
+    damaged or cut short. An older game version is read and reported, and the migration is the game's.
+  - **Regions** (`systems/regions.h`): chunk blobs in region files of 32 x 32 columns and 4096-byte sectors, up to 1 MB a blob
+    and 1 GB a file, 16 files open at once. A blob is written into sectors the committed index does not name, and a commit
+    syncs the blobs and then writes the whole index into the other of two index copies with a higher generation; a reader takes
+    the valid copy with the higher generation. A crash at any point (a torn index write fails its CRC) leaves the previous commit
+    and everything it names whole, and what can be lost is the writes since the last commit, each such chunk reading as it was at
+    that commit. Space of replaced blobs is reused after the commit; compaction (a new file, then a rename) gives fragmented space
+    back. Each blob carries its own head, so damage and a stale entry are named per chunk and the others read on. A region with
+    both index copies damaged is refused whole.
+  - **The chunk store** (`systems/chunkstore.h`): a bounded queue (1024 operations, 32 MB of bytes, 256 reads not yet collected)
+    and a thread of its own (not `core/jobs`, which must not block on the disk): put, remove, ask and answer, `put_file`,
+    compact, flush, list. A frame never waits: a full queue answers BUSY, and a put copies its bytes at once. A read sees what was
+    put or removed and not yet written. It commits when its queue runs dry and every 64 writes. The store is about 250 KB, must
+    not move while open, and takes 32 MB of ring and about 2 MB of region tables at open.
+  - **A World's record** (`systems/worldrec.h`): written from the description (`core/describe.h`) as columns, one for each leaf
+    path with its kind, element size and shape. Loading is by name in two passes (check everything, then write): fields removed
+    are skipped, fields added keep their values, arrays may grow, numbers convert within their family when the value fits, texts
+    may grow; a change of family or of array levels, an array that shrank below the file's length and a value that does not fit
+    are refused with the column named. Enums are saved as numbers.
+  - `systems/chunk_sample.h`: made-up block columns for tests, benchmarks and the lab. Also public: `chunkstore_hold`
+    and `savefs_real_syncs` (tests and the lab).
+  - **The CHUNK STORE lab** (group `save`).
+- **Costs** (gcc `-O2`, Ryzen 9 9950X, NVMe, btrfs; a scratch benchmark, not kept): regions with a commit on every write 158
+  chunks a second (two syncs of about 3 ms each); a commit every 64 writes 5865 chunks a second written (291 MB/s of raw
+  blobs, the last commit 6.3 ms); a read from a warm cache 50717 chunks a second; 3000 columns (149 MB raw) take 38.2 MB on the
+  disk; compacting 3000 chunks 65 ms. The chunk store over 3000 puts: a put costs 6 us on the calling thread on average (the
+  copy of 50 KB), 161 us at worst (the first touch of the ring's pages); 346 were answered BUSY; all were committed after
+  0.50 s; the final flush 116 ms, a flush with nothing waiting 0.008 ms.
+- **Tested:** `tests/test_regions_crash.c` stops each sequence (rewrites larger and smaller, deletes, new chunks, two regions,
+  two commits, a region's first file, a compaction) after every file operation, with the last write whole and torn in half:
+  every chunk reads whole and each region is at one of its commits. The chunk store test built alone under ThreadSanitizer
+  gave no warnings. The region, crash and store tests skip the system's sync (`savefs_real_syncs(false)`): a crash made by hand
+  keeps what reached the operating system, so the result is the same; `test_binfile` keeps real syncs. The power-cut ordering
+  rests on the argument above and not on a test.
+- **Not done:** nothing was built or run on macOS (the `F_FULLFSYNC` path is untested). A lone put costs the disk thread two
+  syncs (about 6 ms on btrfs): fine for the frame, but wear for a game that puts one chunk a second. A region with both index
+  copies damaged could be rebuilt by a scan of the blobs' heads; it is not. When the newest index copy is damaged otherwise
+  than by a crash, the older is used: chunks changed in the last commit read as before it, or STALE or DAMAGED if their old
+  sectors were reused (the first case is tested). The lab's folder of a crashed run is left behind. `kv_write_file` (TD-033)
+  still has no sync.
+- **Migration:** none.
+
+## 0.179 (2026-12-19): a block grid
+
+- **May:** PLAN.md's B1, a world of cells. Four headers in `physics/` (part 3d); a game that uses none is unchanged.
+  - **The grid** (`block3d.h`): a cell is a `Uint16`, 12 bits of kind (4096 kinds, 0 is air) and 4 bits of state (a facing, a
+    growth stage, a water level: the kind says which). Cells live in 16 x 16 x 16 sections, stacked in columns of 1 to 64
+    sections over a height the game sets (`y_min` is any whole number; tested at -256 to 255 and -256 to 511). A section keeps a
+    palette and an index of 0, 1, 2, 4, 8 or 16 bits a cell, in a pool of 512-byte pages: an all-air or all-stone section costs
+    its 152-byte header and no page, typical ground (2 bits) about 1.2 KB, busy ground (4 bits) 2.2 KB, the worst case (16 bits)
+    8.3 KB. Columns are found by position (`block3_find`) in a table; coordinates are `Sint32` cells, a column is within
+    +-2^27, and `block3_floor16` and `block3_mod16` turn a cell into a column and a place in it. Everything is in one block the
+    caller owns (`BLOCK3_BYTES(columns, sections, pages)`), with offsets and no pointers, so a copy of the block is a working
+    grid; a full pool refuses with a count (`refused_columns`, `refused_cells`) and leaves the grid unchanged. Calls: get and set
+    (above and below the height range and in an unloaded column the config's kinds answer), neighbours, a section read or
+    written, fill, a box copied out and in, and a section with its one-cell border (18 x 18 x 18, diagonals included) for
+    meshing.
+  - **The dirty record:** `block3_mark` returns an epoch and advances it; each section has a `version` (its own cells changed or
+    its column was loaded) and a `near_version` (a cell of its border changed, or a neighbouring column came or went);
+    `block3_next_change` lists the sections that changed since a consumer's own mark, so a mesher, a light pass and a saver each
+    keep a mark. A column carries `BLOCK3_EDITED` once edited, and an `edit_version`.
+  - **The hash** (`block3_hash`): a sum over every cell, order-free and updated on every edit in constant time, so it detects any
+    single change; a game puts it into its fingerprint. A section's, a column's and the world's hashes are kept.
+  - **The column blob** (`block3d_blob.h`): a column as canonical little-endian bytes (version 1, a 40-byte header), self-checking:
+    a changed byte, a short blob, another version or a non-canonical layout is refused. An empty column of 32 sections is 232
+    bytes. Only edited columns are meant to be saved, whole; a column never edited is generated again from the seed.
+  - **The kinds table** (`block3d_kinds.h`): a runtime array a game fills (solid, liquid, replaceable; how it is seen: empty,
+    opaque, clear or cutout; the light it gives and how much it dims light, 0 to 15 each; what the state bits mean; a look with
+    colours, a pattern, a glow and a picture for each face, and game fields: hardness, drop, drop count, tags).
+  - **The generator hook** (`block3d_gen.h`): `Block3GenerateFn` fills a `Block3Draft` on a job (one draft is 512 KB at the
+    largest height); `block3_draft_pack` makes the blob; the main thread loads it with `block3_column_load`. A plain layered
+    generator (grass over dirt and stone, ore flecks, ponds) is the example.
+  - **Threads:** everything that changes the grid is main-thread only. A job may run a generator into a draft, pack it, check a
+    blob (`block3_blob_check`), and read pinned columns through slots found on the main thread. Unloading a pinned column is
+    refused; editing one is done and counted in `pinned_writes`.
+  - **Described:** `systems/describe3d.h` gains `desc_block3_config`, `desc_block3_grid`, `desc_block3_look` and `desc_block3_kind`
+    (only the grid's header is described; its `hash` stands for every cell).
+  - **The BLOCKS lab** (group `world`): a patch of 3 x 3 columns of 512 cells, a cursor that digs and lights, and a readout of
+    the grid. It draws a polygon a face, with no mesher.
+- **Costs** (gcc `-O2`, `-ffp-contract=off`, taken on a machine under load average 30 to 45, so each varies by about 2x; the
+  better figure is given): `block3_get` on random cells 55 to 113 million a second; `block3_set` with re-packs 16 to 27 million
+  a second; a column of 512 cells made and packed on a job 385 to 850 us; a blob loaded on the main thread 260 to 430 us (checked,
+  hash verified, pages copied). A Debug build with ASan: 2960 us to make and pack, 1344 us to load. Memory: a ring of radius 8
+  (289 columns) of the plain land at 512 cells uses 4.1 MB; radius 16 (1089 columns) 15.4 MB in use (21088 pages) plus about
+  5.3 MB of section headers set aside; with 48 sections a column the headers are 7.9 MB at radius 16. A column of 48 sections
+  that is all sky above +16 spends 4.5 KB on its sky.
+- **Limits:** a section at 16 bits shrinks again only after 512 changes (or at once when it is all air). The tallest world is
+  64 sections (1024 cells); raising `BLOCK3_MAX_SECTIONS` costs 8 KB a section in each draft. A load costs about 0.3 ms of the main
+  thread for each column; a game loads a few a frame. Cells hold a kind and 4 bits of state; larger data (a chest, a sign) is
+  the game's own record keyed by position. The grid stores no light and no mesh.
+- **Migration:** none.
+
+## 0.178 (2026-12-19): a day clock and a spawner
+
+- **May:** PLAN.md's B10, time of day and spawning. Three groups of calls, all in `systems/`; a game that uses none is
+  unchanged.
+  - **The clock** (`dayclock.h`): the time of day as World state, a day and a tick (whole numbers) at a length of day the game
+    sets (`ticks_per_day`). It is paused, set, or run fast by an integer rate (0, 1, N), and `day_clock_skip_to` sleeps to an
+    hour. The hour is worked out from the integers each time, so it is exact after any number of ticks (a million ticks in odd
+    steps give the same hour as a clock set there). Up to 16 named hours (MIDNIGHT, DAWN, NOON and DUSK, and a game's own) are
+    raised once each per step however large the step, with a count of passes; a jump (`day_clock_set`, a load) raises nothing.
+  - **The light of an hour** (`daylight.h`): a pure function of the hour. The sun on an arc set by latitude, declination (a
+    season: `day_declination`) and heading; a moon on its own period with its phase; colours keyed by the sun's height (the
+    sun's light, the sky's zenith and horizon, the ambient light, the light from above), a stars amount, an exposure hint, and
+    `daylight`, 0 to 1, on open ground (0 below about -6 degrees of the sun's height, 1 above about 15). The keys are a struct
+    (`DayKeys`) with a built-in day a game may copy and change. `daylight3d.h`'s `day3_apply(light, scene, what)` writes it into a
+    `Depth3Scene`: only the parts named in `what` (`DAY3_LIGHT`, `DAY3_SKY`, `DAY3_MOON`, `DAY3_EXPOSURE`), and nothing else of the
+    scene or its lens (fog density, clouds, shadows, lamps, glow and an automatic exposure stay as the game set them). The moon is
+    drawn as the scene's planet, so its phase follows the sun's direction.
+  - **The spawner** (`spawn3d.h`): rules as data (`Spawn3Rule`): when (hours, daylight and light ranges), where (a distance band
+    round each player, out of view, a ground the game finds, a zone), how many (a cap per rule, per area and in all; group
+    sizes) and how often (a bounded number of attempts a tick), and despawning (too far from everyone for a time, burned by
+    daylight, a full rule's oldest). The game's callbacks (`Spawn3Game`: stand on the ground, light at a point, zone, sees, make,
+    where, remove) are passed to each call and never stored, so the state holds no pointer and a save holds it whole. Random
+    numbers come from the World's seed, the spawner's tick and the rule, and the candidate positions use only additions,
+    multiplications and square roots, so they are the same on every machine. Every outcome (spawn, refusal, wait, despawn) carries
+    a "why" note (`core/why.h`, rule "spawn") with its numbers, is counted by reason, and the last eight different ones are kept
+    in a ring a readout can show.
+  - **Labs and descriptions:** DAY (group `lit`) and SPAWNER (group `world`); `desc_day_clock`, `desc_spawn3`, `desc_spawn3_rule`
+    and `desc_spawn3_thing` in `systems/describe3d.h` describe the three for a World's description.
+  - **Cost:** the spawner at its limits (512 things, 8 players, 64 attempts a tick, recycling, a rule burning things every tick)
+    takes about 23 microseconds a tick in an optimised build (about 0.8 ms in the Debug build with sanitizers); a typical
+    case (60 things, 2 players, 16 attempts) about 0.5 microseconds. A clock step costs a few divisions per named hour, whatever
+    the step. `day_light` is two sets of sine and cosine and a search of at most 12 keys. `sizeof(Spawn3)` is 22,536 bytes.
+  - **What a World may rely on:** the clock, the hour and the spawner's choices are exact and the same on every machine. The
+    daylight's colours and the sun's direction use the C library's sine and cosine, so they may differ in the last bit between
+    machines (always the same on one machine): a World must not branch on them where machines have to agree, and the spawner
+    uses `daylight` only through its range tests.
+  - **Not yet:** no stars on the ground sky (the lit pass's planet sky draws none; `DayLight.stars` is supplied for a later
+    branch to use); the moon casts no shadows (its light goes into the ambient light); rules are C structs, not a text list yet;
+    the moon's disc shows the planet shader's faint bands.
+- **Migration:** none.
+
+## 0.177 (2026-12-19): the lit pass reads the irradiance probes
+
+- **May:** PLAN.md's M6, second half. A level with baked probes (0.171) is lit by them: light bounces, corners are no longer
+  black, and a coloured wall tints what is beside it. The pass's calls are in `render3d/depth3d_probes.h`:
+  `depth3_probes_bind(d, block, baked_level)` binds a baked block to a `Depth3` (`depth3_probes_unbind`, `depth3_probes_bound`),
+  `depth3_probes_set_weight(d, layer, weight)` sets a layer's weight, `depth3_probes_set_strength(d, strength)` scales the
+  probes' light (kept across binds; 0 is a dark level, not "off"), and `depth3_probes_stats(d)` reports what is bound.
+  - **Lamps follow the bake:** `systems/lamps3d_probes.h` maps a `Lamps3` pool's lamps to the bake's layers by the level text's
+    names, groups and patterns (`lamps3_probe_layers`; a patterned lamp alone, a named lamp alone, an unnamed group together,
+    steady unnamed lamps static), and `lamps3_probes_feed(lamps, map, d, alpha)` is the one call a frame. A lamp that switches or
+    flickers takes its bounced light with it. The layers are mixed on the GPU only in a frame where a weight changed; the sky's
+    and the sun's weights follow the scene's colours (a moved sun needs a new bake).
+  - **Who reads the probes:** every lit shader with an ambient term: brush faces, surfaces, meshes, skinned copies, the ground,
+    textured models, blended quads and particles, where a grid holds the pixel. Water, the sea, volumes and height fields keep
+    today's ambient, on purpose. A mirror or a metal reads the probes along the reflected ray in place of the sky where a grid
+    holds the pixel: a soft, diffuse mirror (a metal in a closed room shows the room's light, never the open sky). Grid edges
+    blend over one grid spacing into the next coarser grid and then into today's ambient (`pr3_lit`; `probe3_lit_at` is its CPU
+    twin, held to the shader's read by `tests/test_probe3d_read.c`). Ambient occlusion is unchanged and still multiplies the
+    picture after.
+  - **A game that binds no probes** sees and pays: one more storage binding in each lit shader (a stand-in buffer, made at
+    `depth3_init` and never read), the Scene block 16 bytes larger (1936 bytes), and one uniform branch per read; no extra
+    buffer or pipeline. The lit pictures stay within the picture tests' tolerance (the picture tests pass as they were), but
+    "unchanged to the bit" is not claimed: the compiled shaders changed.
+  - **halls:** off by default; `PERDIA_HALLS_PROBES=1` bakes the level on the GPU at the first frame (about 310 ms in a Debug
+    build; a cache file `halls_probes.prb3` beside the program is read when its hash matches) and binds it, which makes its
+    rooms darker and its courtyard's shadows lighter, as the bounced light replaces the flat ambient. Doors are not in the bake,
+    so light passes a shut door.
+  - **Lab:** PROBE LIGHT (group `lit`, with a self-check) and its budget scene, `lab_probe_light`.
+- **Cost** (the builder's measurements, to be confirmed): GPU time of halls' demo at 960 x 540 in a Debug build, from one
+  pair taken while the GPU was quiet: 0.73 ms to 0.90 ms a frame (glow off: 0.67 ms to 0.86 ms); 4K was not measured. A mix of
+  halls' 15 120 probes in 6 layers took 0.04 to 0.07 ms while the GPU was busy with other work (an upper bound). halls' GPU
+  memory rises by 5.3 MB (134.5 MB to 139.8 MB). A bake of 765 probes (the lab) takes 19 to 24 ms and halls' 15 120 probes
+  311 to 314 ms, on the GPU in a Debug build.
+- **Not done:** no GPU read-back check of the lit read (the layout and the CPU twin are tested; the PROBES lab still checks the
+  GPU mix against `probe3_mix`). Terrain and models neither block nor reflect in the bake, doors are not in halls' bake, and a
+  larger level needs a tree over the brushes and a chunked GPU bake.
+- **Migration:** `Probe3GpuBlock`'s `free`, `grids` and `mixed` buffers are now one buffer, `read` (the grids from row 0, the
+  free rows from `PROBE3_GPU_FREE_ROW`, the mixed light from `light_row`); a game that read the mixed light back reads `read`
+  at offset 16 x `light_row`. A game drawing with its own pipeline on `engine_depth3d.frag`, the model shaders or the blend
+  shaders binds one more fragment storage buffer (`DEPTH3_LIT_FRAGMENT_STORAGE` is 4).
+
+## 0.176 (2026-12-19): a lit scene's own glow
+
+- **May:** the last piece of PLAN.md's batch 2. A scene chooses whose glow its lit 3D picture has
+  (`Depth3Lens.glow`, a `Depth3Glow`, in `render3d/depth3d_lens.h`):
+  - **RENDERER** (the zeroed lens, the default): the renderer's glow (`PostLook`) over the whole scene layer, as before.
+  - **NONE:** the 3D picture glows not at all.
+  - **LENS:** the lens's own glow, of the lit 3D picture alone, with `glow_share` (0 to 1, 0 is no glow) and `glow_spread`
+    (0 to 0.95: how much goes out to the wider halos). `depth3_lens_glow(lens)` turns it on at `DEPTH3_LENS_GLOW_SHARE` (0.08)
+    and `DEPTH3_LENS_GLOW_SPREAD` (0.75). Hosts get it through their `Depth3Scene` like any other lens field.
+  - **The glow itself** (`render3d/depth3d_glow.c`, `assets/shaders/engine_lens3d_glow.glsl`): six half-size levels down and up
+    (`DEPTH3_GLOW_LEVELS`, fewer when a level would fall below 8 px a side), a 13-tap filter down the chain with a weighting
+    against fireflies on the first step, a tent up, mixed in by the share: light is moved, never made (checked to 1e-3 by
+    `tests/test_depth3d_glow.c`), and there is no threshold. The weighting takes a little of a lone spark's light out of the
+    glow, on purpose, so a spark or a glowing sign one pixel wide does not flash or crawl as it moves. It is worked out from
+    the exposed picture, so a lamp in a dark room seen by an adapted eye glows as it looks.
+  - **How the renderer's glow is kept off the 3D picture:** the scene layer's alpha marks it per pixel. The picture is handed
+    over as a new draw kind, `RENDER_KIND_OWN_GLOW` (`render/layer.h`), which writes 0 into that alpha, and the renderer's glow
+    (`bloom_down.frag`) takes each pixel's light times its alpha. 2D drawn over it in the scene layer puts its own coverage
+    back, so opaque 2D (a HUD's text) keeps its renderer glow exactly. Hosts and games change nothing to get this.
+  - **Lab:** EXPOSURE (UP steps the renderer's, none, a strong lens glow and the default lens glow; a bulb and a glowing
+    sign were added) and its budget scene, `lab_exposure`.
+- **Changes for every program:** the renderer's glow weights each pixel by the scene layer's alpha, which is 1 everywhere
+  unless a scene chooses NONE or LENS, so a default picture is unchanged (the picture tests pass as they were). One pipeline
+  (`Renderer.own_glow_pipeline`) is made when the renderer starts, and is used only by the new draw kind; `ui.frag` draws
+  that kind as PLAIN in the interface's layers.
+- **Limits** (in NONE and LENS, on purpose): 2D that only adds light (an alpha of 0) drawn over the 3D picture gets no
+  renderer glow; and under translucent 2D (a header's dark panel) the renderer's glow sees that share of the 3D picture, while
+  over the 3D picture translucent 2D and the soft edges of glyphs glow by their coverage (a 2D overlay of 50 % gives half its
+  own glow).
+- **Cost:** nothing for a scene that keeps the renderer's glow or chooses NONE (the lens's objects are made on the first frame
+  that asks). The chain's GPU memory is 5 527 200 bytes at 1920 x 1080 and 22 112 160 bytes at 3840 x 2160, with two pipelines
+  and a sampler; 6 down, 5 up and 1 mix render passes a frame. Measured on the RX 7900 XT in the Debug build with sanitisers
+  (frame time, CPU and GPU together, two runs each, run to run about 0.15 ms): about +0.08 ms a frame at 1080p (1.31 ms with
+  the renderer's glow, 1.39 ms with the lens's) and about +0.25 ms at 4K (5.4 ms and 5.6 ms). A Release build was not measured.
+  Motion: a recorded 1.5 s turn with a spark shower showed the halo's energy round each tracked light changing at most 5.1 %
+  frame to frame (medians 0.2 % to 0.4 %), and no flicker.
+- **Migration:** none (a zeroed lens is unchanged). A game's own shader or draw code that writes the scene layer's alpha
+  now also decides how much of a pixel the renderer's glow takes; the engine's own code keeps it 1 unless the scene chooses
+  NONE or LENS.
+
+## 0.175 (2026-12-19): outside libraries for a game
+
+- **May:** PLAN.md's B12. A game links code that is not the engine's (PerDia Science, a library of its own or another
+  repository's) by naming it in its `game.cmake`; the engine builds it with the game, and the game's program and its tests
+  link it. The engine's own libraries (`perdia`, `perdia_shared`) never link one and the engine names none.
+  - **The variables:** `PERDIA_GAME_LIBRARY_DIRS` (folders of CMake projects, relative to the game's folder or absolute, each
+    added once with `add_subdirectory` however many games name it, built with its own flags), `PERDIA_GAME_LIBRARIES` (the
+    targets to link, or the absolute path of a built library), `PERDIA_GAME_INCLUDE_DIRS` (more header folders, for a library
+    already built) and `PERDIA_GAME_LIBRARY_NEEDS` (pairs: a folder as written in the list, the version its `project()` must
+    have at least, checked as `PERDIA_GAME_NEEDS_ENGINE` is). The headers of all of them are system headers, so an outside
+    library's warnings never reach the game's zero-warning build. A missing folder, target or version stops the configure with
+    a message naming the game, the variable and the path.
+  - **An example** (`game.cmake`):
+    ```cmake
+    set(PERDIA_GAME_LIBRARY_DIRS ../perdia-science)
+    set(PERDIA_GAME_LIBRARIES perdia_science)
+    set(PERDIA_GAME_LIBRARY_NEEDS ../perdia-science 0.7)
+    ```
+  - **`tools/new_game.py --science`** writes exactly these lines into a new game's `game.cmake` (with `PERDIA_SCIENCE_DIR`, a
+    cache entry, so `-DPERDIA_SCIENCE_DIR=` names another copy); a viewer's `CMakeLists.txt` keeps adding the library itself.
+  - **The check:** `engine.outside_libs` (slow) builds a game with a stub library and calls it from a test of the game, checks
+    each refusal, a folder named by two games, and a game with PerDia Science when a copy is found.
+- **Migration:** none for a game that links nothing. A game made with `--science` before this version builds as it did (its
+  `CMakeLists.txt` adds the library itself); to follow the new route, delete that block from `CMakeLists.txt` and add the
+  three lines above to `game.cmake`.
+
+## 0.174 (2026-12-19): the full material model on models
+
+- **May:** PLAN.md's M3. A textured model is drawn with glTF's metallic-roughness material, and a glTF file's materials are
+  read and written whole (`render3d/depth3d_model.h`, `render3d/depth3d_gltf.h`, `systems/gltf_read.h`, `systems/gltf_write.h`).
+  - **The material:** `Depth3Material` is glTF's model: a base colour and coverage (`base[4]`), `metallic`, `roughness`, `relief`
+    (the normal's scale), `occlusion` (its strength), `glow[3]` (emissive, in the scene's light units, so it may pass 1),
+    `alpha` (OPAQUE, MASK, BLEND), `cutoff`, `double_sided` and `wrap_u`, `wrap_v`. Its pictures are `Depth3ModelPictures`, three
+    of them: **colour** (rgb the base colour, a the coverage), **finish** (r, g the normal's lean as the pass already stores it,
+    b roughness, a metalness) and **light** (rgb glow, a occlusion), all of one size. A picture not given is a one-texel stand-in
+    owned by the pass, so a colour-only material costs one texture. As made, roughness is 1 (glTF's default: chalk), metallic 1
+    with a finish picture and 0 without, glow 1 with a light picture and 0 without. `Depth3MaterialPixels` is unchanged (brush
+    surfaces and `material3d` still use it).
+  - **Vertex colours:** `Depth3ModelVertex` gains `colour[4]` (52 bytes a vertex, from 48); a model whose colours are all 0 has
+    none, so zeroed vertices stay white.
+  - **The lighting:** `assets/shaders/engine_pbr3d.glsl` holds the pieces for the sun and every lamp (GGX highlight, Smith
+    visibility, Schlick Fresnel with F0 mixed from 0.04 to the base colour by metalness), written times pi so that a white
+    matt face gives n.l as the pass's other faces do, with energy kept: tested never to return more than fell, over every
+    roughness and angle. Its sums are plain C as well and `engine.pbr3d` holds them to hand answers (a smooth metal head on
+    returns its base colour within 0.02; a rough grey dielectric stays within 0.04 of a Lambert face). The scene's highlight
+    ceiling and the specular anti-aliasing are kept.
+  - **The environment, plainly approximate:** the matt layer takes the ambient and sky light by the normal's height as every
+    face does; the mirror layer takes the sky's cube map (a mip chosen by roughness), plus the studio where it is on, and where
+    the scene has neither, the sky's own two colours along the reflected ray with a dim ground below the horizon, blurred by
+    roughness; both times the occlusion. **A metal mirrors the sky only, never the world** (no probe or reflection capture of
+    a room), and rough reflections are a box-filtered mip of the cube, not a GGX-convolved one.
+  - **Alpha:** MASK cuts a pixel below the cutoff, in the lit pass and in the sun's and the lamps' shadows alike (a leaf casts a
+    leaf). BLEND is the pass's **screen door** (its 4 x 4 pattern, reproduced bit for bit and tested): no sorting, fogged and
+    lit as the rest, and its shadow a dot grid; a pane of glass shows a halftone close up. Cut-out materials get pipelines of
+    their own, made the first frame one is drawn, so opaque copies keep early depth testing.
+  - **Normals:** a file's TANGENT is used; otherwise `depth3_model_tangents` computes them, now weighted by each triangle's angle
+    at the corner, with the handedness by a weighted vote (faint seams are possible with a map baked against another tangent
+    scheme, and on mirrored u, v). A double-sided material turns a back face's whole frame to the eye. One-sided back faces are
+    lit as before.
+  - **glTF files:** the reader takes every material number glTF has (and `KHR_materials_emissive_strength`), all five pictures
+    (packed into the three by `depth3_gltf_pictures`), the samplers' wraps (nine samplers: clamp, repeat or mirror an axis,
+    trilinear with 8x anisotropy), TANGENT and COLOR_0 (vec3 or vec4). A texture coordinate set other than 0 and
+    `KHR_texture_transform` are logged and ignored. The writer writes the same: `GltfDesc` takes `material[p]` (`GltfMaterial`)
+    and up to 8 shared `picture[]`, an optional TANGENT, and up to 24 primitives (from 16); a file with none of the new things
+    is byte for byte as before. `png_write` gains `PNG_RGBA_ALPHA` (colour type 6) so a leaf's coverage survives; the default
+    stays RGB.
+  - **Decals on a model:** a mark's colour becomes the base colour (laid over or multiplied); its shine and gloss become
+    roughness as `1 - min(shine, gloss)` (a wet pool, both high, is smooth; a matt mark, shine 0, is chalk; no decal leaves it
+    alone); its glow is added with the material's glow after the light. Metalness under a mark is kept (blood on bare metal
+    stays metal-tinted).
+  - **The materials sample and the PBR lab:** `labs/models/materials.glb` (written by `tools/gltf_samples.c`: a grid of copper
+    balls from plastic to metal and mirror to chalk, a brick panel with normal and occlusion pictures, an emissive strip, a leaf
+    cut out by its coverage, a pane of glass) and the lab PBR (group `lit`, with a self-check); `engine.pbr3d` is the new test.
+  - **What changes for an existing game's picture:** a colour-only material is matt: its rims a little darker (a matt layer loses
+    `1 - F(n.v)`: 4 % head on, more at a grazing angle) and a trace of sky mirrored (F0 0.04). The old per-texel specular and
+    glow-in-own-colour are gone. The approved pictures of halls and labs pass unchanged.
+  - **Decided, and a reader must know:**
+    - **Base colour and glow pictures are not sRGB-decoded.** The pass writes to an SDR swap chain with no transfer curve, so
+      every colour in it is used as its number; decoding only the models' pictures would make models darker than the brushes
+      and vertex colours beside them. When the pass gains a transfer curve, the colour and light textures become `*_UNORM_SRGB`:
+      one line in `make_picture` (`depth3d_model_material.c`), by kind.
+    - **BLEND is a screen door, not blending** (above). Routing models through the blended sub-pass would need a blending
+      pipeline per kind, the copies sorted with the quads, real alpha written, the sub-pass begun when only models exist, and
+      the shadows softened: a branch of its own.
+    - **Rough metals are dark.** One bounce only, no multiple-scattering term: a white metal head on returns 97 % at roughness
+      0.4, 92 % at 0.5, 70 % at 0.7 and 31 % at 1. Rough dielectrics lose up to 40 % at a grazing 0.15 (a silhouette rim). The
+      matt layer uses `1 - F(n.v)`, not glTF's `1 - F(v.h)`, which sent back up to 40 % more light than fell.
+    - **Metalness under a decal is kept**, as above.
+  - **Cost:** 1 to 3 pictures a material at about 5.3 bytes a texel (22 MB a picture at 2048, 5.6 MB at 1024); the glTF bridge
+    resamples a material's pictures to the largest one's power of two (up to 2048: 22 to 67 MB a material) and decodes a shared
+    image once a slot. A pass with models gains 9 samplers, two one-texel textures and up to 12 model pipelines (3 kinds x
+    opaque or cut-out x lit or shadow; the 6 cut-out ones only when a cut-out material or its shadow is used). Per lit pixel:
+    three picture reads, one cube read when the scene has a cube map, and a GGX lobe for the sun and each lamp reaching it. The
+    material's numbers travel as a 64-byte block a draw, clamped to their ranges on the CPU. The sample's balls have 32 x 16
+    segments: at 16 x 8 the facets' shadows cut sharp lines across the light.
+  - **Shaders:** the sky's first lines moved into `sky_air()` in `engine_sky3d.glsl` (the pictures are unchanged) and the
+    models read it for the plain-sky mirror; `engine_depth3d_model.frag` is a thin wrapper over
+    `engine_depth3d_model_shade.glsl`, with `engine_depth3d_model_cut.frag` and `engine_shadow3d_model_cut.frag` for cut-outs.
+    No binding changed for decals.
+  - **Open:** BLEND through the blended sub-pass, a multiple-scattering term, sRGB when the pass has a transfer curve,
+    reflections of the world from probes, morph targets' tangent deltas (not read).
+- **Migration (Must):**
+  - `Depth3Material`'s numbers are now `base[4]`, `metallic`, `roughness`, `relief`, `occlusion`, `glow[3]`, `alpha`, `cutoff`,
+    `double_sided`, `wrap_u`, `wrap_v` (`specular` and `gloss` are gone; glow is a colour). `depth3_material_init` and
+    `_refill` take a `Depth3ModelPictures { size, colour, finish, light }`: finish = r, g the lean as before, b roughness, a
+    metalness (was b specular, a glow); light = rgb glow, a occlusion. A game's old surface picture: keep r, g; put roughness
+    (e.g. 255 minus its specular) in b and 0 in a; move its glow mask, times its colour, into the light picture's rgb.
+  - `Depth3ModelVertex` has a `colour[4]` (52 bytes): zero it (all 0: none) or fill it.
+  - `GltfModelMaterial`: `pixels`, `width` and `height` are replaced by `picture[GLTF_SLOTS]` (`GltfModelPicture`) and the new
+    numbers; `GltfModelVertex` gains `tangent[4]` and `color[4]`; `GltfModelPart` gains `tangents` and `colours`.
+  - `GltfDesc`: `base_color`, `textured`, `texture` and `texture_bytes` are replaced by `material[p]` (`GltfMaterial`: set
+    `roughness` to 1 for the old look) and `pictures`/`picture[]` (`GltfPicture`); `GltfVertex` gains `tangent[4]` (last) and
+    `GltfDesc` a `tangent` flag.
+  - `depth3_gltf_pictures` takes `(mat, size, colour, finish, light)`; `depth3_gltf_material_numbers` fills the new numbers.
+- Tests: the lamps' shadow test models a point lamp's six faces and checks that nothing round near the lamp shadows itself
+  at a face's edge or corner. TD-064 is closed as not a fault: the seams were neighbouring balls' true shadows.
+
+## 0.173 (2026-12-19): decals in the lit pass
+
+- **May:** PLAN.md's M4. Marks that follow any surface the lit pass draws, models included (`render3d/depth3d_decals.h`). A
+  decal is a box in the world (place, normal, turn, width, height, depth) read in the lit shaders: where a pixel's world point
+  lies inside the box, the mark changes the surface's colour, shine and glow **before lighting**, so it is lit, shadowed and
+  fogged as the surface is. There is no separate pass and no picture file.
+  - **Looks:** worked out in the shader from a profile and a seed, with no picture: SPLAT, POOL, SCORCH, HOLE (a bullet
+    hole), CRACKS, RING, GLYPH (arrow, cross, warning, no way) and SQUARE. A mark lays its colour OVER the surface's or
+    MULTIPLIES it, may set the surface's shine and gloss (or make it matte), and may glow (added after lighting, so it blooms).
+    It fades by the angle to the surface (back faces never show), by depth in the box, and by its life; it may grow over a few
+    tenths of a second. On a textured surface (faces, meshes, the ground) a game's own colour picture may tint a mark; a
+    textured model shows the profile alone.
+  - **Calls:** `depth3_decals_clock` (once a frame, with the game's tick and the frame's alpha), `depth3_decal` (given while it
+    is recent, made once at its tick), `depth3_decals_limit`, `depth3_decals_clear`, `depth3_decals_stats`; the ready-made
+    `depth3_decal_blood`, `depth3_decal_scorch`, `depth3_decal_bullet` and `depth3_decal_preset` (BLOOD, POOL, SCORCH, BULLET,
+    RUNE). Each mark lives and fades by the game's tick, so a replay shows the same marks.
+  - **Limits:** a ring of 4096, where the oldest is replaced; up to 1024 shown a frame (the youngest in view); at most 32 reach a
+    box of the view (the youngest are kept). Overlaps are ordered by age, the younger covering the older. Marks are binned with the
+    lamps' boxes, and ride in the lamps' two storage buffers, so no shader gains a binding.
+  - **A picture, never game state:** like particles, marks are given by the game at its tick and never read back by a World.
+  - **Cost:** a game that gives no decal pays no memory and no CPU work, keeps the lamps' buffer sizes, and pays one uniform test
+    a lit pixel (about 0.01 ms measured, within the runs' spread). With decals in view the buffers grow once, on the first frame
+    a decal is in view: about 0.5 MB of GPU memory and about 0.7 MB of CPU memory. Measured on the RX 7900 XT in the Debug build
+    with sanitisers, at 960 x 540, GPU time a frame: 0.45 ms with none, 0.51 ms with 16 shown over a 5 x 5 m patch of floor,
+    0.55 ms with 256. 1080p and 4K were not measured.
+  - **Does not happen:** blended quads, particles, water, height fields, volumes and the sky take no marks; a mark stays in the
+    world when a model moves or bends away from it (no mark fixed to a joint yet); no picture atlas of a game's own yet; the lab
+    has no GPU read-back check (the shader's sums are held to known answers headless).
+  - **Shaders:** the two skies moved verbatim from `engine_depth3d.frag` into `assets/shaders/engine_sky3d.glsl` (no picture
+    changes); `engine_lit3d.glsl` gains `cluster_box()`; the Scene's spare slots `ambient.a`, `sky_up.a` and `sun_dir.w` now carry
+    the decals' count and offsets.
+  - **Lab:** DECALS (group `lit`), with a budget scene, `lab_decals`.
+- **Migration:** none. A game's own shader that includes `engine_lit3d.glsl` and reads `ambient.a`, `sky_up.a` or `sun_dir.w`
+  (unused before) now finds the decals' numbers there.
+
+## 0.172 (2026-12-19): an MCP server for the engine
+
+- **May:** PLAN.md's A7. An agent drives the engine's loop through tools in place of raw builds, environment variables and
+  file reads. `tools/perdia_mcp.py` (with the package `tools/perdia_mcp_server/`, standard library only: nothing to install) is
+  a Model Context Protocol server over stdio. A project's `.mcp.json` starts it (`python3 tools/perdia_mcp.py --root .`);
+  by hand, `python3 tools/perdia_mcp.py --help` lists every tool with an example call and answer, and
+  `python3 tests/check_mcp_server.py call <tool> '<json>'` makes one call through the test client.
+  - **Eleven tools:** `build` (configures when asked or not yet configured, then `cmake --build`; warnings and errors, a
+    summary line, progress notifications); `test` (`tools/check.sh` quick or full, or by pattern, label or exclusion: its
+    summary line, then the failing tests' lines); `list` (programs, labs, playtest levels, goals and agents, scenes, budgets,
+    pictures or tests); `snapshot` (a hidden, steady run that saves pictures of a scene or lab at given seconds or ticks, from a
+    view, or of a moment of a tape); `dump`, `why` and `dump_diff` (A2's `--dump`, `--why` and `--diff`); `playtest` (A1's
+    `--playtest`, its level, goal and agent checked against `--playtest --list`); `replay` (a tape: the same World, another, or
+    refused); `picture_check` (A3's check, difference pictures returned); `budget_check` (A4's check for a scene).
+  - **Nothing hidden:** every answer begins with the exact command line it ran, with the folder and the variables, and the exit
+    code and what it means. No shell is used: a program is started with its words. Names (programs, labs, scenes, levels, goals,
+    agents) are checked against what the repository lists; paths must lie inside the repository (symlinks resolved first) and
+    every file a tool writes goes under `<build>/mcp/`. Answers are trimmed (`max_lines`, `match`); the rest stays in files the
+    answer names.
+  - **Runs are bounded and quiet:** each tool has a time limit (build and test 1800 s, playtest and replay 600 s, snapshot
+    240 s, picture check 900 s, dump and why 300 s; 3600 s at most); at the limit, or when the client cancels, the program's whole
+    process group is ended (SIGTERM, then SIGKILL after 2 s). Programs run hidden (`PERDIA_HIDDEN=1`, no window) and silent
+    (`SDL_AUDIO_DRIVER=dummy`). Every `PERDIA_` variable of the caller's is dropped before a program starts, so a shell's
+    `PERDIA_APPROVE` or `PERDIA_TAPE` never reaches one; a game's own variables are passed only through a tool's `env` argument
+    (a name `PERDIA_[A-Z0-9_]+` the engine does not read, with a plain word as its value). One GPU run (snapshot, picture check,
+    budget check) goes at a time. Pictures come back at 480 px on the long side by default (`longest` sets it), recompressed, at
+    most about 1.5 MB in one answer.
+  - **A person's steps stay a person's:** no tool approves a picture or records a budget; the answers say how a person does it
+    (`PERDIA_APPROVE=... ctest -R <id>.pictures`, `tools/budget.py record`).
+  - **A new game or viewer gets the server:** `tools/new_game.py` writes `.mcp.json` from `tools/new_game/mcp.json.in`, pointing
+    at the engine folder its CMakeLists.txt finds the engine by; `engine.new_game` checks it.
+  - **Protocol:** both openings are served, as the specification allows. The 2026-07-28 revision (no `initialize`; every
+    request carries the protocol version and the client's capabilities in `_meta`; `server/discover`; `resultType`) and the
+    legacy lifecycle (`initialize`, answered with the client's version when it is 2025-11-25, 2025-06-18, 2025-03-26 or
+    2024-11-05, else 2025-11-25). Served: `ping`, `tools/list`, `tools/call` (text and image content; a tool failure or a refused
+    argument is an `isError` answer, an unknown tool a protocol error), cancellation, and progress notifications for a call that
+    names a progress token. Left out: resources, prompts, completion, logging, subscriptions and list-changed notifications,
+    input requests, tasks, structured content and output schemas, pagination, icons, cache hints.
+  - **Open, as facts:** a client asks a person once before it trusts a project's server. `.mcp.json` names the server by a path
+    relative to the project, so the client must start it in the project folder. Hosts (`perdia_view`, `perdia_gen`, the host
+    starter) are not programs of the server: `build` and `test` cover them, `snapshot` does not. `budget_check` in a game's own
+    repository needs that game's `tools/budgets.cfg`.
+  - **Tests:** `engine.mcp_server` (quick: both openings, every error, refused arguments, every tool against a fake game
+    repository and stub programs, time-out, cancellation, the clean environment), `engine.mcp_server_halls` (slow: list, dump,
+    why, diff, a playtest and its replay on halls) and `engine.mcp_server_snapshot` (slow, pictures: a hidden snapshot of a lab).
+    The default build has 212 tests (191 of them quick); the full build of halls, labs and the starter, 252.
+- **May:** `perdia_labs --labs` prints the labs, one a line (`name`, `group`, `title`, tab-separated: the names `PERDIA_LAB=<name>`
+  takes), with no window and no GPU device (test `labs.lab_list`). A game may name a headless word of its own the same way:
+  `GAME_HEADLESS_WORD`, `GAME_HEADLESS_HELP` and `GAME_HEADLESS_MAIN` in its `game/game_info.h` (all optional;
+  `startup_parse_args` answers `STARTUP_GAME_TOOL`, `main()` calls the hook).
+- **Behaves differently:** a tape that `PERDIA_REPLAY` cannot read at all (no file, not a tape) now ends the program with exit
+  code 3, as `--replay` does; a tape it refuses (another game, version or shape) still ends with 4. `APP_TAPE_EXIT_REFUSED` is
+  gone: the codes are `TAPE_EXIT_FILES` (3) and `TAPE_EXIT_REFUSED` (4) in `input/tape_file.h`, shared by both.
+- **May:** the host starter plays a quiet generated tune on the host's music channel (`host_audio_music_play` with
+  `music_synth_pull`), so the music volume does something; it stays silent in a hidden or unattended run. A viewer made with
+  `tools/new_game.py --host` replaces the tune with its own.
+- **Migration:** none for a game. A game made before this version that wants the server copies `tools/new_game/mcp.json.in`
+  to its own `.mcp.json`, with `@ENGINE_DIR@` replaced by the path of its engine folder (such as `../perdia-engine`).
+
+## 0.171 (2026-12-19): irradiance probes and their bake
+
+- **May:** PLAN.md's M6, first half. Light that bounces, baked from a level's brushes, lamps, sun and sky into grids of
+  irradiance probes (`render3d/probe3d.h`, with `render3d/probe3d_gpu.h` for the GPU). **The lit pass does not read the probes
+  yet, so no picture changes**: a game gains the bake, the file, a CPU reader and the data the lit pass will read, and the second
+  half (the lit pass reading them) is a later version.
+  - **What a probe holds:** only what the lit pass does not already add: the sky's light with what hides it (in place of the
+    ambient and sky terms), the light of glowing faces, and lamp and sun light after at least one bounce. Direct light from a lamp
+    or the sun is never stored, so it is not counted twice once the lit pass reads the probes. The unit is the lit pass's light
+    (a white surface shows it as it is; colour is albedo times light). The light is first-order spherical harmonics with the
+    cosine folded in, per colour channel: light for a normal `n` is `max(a + b.n, 0)`; 48 bytes a probe a layer. An unoccluded
+    probe holds exactly today's ambient and sky terms, so an open scene keeps its brightness.
+  - **Leaks:** a probe inside a solid (or within 5 cm of one) is invalid and weighs nothing; each valid probe keeps six free
+    distances (along +-x, +-y, +-z, capped at 1.5 spacings), and a corner counts for a point only if the point lies within its
+    free distance that way. A read has three answers: the light of a grid; black where a grid holds the point but no corner
+    counts (so light does not shine through a wall); and none where no grid holds it (the lit pass keeps today's ambient).
+  - **The bake:** every probe traces rays (96 by default, `ray_sets` 2 turned 48 ways each) against the brushes, and 3 bounces
+    by default (4 passes, each reading the probes of the one before); albedo is clamped to 0.7 and each pass adds at most 0.98 of
+    what the one before added. The grid starts half a spacing in from the level's blocking brushes, 1 m by default; a level names
+    finer grids (up to 4, as areas: `probe3_settings_add_areas`).
+  - **Layers:** one layer for each switching source (sky, sun, steady lamps and glow, then one for each group of lamps a game
+    numbers, up to 16 layers in all, 13 lamp groups). The light now is the sum of each layer times its weight (`probe3_mix` on
+    the CPU, `probe3_gpu_mix` on the GPU: probes times layers times 12 multiply-adds a frame, nothing traced again), so a lamp that
+    flickers or is switched costs only the mix.
+  - **On the CPU and the GPU:** `probe3_bake` runs on the job queue and is the reference; `probe3_bake_gpu` (`probe3d_gpu.h`,
+    three compute shaders over the same shared sums as the CPU code) is held to it: a (probe, layer) pair counts as the same when
+    no number differs by more than 2 % of its probe's light (or 1 % of the layer's brightest probe, if more), and 99.9 % must be the
+    same. It waits for the GPU (for a level that changes while running, not every frame).
+  - **The file:** `probe3_save` and `probe3_load` keep the block in one little-endian file (`PRB3`, a version, a 64-bit hash of
+    everything the bake read: brush planes, materials, surfaces, lamps, sun, sky, settings). A file is refused as old (version),
+    stale (hash: a comment edited in a level does not stale it), damaged or missing, and the game bakes again.
+  - **The CPU reader:** `probe3_light_at` lights a thing by where it stands (a walker or a held weapon), by the very sampling
+    rule the lit pass will run.
+  - **The guarantee:** one level and one set of settings bake to the same bytes on every run, with any number of workers, on
+    every machine whose floats follow IEEE 754 single precision (the bake uses only add, subtract, multiply, divide, square root
+    and floor), with one exception: `probe3_lamp` turns a spot's cone angles into cosines with `cosf`, so make lamps once.
+  - **The lab:** PROBES (group `lit`): two rooms, a lamp, a red wall, a skylight; bounces, the lamp and the invalid probes
+    switched, a door shut and the level baked again on the GPU, with its readout of how near the GPU came.
+- **Measured** (a Ryzen 9 9950X and a Radeon RX 7900 XT, Vulkan): the lab's level, 765 probes at 0.75 m, 192 rays, 4 layers, 167
+  KB: the CPU in a Debug build (the bake's files at -O2, ASan on, 8 workers) 170 to 250 ms with 4 bounces; the GPU 26 to 30 ms
+  (the whole call: uploads, waits, read-backs), and the GPU 100.00 % within 2 % of the CPU, the worst under 0.05 %. A level of 52
+  brushes and 7 lamps in 4 groups, 15,120 probes at 1 m (2,220 invalid), 96 rays, 6 layers: 4.6 MB of block, 34.6 MB of bake work,
+  2.3 million rays; the CPU in a Release build with 8 workers 1.2 s (Debug with ASan 2.5 to 3.8 s); the GPU 138 ms (Release),
+  320 ms (Debug); 99.95 % within 2 %, the worst 11 % (probes about a hundredth as bright as the brightest, or a ray meeting
+  another face at an edge). The GPU mix agrees with `probe3_mix` to 6e-8.
+- **Left out:** terrain and models neither block light nor reflect it (only brushes do, and open brushes (clip) are ignored).
+  Every ray is tested against every brush: fine for hundreds of brushes, but a level ten times larger (ten times the probes and
+  brushes: about 46 MB of block, 350 MB of bake work) takes about a hundred times the CPU time, minutes, and needs a tree over the
+  brushes, and the GPU bake, one dispatch of all rays, needs the trace and the passes split into chunks before it is used there
+  (a driver's time limit and the desktop sharing the card). Grid edges are not blended: a read takes the finest grid holding the
+  point. First-order harmonics soften a small, very bright patch seen close up, and the side facing away from it can read low.
+  Light can creep round an edge the axis rays pass beside (a doorway's side).
+- **Migration:** none (nothing a game supplies or calls changes).
+
+## 0.170 (2026-12-19): shadows from lamps
+
+- **May:** PLAN.md's M1. A spot or point lamp casts shadows: set `Depth3Lamp.shadow`, or `Depth3Scene.lamp_shadows.scene_lights`
+  for every lamp the scene lists (`render3d/depth3d_lamp_shadow.h`; `Depth3LampShadows`: `max_lamps`, `atlas`, `softness`,
+  `normal_bias`). The lamps' depth goes into one atlas (4096 texels a side by default, 64 MiB, `Depth3LampShadows.atlas` 512 to
+  8192) cut into 8 tiles of 1024, 24 of 512 and 32 of 256 texels. A spot draws one face; a point lamp, or a spot wider than 60
+  degrees, six, each with a guard band of 4 texels so that the six meet with no seam. The budget is not a number a game tunes: the
+  lamps that ask and that the light pick kept are served in order of importance (`depth3_lamp_importance`: brightness, size,
+  nearness to the eye), each at the tile size its place on the screen asks for or the next smaller with room; the first lamp
+  without room, and every lamp after it, is refused (it lights without a shadow, as before), and a lamp near that edge fades its
+  shadow out, with no memory kept, so a recorded run draws the same picture again. A lamp's tiles are cached under a key (its
+  place, axis, reach, cone and tile size) and an order-independent sum of what casts inside its reach (streamed triangles, mesh
+  copies and their refills, still model copies, morphing copies by their weights): a room that stands still draws no tile after
+  its first frames. Models still, bending and morphing cast, a morphing copy its morphed shape; skinned copies, bending models and
+  anything a compute shader writes redraw the tiles they reach every frame. Edges are soft, about 3 texels wide at the tile's
+  size. `depth3_lamp_shadow_stats` reads tiles drawn, kept and lamps refused; `depth3_lamp_shadows_reset` is for a game that
+  changes a model's vertices in place. A new lab, LAMP SHADOWS (group `lit`), with a budget scene; `PERDIA_BENCH_SKIP=lampcache`
+  draws every tile every frame.
+- **Limits:** terrain receives lamp shadows and does not cast them (its rings follow the eye). Blended quads, particles, water,
+  height fields and volumes are lit by lamps without their shadows. A lamp new to its tiles is drawn on its first two frames
+  before it is kept. No check reads the atlas back from the GPU; the lab is compared by eye and its rule checked headless.
+- **Costs:** a game whose lamps never cast pays no atlas, no records and no pass, and these: `Depth3Lamp` is 4 bytes larger,
+  `Depth3Cull` 516 bytes larger and `Depth3` a few pointers and counts, and `depth3_triangle` and `depth3_vertices` test one
+  pointer a call. While a lamp casts: 64 MiB of GPU memory for the atlas at the default size, 2 x 21,504 bytes of records, a
+  buffer of 2 x 2.6 MB for mesh copies in reach (made when a casting lamp first reaches one) and, for skinned copies, one of
+  1.3 MB on the GPU, 1.3 MB for transfer and 393 KB on the CPU heap (made the first frame a casting lamp reaches one). The
+  CPU tests and sums each streamed casting triangle every frame: Release, the halls' bot scene, about 10,200 casting triangles,
+  about 0.06 ms a frame with 1 lamp and 0.17 ms with 8. GPU time in the LAMP SHADOWS lab at 1920 x 1080 (its budget window): about
+  0.04 ms for reading three lamps' shadows and about 0.05 ms for drawing 13 faces of its small room in one set of runs, no
+  difference in another (the sets disagree); a frame at 4K was not measured.
+- **Changed:** the lit fragment shaders of textured models, bending and morphing ones too, declare one more sampler and one more
+  storage buffer (the lamps' atlas and records); no change for a game.
+- **Migration:** `Depth3Lamp` is 4 bytes larger (`bool shadow`; zeroed keeps today's pictures). A game that sizes a fixed block
+  to hold many (a `Lamps3` holds 256: about 1 KiB more) may need room: the labs raised `LAB_STATE_BYTES` from 284 to 285 KiB.
+  A game that describes its lamps (`core/describe.h`) adds `shadow` to the table, as `systems/describe3d.c` does.
+
+## 0.169 (2026-12-19): the world laid open
+
+- **May:** PLAN.md's A2. A game describes its World once, and the engine reads it back as text, as data, as a difference and
+  as a fingerprint of every field, and says why the walkers decided what they did.
+  - **The description** (`core/describe.h`): a table beside the structs (`DESC_FIELD`, `DESC_ENUM`, `DESC_STRUCT`,
+    `DESC_SLOTS`, ...), not a rewrite of them. The macros check at compile time what C allows (a field's kind comes from its
+    own type; a pool's element type, an int-sized enum, an `int` count and a `bool` flag are checked). `desc_check` holds a
+    table to the struct's layout (fields in order, no overlap, every gap the padding alignment asks for), and
+    `tools/check_describe.py` (`engine.describe_names`) compares the names a table gives with the names the struct declares,
+    so a field added and not described is found. Two pool shapes: counted (the first n are live) and flagged (live where the
+    element's flag is true). `DESC_SETUP` marks what is set up at the start (hashed, dumped only when asked for by name) and
+    `DESC_CACHE` what is rebuilt or scratch (neither hashed nor dumped unless asked). The engine's own parts describe
+    themselves (`systems/describe3d.h`: bodies, brushes, movers, doors, pickups, barrels, lamps, switches, lifts, areas,
+    links, walkers and the path map; `core/describe.c`: random numbers, shake, modes; `core/world_open.h`: events and queues).
+    A game describes only its own structs; halls describes its whole World (`halls/game/world_desc.c`) as the example.
+  - **Dumps and difference** (`core/dump.h`): `dump_write` writes a World as text, one line a field (`walkers.items[2].state
+    = WALKER3_CHASE`, floats printed so they read back to the same bits, enums by name) and as flat JSON (`{"tick": T, "type":
+    "World", "fields": {"path": value}}`), of the whole World or of one part or slot; `dump_diff` lists what differs between two
+    dumps. `dump_hash` is the fingerprint: FNV-1a, field by field, over the live values and the set-up parts, never free
+    slots, caches, padding or pointers.
+  - **One print** (`core/players.h`): `players_print`, the print every tool uses (tapes, `--replay`, playtests, the headless
+    runs), folds `dump_hash` when the game names `GAME_WORLD_DESC`, so a print covers every described field of the World, not
+    only what the inputs and events reached.
+  - **Why** (`core/why.h`): a ring of 1024 notes held outside the World (a World never reads one, so a run with notes has the
+    same print), idle when nothing is attached. A note holds the tick, how often the same decision repeated, the rule, who,
+    the choice, the reason and three numbers. The walkers note every change of mind (`walker3_mind_rule`, reasons in
+    `Walker3Why`) and every way not found (`walker3_path_rule`, `Walker3PathChoice`, `Walker3PathWhy`); `nav3d_why_unreached`
+    notes its answer under `nav3d_why_rule`.
+  - **Commands** (`core/world_open.h`, chosen with the playtest commands by one place, `startup_parse_args`, which answers the
+    new `STARTUP_WORLD_OPEN`): `./<game> --dump DIR --at T1,T2 [--ticks N --seed S --part P --all]` runs headless, writes
+    `DIR/world-T.txt`, `.json` and `why-T.txt` for each tick and prints `PRINT <hash> after N ticks, seed S`; `--why RULE WHO
+    TICK` prints the note that explains a decision; `--diff A B` compares two dumps (exit 0 the same, 1 different);
+    `--ticks N` prints the print only; `--playtest ... --dumps` writes each run's World and decisions at the tick it ended into
+    `DIR/<run>-end/` (`PlaytestSpec.dump`, `world_open_write`). In a run in a window of a Debug build (or with
+    `-DPERDIA_MEDIA=ON`), `PERDIA_DUMP=DIR PERDIA_DUMP_AT=T1,T2` (and `PERDIA_DUMP_PART`, `PERDIA_DUMP_ALL`) write the same
+    files. Exit codes: 0 done, 1 a diff that differs, 2 a word not understood, 3 a file not written or read, 4 the game
+    describes no World. One help text lists the playtest and the world commands.
+  - **The hook**: the optional `GAME_WORLD_DESC` in `game/game_info.h`. A game without it builds as before; its dumps say it
+    describes no World (exit 4) and its print is unchanged. The labs and the starter do not describe a World.
+  - **The lab:** WORLD OPEN (group `world`): five walkers hunt a marker; the dump of the chosen walker and the last decisions
+    are drawn as they change. New tests: `halls.describe`, `<game>.world_open` (a game's own), `engine.describe_names`.
+- **Changed:** `players_print` of a game that names `GAME_WORLD_DESC` folds every live field, so halls' prints differ from
+  0.168's (nothing stores one but a tape). A tape's head gains a `world` line, a key of the World's description (0 for a
+  game that describes none), and `tape_fits` refuses a tape whose key differs, with the reason and exit code 4 from
+  `--replay`: a print that folds other fields cannot be compared. Tapes recorded with 0.168 are refused by a game that
+  describes its World. `world_open_asked` is gone: `startup_parse_args` is the one place that chooses a headless tool.
+  `walker3_set_state` (internal) takes the pool, the slot and a reason.
+- **Cost:** a Debug build (ASan, `-O0`) pays about 0.17 ms a tick for the print in halls; a 1200-tick headless halls run takes
+  0.54 s.
+- **Limits and doubts:** the ring is written to a file only at the dump ticks, so `--why` about an old tick can miss a note
+  that was written over (it says so; 1024 notes held a whole 1200-tick halls run). There is no key in a Debug build to dump
+  the World (every function key is taken). A playtest's report does not name the dump folder yet. The first tick's notes are
+  not kept in a window run's dump. `Link3Set` bit sets dump as decimal words. Finding the first tick where a part changes is done
+  by bisection (two headless runs and a diff of the dumps at chosen ticks).
+- **Migration:** nothing to do. A game may describe its World (`core/describe.h`) and name it as `GAME_WORLD_DESC` in
+  `game/game_info.h` to get dumps (`--dump`, `PERDIA_DUMP`) and a fingerprint of every field; a game that held a stored
+  fingerprint of a described World records it again. A tape recorded before a game described its World, or before its
+  description changed, is refused: record it again.
+
+## 0.168 (2026-12-19): agents that play
+
+- **May:** PLAN.md's A1. A tape is a file, a game's runs can be recorded and replayed in the window, and a game can offer
+  playtests that an agent runs without a window.
+  - **Tape files** (`input/tape_file.h`): `tape_write` and `tape_load` keep an `InputTape` as a file with a readable text head
+    (game id and version, engine version, players, tick rate, the tick's shape, a key of every tuning number, the setup, the
+    playtest's level, goal and agent, ticks, the fingerprint, whether the run was faithful and why not) and a compact binary
+    body (the same bytes on every machine). `tape_fits` refuses a tape that does not fit the program and says why: another
+    game, another game or engine version, another tick rate, another tick shape, another tuning, a player count the game does
+    not have. On purpose: any version or tuning change makes older tapes unplayable, rather than replaying them wrongly.
+  - **In the window** (`core/app_tape.h`): `PERDIA_TAPE=<file>` records every run played (the last run is in the file);
+    `PERDIA_REPLAY=<file>` opens straight into a tape's run, every player played by the tape, and prints at its end whether it
+    ended in the same World. A refused tape prints its reason and the program ends with exit code 4. A run is marked
+    unfaithful in the head when a dev cheat, a change of game speed or a reload of the tuning happened while it was recorded.
+  - **Playtests** (`core/playtest.h`): a game offers levels, goals (predicates on the World) and agents through the optional
+    `GAME_PLAYTEST` hook in `game/game_info.h`. `./<game> --playtest [--level L --goal G --agent A --seeds N --seed S
+    --seconds T --out DIR --list]` runs N seeds headless and writes a text report and a JSON report and a tape per run, and
+    a `summary.txt`; `./<game> --replay <tape>` plays a tape headless and compares its fingerprint, and prints a playtest's
+    report again. Exit codes: 0 done (a replay: the same World), 1 a replay that ended in another World, 2 usage, 3 files
+    could not be read or written, 4 a tape refused. A report holds the goals met and when, deaths and their cause, damage
+    taken and given, shots and hits, kills, pickups, the route, a track, where the player got stuck and why, the fingerprint
+    and the tape. The engine's own agents are "random" and "idle" (and "bot", `players_bot`). A game without the hook says so
+    to `--playtest`; the starter has none.
+  - **The seeker** (`systems/seeker3d.h`): a first-person agent that walks a map of its own to a goal the game names and
+    shoots what the game says; it reads a narrow `Seeker3Sees` the game fills, not the World. halls offers it with the
+    goals exit, key, clear and survive on the levels halls and courtyard (`halls/game/playtest.c`), and the PLAYTEST lab
+    (group `controls`) shows one crossing two rooms, with the report beside it.
+- **Speed (headless, one core, Release, halls, five seeds each):** exit with the seeker 20 381 ticks a second (340 times real
+  time), clear 6 346 (106 times), survive 76 557 (1 276 times); a random agent 60 227, an idle one 99 527. A Debug build
+  (ASan and UBSan) runs 1 763 to 2 793 ticks a second on exit.
+- **Limits and doubts:** halls hardly varies by seed (the seed reaches only the walkers' random numbers and the seeker draws
+  none), so several seeds mostly confirm determinism. "Hits" is an approximation (ticks with a shot in which the foes' health
+  fell). A tape cannot see what `GAME_READ_STATS`, `GAME_FRAME_INPUT` or `GAME_DEV_KEYS` change outside the `Input` (halls
+  uses none). The campaign harness (a sequence of levels in one run) is not built.
+- **Migration:** none needed: `GAME_PLAYTEST` is optional, and a game without it records and replays tapes as before. To
+  offer playtests, copy `halls/game/playtest.c` and add the hook to `game/game_info.h`.
+
+## 0.167 (2026-12-19): morph targets on models
+
+- **May:** glTF morph targets, read, written, animated and drawn (PLAN.md M7, its last part). The reader
+  (`systems/gltf_read.h`) takes position and normal deltas for each target of a mesh (sparse accessors too), the target
+  names (`gltf_model_target` finds one by name) and the default weights, and reads "weights" channels into clips. The writer
+  (`GltfDesc.targets`, `target_name`, `target_weight`, `target_delta`, and `GLTF_TARGET_WEIGHTS` channels) writes them. A
+  `GltfPose` carries the weights (`weights`, `weight_count`, `weights_set`); clips sample them, crossfades and blends mix
+  them, and override and additive layers carry the weights a layer sets. `GltfAnim` gains weights the game drives
+  (`gltf_anim_rig_morph` gives a slot by target name, `GltfAnim.morph[]` holds its weight, goal and fade), added after the
+  layers. The lit pass draws a morphed textured model, still or skinned, in the main and the shadow pass
+  (`render3d/depth3d_model_morph.h`: `depth3_model_morph_put`, `depth3_model_draw_morphed`); `depth3_model_vertex_morphed`
+  does the same sum on the CPU for passes that collect vertices. A new sample, `gltf_sample_face` (`face.glb` beside the
+  labs), and a lab, MORPH (group `lit`): a head that talks (a weights clip) and nods (a rotation clip), blinks on ALT and
+  swells a wound on FIRE, the GPU's head beside the CPU's.
+- **Changed:** `depth3_gltf_draw` draws a file's non-zero default weights morphed (before: as made); "weights" channels are
+  read into clips (before: counted in `skipped_channels`).
+- **Limits and costs:** up to 64 targets a model, all active at once. A target costs 24 bytes a vertex on the GPU (one
+  storage buffer bound whole, so a very large face can exceed what a device binds as one buffer) and the same again on the
+  CPU. A second mesh's targets are not read and are counted in `skipped_targets`. Tangents are not morphed. A layer's mask
+  does not reach weights. The GPU and CPU paths are compared by eye in the lab; no check reads the GPU's vertices back.
+  `GltfPose` is about 5.4 KB (was 5 KB) and `GltfAnim` about 500 bytes.
+- **Migration:** `depth3_gltf_draw_posed(d, g, in, pose)` becomes `depth3_gltf_draw_posed(d, g, in, pose, weights)`: pass a
+  `GltfPose`'s `weights`, or NULL for the model as made. Code that builds a `GltfModelChannel` by position adds its `width`
+  (0, or 3 or 4, for a joint's channel).
+
+## 0.166 (2026-12-19): rigid bodies
+
+- **May:** rigid bodies (`physics/rigid3d.h`, PLAN.md M8). Boxes, balls, pills and convex hulls (made from a `Brush3`) that fall,
+  tumble, stack and sleep. A body is static (never moves), kinematic (moves as the game says, pushes what it meets) or dynamic
+  (moved by the solver). Contacts have friction, bounce and rolling resistance, kept from step to step so a stack starts each
+  step nearly solved; touching bodies form islands, and an island that has been still for 0.5 s sleeps and wakes as a whole when
+  something awake touches it. Joints: ball, hinge (with a limit and a motor), distance (a rod, or a rope that only pulls) and
+  fixed. `rigid3_add_brush` makes a level's brushes static bodies; `rigid3_trace_box` lets the walking body (`physics/pmove3d.h`)
+  trace the bodies, and the player is also a kinematic box in the rigid world, so it pushes crates (with a push limit) and
+  stands on them. `rigid3_raycast` and `rigid3_apply_impulse` give shots; `rigid3_pose` gives a body's place and facing between
+  two steps for drawing. Everything is in one block the caller declares with `RIGID3_STORE(bodies, hulls, joints, manifolds)`,
+  with no pointers and no padding: a `memcpy` of the block is a save and `memcmp` compares two worlds. A lab, RIGID BODIES
+  (group `world`): a stack of ten boxes, a heap poured from a spout, a door on a hinge, a chain, a thrown ball and a blast.
+- **Same every run:** two worlds with the same bytes stepped with the same calls have the same bytes after, on every run of a
+  build, and between builds and machines with IEEE 754 single precision, no fast-math and `-ffp-contract=off` (the step uses only
+  `+ - * /` and `sqrt`, fixed orders, no threads; its own `rigid3_atan2`). Hulls and turns made with the maths library at
+  set-up (`brush3_prism` corners, `quat_from_axis_angle`) are not covered: once made, the step is the same. A test records a
+  fingerprint of a busy scene after 480 steps.
+- **Measured** (Release, on a shared machine; boxes of 0.5 m dropped in five layers): 100 boxes 0.45 ms a step while falling and
+  about 0.01 ms once all sleep; 500 boxes 3.3 ms falling, 0.11 ms asleep; 1000 boxes 8 to 10 ms falling.
+- **Left out:** no gyroscopic term (a body spinning about a non-principal axis does not keep its angular momentum exactly); no
+  continuous collision past a speculative margin capped at 2 m a step (a body faster than about 120 m/s can pass a thin wall; the
+  speed limit is 100 m/s); the player's weight is not applied to what it stands on (a plank does not tip under it); a body
+  driven into the player (or a heavy one landing on it, past the push limit) overlaps the player's box until the player walks
+  out; doors (`systems/doors3d.h`) are not kinematic bodies, a game adds one per door and moves it with
+  `rigid3_move_kinematic`; pills in the walking body's traces count as their box; a hull is at most 32 corners and 24 faces.
+  The solver runs on the CPU on purpose: bit-identical results on every machine need a fixed order of floating-point work,
+  which a GPU does not give.
+- **Migration:** none; nothing existing changed.
+
+## 0.165 (2026-12-19): one mixer core, streamed music for games and hosts
+
+- **May:** music for a host. `host_audio_music_play`, `_stop`, `_pause`, `_playing` and `_paused` (`audio/host_audio.h`) play a
+  track under the voice and the sounds. A track is an Ogg Vorbis file streamed as it plays (any sample rate, mono or stereo,
+  with an optional second file as a layer), samples in memory, or a generator (`audio/music_synth.h`: a loop of notes made as
+  it plays, no file). Loop points are in the source's own frames and repeat sample-exactly. A change of track is an
+  equal-power crossfade of a length the caller gives (at least 12 ms); pause and resume fade over 12 ms and continue from the
+  same frame; the music is ducked while the voice speaks. `HostSettings.volume_music` (default 60, kept in the settings file;
+  an older file reads with the default) and the sound page's MUSIC VOLUME slider set its level.
+- **One core:** `audio/mixer.h` (with `mixer_voices.c`, `mixer_music.c`, `music_file.c`, `music_synth.c`) is the mixer under a
+  game's sound (`audio/audio.h`) and a host's (`audio/host_audio.h`); the two fronts keep only their own data (a game's sound
+  sets, music list and placed voices; a host's sound copies and narration switch). The game's mix, the host's mix and the
+  duplicated voice pool are gone. Three music decks, 24 sound voices, four volumes (master, sounds, voice, music), the duck,
+  live sources and the reverb are the core's, for both. A game's sound output is unchanged sample for sample.
+- **Behaviour:** a game's music is streamed (no whole-track decoding, no loader thread, no 48 kHz limit), and a change of track
+  is a 0.75 s crossfade (`AUDIO_MUSIC_CROSSFADE`) instead of a cut to the start of the new one. The calm layer is the core's
+  layer. A music file that is not there is looked for once and the old track plays on. A host's sound pool is 24 voices (was
+  16), and a host plays at most 3 copies of one sound started within 50 ms, as a game always did; a fourth is refused.
+- **Limits:** only Ogg Vorbis files; three decks (a fourth `play` cuts the quietest); a ring of 0.34 s per open file, four files
+  open at once (1 MB per mixer). The mix allocates nothing. The tests show the same calls give the same samples through either
+  front on one machine and build; the same samples across machines are not proven (a flat sound's pan uses `SDL_sinf` and
+  `SDL_cosf`, and a file at another rate goes through SDL's converter).
+- The MUSIC lab (group `sound`): two generated tracks that crossfade, pause and duck under the voice, with every channel's level
+  drawn in decibels. `tests/test_mixer.c` tests the core, including its threads (clean under ThreadSanitizer).
+- Removed: `audio/music.h`, `audio/music_stream.h` (`MusicId` is in `audio/music_list.h`), `audio/audio_internal.h`,
+  `HostAudioLiveFn`, `HostAudioPlaying`, `app_music_wanted`, `App.music_stream`.
+- **Migration:**
+  - `host_audio_set_volumes` takes a fifth argument, the music volume: `host_audio_set_volumes(a, master, voice, sounds, music)`.
+  - A host's `HostAudio` fields moved into `HostAudio.mix` (a `Mixer`): `h->audio.voice` is `h->audio.mix.voice`, `.stream` is
+    `.mix.stream`, `.master`, `.voice_volume` and `.sounds_volume` are `.mix.*`; `HostAudioLiveFn` is `MixerLiveFn`;
+    `HOST_AUDIO_MAX_PLAYING` and `_MAX_LIVE` are `MIXER_MAX_VOICES` and `MIXER_MAX_LIVE` (24 and 4).
+  - A game's `AudioVoice` is `MixerVoice` in `app->audio.mix.voices` (the `sound` pointer is `samples`); `AUDIO_MAX_VOICES`,
+    `AUDIO_SAME_START` and `AUDIO_SAME_WINDOW` are `MIXER_*`; `audio_mix` is `mixer_mix(&a->mix, ...)`; `audio_init_offline`
+    is new for tests; `audio_update(&app->audio)` runs once a frame (the App does it). `audio_load_music`, `audio_load_music_calm`,
+    `audio_music_loaded`, `audio_adopt_music` and `audio_drop_music` are removed: nothing is loaded ahead.
+  - `GAME_MUSIC_WANTED` still chooses the track, but only its first entry is used.
+  - A game's music files may be any sample rate (they had to be 48 kHz).
+  - No change for halls, the starter or the host starter's code.
+
+## 0.164 (2026-12-19): a lit scene's own exposure
+
+- **May:** `Depth3Scene.lens` (`render3d/depth3d_lens.h`): how bright the lit 3D picture is meant to be seen, set in the scene as
+  the fog and the sun are. A dark hall and a yard in the noon sun differ by ten stops or more, and one exposure for the whole
+  program suits only one of them.
+  - **Set:** an exposure in stops (the picture times 2^EV). It costs nothing: it rides on the tint of the sprite that hands the
+    lit picture to the 2D batch.
+  - **Metered:** `depth3_lens_auto(tick)` fills a lens that measures the lit picture on the GPU (a histogram of its brightness,
+    averaged between the 40th and 95th percentiles so a spark, a bulb or the sun's disc does not swing it), brings it to middle
+    grey within `ev_min` and `ev_max`, with `ev` added as a compensation, and adapts over the game's fixed ticks (0.35 s towards
+    light, 1.5 s towards dark; `tick` is the count of ticks the game has run), so a recorded run repeats and a frame drawn twice in
+    one tick changes nothing. It adds two small compute steps and one full-screen triangle, in that mode only. Its GPU time has not
+    been measured.
+  - **Only the 3D picture is exposed:** anything 2D drawn afterwards, in the scene layer or the interface's, keeps its colours.
+  - A zeroed lens (what `depth3_scene_default` sets) leaves every picture as before: no default changed.
+- The glow (bloom) and the tone map stay the renderer's, for the whole program as before (`PostLook`), and see the exposed
+  picture, so a lamp in a dark room, seen by an eye adapted to it, glows. A scene's own glow is not built: keeping it to the 3D
+  picture alone needs a second blur chain of the lit picture.
+- `Depth3BlackHole`, its types and `depth3_black_hole_default` moved from `render3d/depth3d.h` to
+  `render3d/blackhole3d.h`, which `depth3d.h` includes (it is now 768 lines, under the 800 limit). No migration: a game that
+  includes `depth3d.h` needs no change.
+- The EXPOSURE lab (group `lit`): the room, the yard and the walk between them; FIRE turns adapting off and on, ALT walks out or
+  back in. Its self-check runs with the group. `tests/test_depth3d_lens.c` tests the adaptation's clock and sums, the shader's sums and
+  that 2D keeps its colours. Not there: a check of the GPU's meter against the C sums by read-back.
+
+## 0.163 (2026-12-19): animation layers, IK and root motion
+
+- **Must:** `mech3_ik2` and `Mech3Leg` are gone: call `ik2_solve(...)` from `systems/ik2.h` (included by `render3d/mech3d.h`),
+  which returns an `Ik2` whose fields are `.middle` (was `.knee`), `.end` (was `.foot`) and `.reached`. It is the same
+  solver, moved to the core part so a glTF rig and a machine share it.
+- **May:** animation beyond clips over a glTF pose (`systems/gltf_anim.h`, with `gltf_layers.h`, `gltf_ik.h` and `ik2.h`): pure
+  CPU code on a `GltfPose`, so what a World reads (root motion, where a hand is) is the same on every machine. The lit pass
+  is unchanged: `depth3_gltf_put_pose` takes the result as before.
+  - **Layers:** up to four, each a clip, or two clips mixed by a parameter, driven by one normalised phase (0 to 1) so a walk
+    and a run stay in step for any mix. A layer overrides (a slerp per joint by weight times mask) or is additive (relative
+    to the layer's own first key). Weights fade towards a goal at 1/fade a second. A mask is a weight per joint, built from a
+    branch (a joint and all below it) by name, so it survives a re-export that renumbers joints; `gltf_anim_rig_mask_add`
+    adds and feathers more branches.
+  - **Two-bone IK** for feet and hands with a pole and a weight (`keep_end` keeps the end's world turn, for level feet), and
+    **aiming**: one joint's own axis at a point, with an angle limit and a weight. Aims are applied first, then the limbs, so
+    hands can go on a weapon placed on the aimed spine.
+  - **Root motion** per fixed tick: the root joint's travel along x and z is taken out of every sampled clip, and
+    `gltf_anim_step` returns each tick's travel, so the ticks of a loop sum to the clip's travel exactly (60 ticks of one walk
+    give 1.2000 m to 1e-4). Translation only, no yaw; additive layers carry none.
+  - **Two structs:** `GltfAnimRig` (set up once from joint names, read-only after) and `GltfAnim` (a small copyable value for
+    the World: layers and goals). `gltf_anim_lerp` blends two World states for drawing. The scratch (`GltfAnimWork`, about
+    23 KB) is the caller's; nothing is allocated.
+  - `gltf_quat_mul`, `gltf_quat_slerp` and the other quaternion helpers are public in `systems/gltf_pose.h`.
+- **May:** a third glTF sample written from code, a walking figure of 16 joints and 15 boxes with clips walk, run and aim
+  (`gltf_sample_figure`, `labs/models/figure.glb`).
+- The ANIMATION lab (group `lit`): the figure goes round a ring over steps; FIRE walks or runs (and anything between), ALT
+  raises the weapon, which the upper body aims at an orb with the hands on it. Its self-check runs with the group.
+- Measured: a planted foot slides 0.6 mm over a stance in the walk, 2.1 mm in the run, 3.6 mm in the two mixed half and half,
+  and 7.3 mm while the mix rises at 0.6 a second (angles are blended, not reach). In the lab, over 10 s of the bot, a planted
+  foot stands at most 4 mm off its ground across the steps.
+- Limits: four layers, four masks, four limb chains and two aims (tuned for a person, not derived); a limb is assumed to have
+  one scale along it; `keep_end` at a part weight is approximate (the end's world turn drifts while its weight fades, and is
+  exact at 0 and 1); the run is the walk's steps scaled, with no flight phase; an aim pivots at its joint, so a weapon offset
+  from it is aimed approximately. Not there: morph targets (the rest of PLAN.md M7).
+
+## 0.162 (2026-12-19): players and the `Agent` interface
+
+- **Must:** `world_update` takes the players' count: `void world_update(World *w, const Input *in, int players, float dt)`,
+  where `in` points at `players` Inputs (`in[0]` is player 0's: a one-player game changes only the signature);
+  `demo_bot_input` takes the player it plays: `void demo_bot_input(const World *w, int player, Input *in, Uint64 tick)`.
+  A test that called `world_update(w, in, dt)` passes 1 before `dt`. halls, labs and the starter are changed.
+- **May:** `GAME_PLAYERS` (`game/game_info.h`, optional, default 1): how many players the game has. A game with more than
+  one defines it.
+- **May:** `input/agent.h`: one `Agent` interface for whatever gives a player's input each tick. The person (`agent_devices`),
+  a tape (`agent_tape`, a replay of recorded ticks) and the bot (`demo_bot_input`) are three agents of it, and the World
+  cannot tell them apart: `agent_act` cuts every agent's output down to `InputTick`, the plain record of one tick's input
+  (`input_tick_take`, `input_tick_give`), so the Input a World sees holds no latches, pending motion or gamepad pointers.
+  An agent declares what it reads of the World (`AgentView`, `AgentSees`); a goal-driven agent is a scripted `Agent` with
+  its state in `self`.
+- **May:** `core/players.h`: `Players` (the count, the tick, each player's agent and Input, the run's tape), started with
+  `players_start`, seated with `players_seat` and asked once a World tick by `players_tick`. The engine's own agents are
+  `players_person`, `players_bot` and `players_tape`. The play screen and the attract mode both run `world_update` through
+  `players_tick`; `app_start_setup` seats the person as player 0 and `app_start_demo` seats the bot as every player.
+- **May:** tapes in memory (`InputTape`: a buffer of `InputTick`s, the players' count per tick) that record a run and replay
+  it. A run's fingerprint (`players_print`) is built field by field, not from the World's bytes (struct padding made two equal
+  Worlds differ): each player's tick, then the World's phase, its time and every event. `players_play` runs one headless run
+  with the agents seated and returns its print.
+- Autofire is part of the person's input, so a recorded run holds the autofire presses and plays back without the setting.
+  At the dev speed cheat it is applied once per World tick (Debug only).
+- The AGENTS lab (group `controls`) has two players in one world, the first played by the person, a script or a tape and
+  the second by a script of its own; ALT replays the take and compares the two runs' prints. The engine test `players`
+  (per game: `halls.players`, `labs.players`, `starter_game.players`) checks the agents, the tapes and the print.
+- Not there yet: tapes have no file format and no environment variable (`PERDIA_RECORD`, `PERDIA_REPLAY`); the campaign
+  harness (a list of runs with their reports); second local devices (the person is seated as player 0 only, and a seat
+  nobody takes holds nothing). A tape replays faithfully only a run without dev cheats and at one game speed.
+- **Migration:** `world_update` gains the players' count: `void world_update(World *w, const Input *in, int players, float dt)`,
+  where `in` points at `players` Inputs (`in[0]` is player 0's: a one-player game changes only the signature);
+  `demo_bot_input` gains the player it plays: `void demo_bot_input(const World *w, int player, Input *in, Uint64 tick)`; a
+  test that called `world_update(w, in, dt)` passes 1 before `dt`. A game with more than one player defines `GAME_PLAYERS` in
+  `game/game_info.h`. `DemoScreen.input` and `DemoScreen.ticks` are gone: code that read the attract-mode bot's Input or
+  clock reads `App.players.input[0]` and `App.players.tick`.
+
+## 0.161 (2026-12-19): GPU particles in the lit pass
+
+- **May:** `render3d/depth3d_particles.h`: particles made, moved and collided by a compute shader and drawn in the lit pass's
+  blended sub-pass. The CPU sends emitters only: `depth3_particles_clock` once a frame (the game's tick count and the
+  frame's `alpha`), then `depth3_particles_burst` (`count` particles at a place at a tick, made once whatever the frame
+  rate) and `depth3_particles_stream` (`rate` a second while it is given). Each takes a `Depth3ParticleKind` (life, size and
+  colour over life, gravity, drag, wind, bounce, friction, die on a hit, lit alpha or added) and a `Depth3ParticleEmit`
+  (place, direction, speed, tint, seed). A game that never clocks or emits pays nothing.
+- **May:** a particle is stopped or bounced by what the picture shows: after each step it is looked up in the frame's opaque
+  depth, and a step that went from in front of the solid to behind it is a hit. It is drawn as a blended quad by the quads'
+  own pipeline, so it is lit by the sun, its shadow, the ambient light and (alpha kinds) the lamps, fogged, soft against
+  solids and, if added, feeds the bloom. Particles are drawn after the point sets and before the sorted quads and volumes,
+  oldest first, unsorted.
+- **May:** ready-made calls for the common cases: `depth3_particles_smoke`, `_sparks`, `_dust`, `_blood`, `_muzzle` (and
+  `depth3_particles_preset` for the kinds behind them); `depth3_particles_stats`, `depth3_particles_clear`, and
+  `depth3_particles_check`, which holds the GPU's step to the C sums (the same sums the headless test uses). The PARTICLES
+  lab (group `lit`) shows smoke, grinder sparks that bounce, a muzzle flash and a burst, with a self-check.
+- Limits worth knowing: one ring of 65,536 particles (about 9.6 MB of GPU memory, made at the first frame with a particle
+  in flight; the oldest are written over when more are alive, counted as `cut`); at most 12 ticks stepped a frame; 64 kinds;
+  collision reads the frame's camera, so what the eye cannot see cannot be hit and all of a frame's ticks hit one picture;
+  particles cast no shadow; a frame whose blended pass does not run (shadow map refused) loses its new particles; the
+  count of particles in flight is an upper bound.
+- halls draws its shots with the particles: a muzzle burst, sparks and dust where a shot lands on a surface, blood where it
+  lands on a walker. Its World keeps a tick count and a short ring of shot landings, used only for drawing.
+- Migration: none; a new optional feature. A collecting pass now makes the particles' plan in `depth3_end`, so headless
+  stats match what a GPU pass would make.
+
+## 0.160 (2026-12-19): levels that respond: links, switches, lifts, lamps that live, areas
+
+- **Must:** a level-text `link` record is the engine's: name it with `LINKS3_LEVEL_RECORD("link", id)` in the record
+  list and write its lines as `link <source> <event> <target> <act> [repeat|toggles] [delay s] [every s] [wait s] [count n]
+  [value n] [name word]` (`systems/links3d_level.h`; `link lever used gate toggle toggles delay 0.5`; once unless said). `Doors3` grew (`Door3.held`),
+  so a save that holds it answers `SNAP_MISMATCH` to a file written before.
+- **May:** `systems/links3d.h`: a fixed table of links, stepped in the tick. A source (a switch used, an area entered
+  or left, a door opened, walkers killed, a pickup taken, a lift arrived, the level's start, a timer, a game's own
+  signal with `links3_signal`) drives a target (a door opens, closes, locks; a lift goes; a lamp turns on, off or
+  changes; a switch; walkers wake; another link; a game's own target, which reaches the game as an event), once,
+  repeating or toggling, after a delay. A link fires at most once a tick, so a cycle ends. The table is plain values:
+  `snap_set_add` saves it whole.
+- **May:** `systems/switches3d.h` (a lever used with the USE action, drawn by `render3d/props3d_controls.h`),
+  `systems/lifts3d.h` (a platform on a `Mover3` with up to 4 stops, called, ridden or looping, that carries bodies and
+  reverses or crushes on a blocker; its stops are in the walking map from the start and barred while it is away:
+  `lifts3_floors`, `lifts3_relink`), `systems/lamps3d.h` (lamps with a state and a pattern, steady, flicker, pulse,
+  strobe or fading, from the tick count and a seed, fed to the lit pass with `lamps3_feed`) and `systems/areas3d.h`
+  (boxes that report who entered and left).
+- **May:** `doors3_set_hold(ds, k, DOOR3_HELD_OPEN | DOOR3_HELD_SHUT | DOOR3_FREE)` holds a door whatever its key; a
+  door held shut is a wall to the walking map, mended with `doors3_relink`.
+- halls reads its lights, a switch, a lift, an area and their links from `halls/data/halls.level`: a closet behind a
+  switched door, store lights that come on when the room is entered, a lift to a lookout. The LINKS lab has every
+  source and target kind.
+- Migration: move a level's `link` lines to the form above and drop the game's own code that acted on them.
+
+## 0.159 (2026-12-19): sound at a point in the world
+
+- **Must:** `GameEvent.x` is gone. An event says where it happened with `place` (`core/events.h`): a sound on the screen
+  sets `.place = EVENT_PLACE_SCREEN, .screen_x = x`, one in the world `.place = EVENT_PLACE_WORLD, .at = point`. An
+  event that names no place is heard centred (a zero `x` used to mean the screen's left edge).
+- **May:** the hook `GAME_AUDIO_SCENE(world, &scene)` in `game/game_info.h` hands the mixer, once a tick, the listener
+  (position, forward, up, near and far distances; from the camera), an occluder and the level's reverb zones
+  (`AudioScene`, `audio/audio3d.h`). Sounds at world points are then faded with distance (1/d, reaching silence at the
+  far distance), panned at constant power from their bearing (a sound behind is a little quieter and duller), muffled
+  when the occluder says a wall is between (a low-pass and a level drop, glided so nothing clicks), and sent to the
+  room's reverb, whose zones crossfade as the listener moves. Playing sounds follow the listener as it turns. Without
+  the hook, or when it returns false, world sounds play centred.
+- **May:** looping and long sounds at a point have handles (`audio_move`, `audio_stop`, `audio_playing`); the maths is
+  on its own in `audio/sound3d.h`, the reverb in `audio/reverb.h`. A host's mixer does not place sounds yet.
+- halls and the starter name the hook; halls' shots, walkers, doors, pickups and blasts are heard where they are, and
+  the player's own news centred. The SOUND 3D lab shows emitters round the listener, a wall and a reverb zone.
+- Migration: replace each `.x = x` in a `GameEvent` as the Must line says. `GameEvent` grew, so a replay fingerprint
+  that hashes a World's bytes changes.
+
+## 0.158 (2026-12-19): pictures checked against approved ones
+
+- **May:** a game's `game.cmake` sets `PERDIA_GAME_PICTURES` (a views file, one view a line: `<name> <seconds>
+  [VARIABLE=value ...] [masked_rows=...]`) and `PERDIA_GAME_APPROVED` (the folder of its approved pictures, default
+  `approved`) to get the test `<id>.pictures` (labels slow and pictures): each view is rendered as a steady snapshot run
+  at 960 x 540, reduced to 192 x 108 and compared with `<approved>/<GPU backend>/<view>.png`, tile by tile on a 16 x 9
+  grid, by structure, light and colour under a tolerance (`core/picture_check.h`). A failure names the worst tiles and
+  writes a difference picture (approved, fresh with the changed tiles outlined, difference). Approving is a deliberate
+  step, `PERDIA_APPROVE=<view>|all ctest -R pictures`, and never follows from a failure. A backend with no approved set
+  is skipped; a missing picture in a set that exists fails.
+- **May:** `PERDIA_SNAP_STEADY=1` takes a snapshot run's stills on the game clock (each frame `1/PERDIA_SNAP_FPS` s,
+  `PERDIA_SNAP_AT` in game seconds), so the same run saves the same frames on any machine (`core/snap.h`).
+- **May:** `core/png_read.h` reads back the PNG files `core/png_write.h` makes.
+- The engine's own set is five labs' views and one of halls, in `tests/approved/`.
+- Migration: none.
+
+## 0.157 (2026-12-19): a figure's proportions, an armour pickup, a ranged walker that claws, turned lettering
+
+- **May:** `Props3Humanoid.build` (`Props3Proportions`: `upper_arm`, `forearm`, `thigh`, `shin`, `torso`, `head`,
+  `arm_width`, `leg_width`, `torso_width`, `shoulders`, `hips`; 0 or 1 is the standard figure) draws a lanky or a squat
+  figure from the same rig. The limbs' frames follow, and longer legs lift the hips so the feet stay on the ground.
+- **May:** `props3_armour` and `props3_armour_default` (`Props3Armour`) beside `props3_health` and `props3_ammo`.
+- **May:** a ranged walker kind (`fire_range` above 0) with `Walker3Config.claw_reach` and `claw_damage` closes on a
+  target that near and strikes it (`WALKER3_EV_HIT`) in place of firing, does not step back (`keep_distance`) while it
+  is there, and fires beyond; it leaves the claw only past 1.2 times `claw_reach`. Both attacks share the attack clock.
+  0 is no claw, as before.
+- **May:** `FontStyle.rotation` (radians, positive clockwise on the screen) turns a whole string about its anchor, its
+  lean and shadow with it; `font_styled_width` is of the unturned string.
+- `PERDIA_SAVE_DIR` is read as a home folder: the save goes in `<dir>/<org>/<app>/`. The comment in `core/app.h` and the
+  guide say so.
+- Migration: none (new fields; zero is the behaviour before).
+
+## 0.156 (2026-12-19): budgets as tests
+
+- **May:** `PERDIA_BUDGET=<ticks>` beside the variables that pick a scene (`PERDIA_SCENE`, `PERDIA_LAB`, a game's own
+  views) plays that scene hidden and unattended on a fixed clock (one tick a frame) and prints one `BUDGET <part> <value>`
+  line for each of its draw runs, vertices, lit-pass instances, vertices and lights, heap allocations, GPU memory in
+  total and by owner, and its times (`core/budget.h`). `tools/budgets.cfg` holds the limits of each named scene and
+  `tools/budget.py check` compares: a test for each scene (`ctest -R budget`) fails naming the part that grew, as
+  `scene part measured limit`. Counts and bytes are judged everywhere; times only on the machine the file names
+  (`PERDIA_BUDGET_MACHINE`, the tests labelled slow). `tools/budget.py record <build>` writes new limits with the file's
+  headroom, and is never run by a test. The scenes exist in a Debug or `PERDIA_MEDIA` build. docs/guide/08-testing.md,
+  "Budgets".
+- Migration: none.
+
+## 0.155 (2026-12-18): a game's own sounds on its front screens
+
+- **May:** the optional hook `GAME_SCREEN_TICK(int screen, float time, float dt, struct ScreenSounds *sounds)` is called
+  once a tick while a menu screen is up (never in play or the demo); it asks for sounds with
+  `screen_sounds_add(sounds, id, volume, pan)` (at most `SCREEN_SOUNDS_MAX` a tick), which the engine plays at the
+  settings' volume: a title's ambient stingers, a heartbeat in step with a drawn pulse. `time` is the draw hooks' clock
+  (`app->ui_time`), so sound and picture keep step. On leaving a screen no new sound starts; one playing finishes.
+  `app_screen_tick_hook_set`. Tests on the title: one call a tick, rising time, the sound reaching the mixer.
+- Migration: none.
+
+## 0.154 (2026-12-18): a screen's menu rows in a game's own style
+
+- **May:** a MENU part's `look` (`MenuLook`: `chosen`, `item`, `marker`; zero is the theme's) restyles one screen's menu;
+  `MENU_MARKER_NONE` and `UI_SELECT_NONE` draw no marker.
+- **May:** `screen_menu_rows(rows, max)` gives, while a screen is drawn, each row's band, label place, words and `chosen`
+  flag (0 otherwise), so a game's `GAME_SCREEN_DRAW` part can draw behind the chosen row; `screen_layout_rows` does the
+  same for a layout in hand.
+- **May:** the optional hook `GAME_SCREEN_ROW_DRAW(r, art, screen, const MenuRow *row, time)`: true when the game drew
+  the row's words itself, false to leave them to the engine; hit-testing, input and sounds stay the engine's.
+  `menu_draw_with`; lab `MENU ROWS`.
+- The controls and achievements screens draw their own rows and are not reached by `look` or the hook.
+- Migration: none.
+
+## 0.153 (2026-12-18): walkers forget stale map nodes
+
+- A walker's stored node numbers (its node, its goal, its wander node and next step) at or above the map's `node_count`,
+  or negative, are treated as no node, so a map rebuilt smaller or a snapshot restored onto a smaller map cannot be read
+  past its arrays; the walker finds its node again from where it stands. No change while the numbers are valid. Test
+  `test_stale_nodes_after_rebuild` (under ASan).
+- Migration: none.
+
+## 0.152 (2026-12-18): snapshots by live size; the walking map's search state on its own
+
+- **May:** `snap_set_add_live(set, name, data, size, live)` encodes only a block's front `live` bytes and the bound counts
+  only those; decoding writes them and zeroes the rest; the layout is still checked by `size`. A pool saved up to its
+  slots in use needs a buffer of its live size, not its whole size. Snapshot format 2.
+- **May:** the walking map's search state is `Nav3d.search`, one row per node, saved, reset or copied alone:
+  `nav3d_search_add`, `nav3d_search_restored` (checks the map's key and every number, and empties the state if they do
+  not match), `nav3d_search_reset`, `nav3d_search_copy`, `nav3d_map_key`; `nav3d_build_map` and `nav3d_build_map_begin`
+  build the map without touching the search state (`nav3d_build` empties it), for a load that builds the map after the
+  decode. A map of 1,520 nodes: the search state 73,064 bytes live, 36,836 encoded. Walkers and crowds behave the same
+  (a tick about 5 % slower with the new layout).
+- **Must:** code that reads Nav3d's search fields directly uses `n->search.<field>` (`flows[s][u]` is
+  `search.row[u].walk[s]`).
+- Migration: snapshots of format 1 are refused (`SNAP_MISMATCH`).
+
+## 0.151 (2026-12-18): walkers that pounce, bodies of their own size, walkers held and woken
+
+- **May:** a pounce for a walker kind (`Walker3Config.leap_min`, `leap_max` (0: none), `leap_rise`, `leap_crouch`,
+  `leap_height`, `leap_speed`, `leap_time`, `leap_reach`, `leap_below`, `leap_above`, `leap_damage`, `leap_recover`,
+  `leap_cooldown`, `leap_jitter`): state `WALKER3_LEAP` with `Walker3.leap_phase` (crouch, air, land), events
+  `WALKER3_EV_CROUCH`, `_LEAP`, `_BITE` (its damage) and `_LAND`. It flies against the level and a hit does not stop it in
+  the air. A body resting on the floor is lifted two trace epsilons before it springs, so it leaves the floor.
+- **May:** a body per kind (`body_half_width`, `body_height`) for the move, the separation and the default hit box;
+  `Walker3World.kind_nav[kind]` gives a kind its own walking map, each following the target on its own.
+- **May:** `walkers3_hold(ws, i, held)` keeps a walker in the pool but out of the tick, the separation and the targets
+  (`targets3_on_line` skips it); `walkers3_wake(ws, i)` sets it chasing.
+- Tests: a pounce crosses a gap and stops at a wall; a small kind passes a corridor a big one blocks; a held walker does
+  not move, separate or count as a target, and chases once woken. The walkers lab's crawler pounces. `LAB_STATE_BYTES` is 92 KB.
+- Migration: a table indexed by a walker state or event kind gains a row for `WALKER3_LEAP` and the four new events (all
+  at the end of their enums).
+
+## 0.150 (2026-12-18): the walking map mended round a door
+
+- **May:** `nav3d_relink_box(n, w, lo, hi)` remakes the walking map's links, cuts and edge flags in the columns round a
+  box, in build order, when a barrier there changes (a locked door opening or shutting); the nodes never change and a map
+  not built is left alone. The result is byte for byte a full rebuild's (test: six seeds, open and shut, overlapping and
+  border doors, moving slabs). A kept field that no walk crosses in those columns stays (and stays right); one that met
+  them is emptied, and a followed field restarts at once. On a 254 x 254 map (63,000 nodes): a full build 52 ms, a relink
+  0.04 ms (at worst 0.15), at -O2.
+- A wanderer whose next link was cut picks another step.
+- Migration: none; a game that rebuilt the whole map when a door changed calls this instead.
+
+## 0.149 (2026-12-18): models from glTF files, lit and bent on the GPU
+
+- **May:** `systems/gltf_read.h`: `gltf_model_load(&m, path)` / `gltf_model_read(&m, bytes, size)` read a glTF 2.0 file
+  (.glb, or .gltf with its buffers inside or beside it) into a `GltfModel` (parts with 32-bit indices, materials with
+  their decoded base colour picture, one skin's joints parents first, clips); `gltf_model_free`; `gltf_model_clip`,
+  `gltf_model_joint` find by name. Never fatal: false, logged, a zeroed model. Through cgltf 1.15 (MIT, vendored in
+  `src/third_party/cgltf.h`, THIRD-PARTY-NOTICES.md). Tests `engine.gltf_read`, `engine.gltf_samples`.
+- **May:** `render3d/depth3d_gltf.h`: `depth3_gltf_init(&g, d, &m)` makes a model's parts and materials on the lit pass
+  (textured models: lit, shadowed, culled); `depth3_gltf_draw(d, &g, &in)` draws a copy, any number a frame;
+  `depth3_gltf_release` before `depth3_shutdown`.
+- **May:** `systems/gltf_pose.h`: `gltf_pose_clip`, `gltf_pose_blend`, `gltf_pose_crossfade`, `gltf_pose_world`,
+  `gltf_pose_skin`, `gltf_matrix_point`: poses from clips (linear, step, cubic spline), pure and deterministic.
+  `depth3_gltf_put_pose` and `depth3_gltf_draw_posed` draw the skinned parts bent on the GPU. Test `engine.gltf_pose`.
+- **May:** `render3d/depth3d_model_skin.h`: any textured model may bend: `depth3_model_skin_init` (joints and weights
+  as a second vertex buffer), `depth3_model_draw_skinned(d, m, skin, mat, in, pose)` with a `skin3_put_pose` handle;
+  `depth3_model_vertex_skinned`, `depth3_model_skin_bounds`, `depth3_model_skin_weights`.
+- **May:** `skin3_put_pose` takes up to `SKIN3_MAX_POSE_BONES` (255) matrices (was `SKIN3_MAX_BONES`, 32); the frame's
+  rows go to the GPU even in a frame with no skinned figure.
+- **May:** `systems/gltf_write.h` writes TEXCOORD_0 (`uv`), a material a primitive (`materials`, `base_color[p]`,
+  `textured[p]` with one PNG `texture`), a skin (`skin`, `joints`, `joint[]`: JOINTS_0, WEIGHTS_0, inverse binds) and
+  clips (`clips`, `clip_name[]`, `channels`, `channel[]`); with none asked, the same bytes as before.
+  `systems/gltf_samples.h` writes a textured box and a two-joint bar with three clips; `tools/gltf_samples.c`
+  (`perdia_gltf_samples`) writes them, the build into `<build>/labs/models/`. Lab GLTF.
+- **Must:** code that fills a `GltfVertex` with a positional initialiser gives the new fields (`uv`, `joints`,
+  `weights`) or uses designated initialisers (else -Wmissing-field-initializers). `GltfDesc` is about 6.5 KB larger
+  (a writer about 88 KB): keep it static or on the heap if stack is tight.
+- Migration: otherwise none; the textured models' uniform block `Model` gained a sixth vec4 (`m_pose`), inside the
+  engine's own shaders.
+
+## 0.148 (2026-12-18): wanderers round corners again
+
+- Wanders follow the walking map's links node by node, a few metres ahead, keeping a met wall on the right, so a wanderer
+  goes round corners and through doorways; no search and no flood (a node lookup and at most two `nav3d_line` checks a
+  tick); a held-up wander turns back. Mends 0.142's "a wanderer no longer wanders round a corner". `engine.crowd3d`: 101 of
+  216 wanderers now reach another room (was 0), the longest stand 1.37 s (was 1.58), the same cost a tick (3.28 ms, Debug).
+  New test: a wanderer goes along an L-shaped corridor into the far room (8 of 8 seeds).
+- **Must:** a `wander_speed` or `speed` below the creep limit (about 1.24 m/s with the default tuning) is raised to
+  1.55 m/s: below it a walker only crept (0.2 m/s).
+- **May:** raise `wander_radius` (still 6 m from home) to let walkers roam a level.
+- `Walker3` is 16 bytes larger; `LAB_STATE_BYTES` is 88 KB.
+- Migration: raise a save version that holds pool bytes.
+
+## 0.147 (2026-12-18): a prop's tight shapes
+
+- **May:** `props3_<thing>_hulls(const Props3X *p, Vec3 base, float yaw, Brush3 *out, int max)`
+  (`render3d/props3d_hulls.h`) gives a prop's tight hulls as `Brush3` (material 0), from the same parameters it is drawn
+  with, for traces, shots and sight that stop at the prop's real shape rather than its clip box. It returns how many the
+  prop has (writing at most `max`; `PROPS3_HULLS_TYPICAL` is 32). Crate, barrel, panel, pillar, arch, lamp, console,
+  pipes, vent, locker, tank, ceiling light, railing, girder and truss, rubble and hull fragment; not doors, trees or rocks.
+  Test `test_props3d_hulls` draws each prop and checks every vertex lies in a hull (within 4 cm), so the hulls cannot
+  drift from the drawing unnoticed.
+- Migration: a game with its own copy of a prop's hull numbers can drop it for these.
+
+## 0.146 (2026-12-18): the screen tests no longer depend on the day
+
+- **May:** `app_today_set_fixed(yyyymmdd)` (`core/app.h`), for tests only, pins the date `app_today()` gives (0 gives the
+  clock back). The screen tests (`test_screens_menus`, `test_screens_pages`, `test_title`) pin 2026-12-04, so the Daily
+  mode's dated line no longer makes `screens_menus` fail as the days pass.
+- Migration: none.
+
+## 0.145 (2026-12-18): a yes/no question from the title, in the game's words
+
+- **May:** a title row's `GAME_FRONT_CHOSEN` answers `FRONT_ROUTE_ASK`; the new optional hook `GAME_FRONT_ASK(action,
+  FrontQuestion *q)` fills the question with `front_question_set(q, heading, line, note, yes_action)`. The slot screen's
+  overwrite panel shows it (`slot_list_ask`, `SLOT_LIST_ASK`): NO is chosen first; NO, Esc, BACK or a right click go back
+  to the title in one step; YES goes back to the title and takes `yes_action` as if its row had been chosen (the game's
+  `GAME_FRONT_CHOSEN` answers it with a route). Without the hook, or with an empty `line`, the choice is refused. Only
+  title rows can ask; `GAME_PLAY_LEAVES` answering ASK only leaves play.
+- `FRONT_ROUTE_COUNT` and `SlotList` grow by one value and one field.
+- Migration: none.
+
+## 0.144 (2026-12-18): read-only save slots; a menu row inserted anywhere
+
+- **May:** `save_slots_set_writable(&slots, writable)` after `save_slots_init`, with the `writable` the GAME_STARTED_UP
+  hook receives: a read-only set (`SaveSlots.read_only`) never writes or deletes (`save_slots_save` and
+  `save_slots_delete` return false); scanning and loading still work. Test `test_read_only`.
+- **May:** `front_menu_insert(m, index, words, value, action)` puts a row at `index` (clamped to 0..count), with the
+  limits of `front_menu_add`: a CONTINUE row first, for example. Test `test_insert`.
+- `PERDIA_SAVE_DIR` is documented as what it is: a home folder; the save goes in `<dir>/<org>/<app>/` (`kvfile.h`, `app.h`).
+- Migration: none; a new `SaveSlots` is writable as before.
+
+## 0.143 (2026-12-18): play can end at the title
+
+- **May:** `FRONT_ROUTE_TITLE` (`ui/front_menu.h`, named "TITLE SCREEN"): a game's `GAME_PLAY_LEAVES` hook answers it to say
+  play ends at the title (for example after a level's tally with no next level); a title row that answers it leaves the
+  player on the title with the select sound. Test `engine.front` covers the route and its name.
+- **Must:** a game whose own code switches over `FrontRoute` with no `default` gives `FRONT_ROUTE_TITLE` a case.
+- Migration: none for games without such a switch.
+
+## 0.142 (2026-12-18): crowds of walkers keep moving
+
+- **Must:** `NAV3D_FLOW_SLOTS` is 4 (was 6); under a budget, `nav3d_select` begins at most `NAV3D_NEW_SEARCHES` (1) new
+  searches a tick, so a pool's cost a tick is bounded.
+- **May:** `nav3d_follow` (called once a tick by `walkers3_tick`) keeps two fields for one moving target: chasers read the
+  newest whole field while the other is searched towards the target's new node; `nav3d_select_followed` gives a chaser the
+  newer one as soon as the search has reached it. Every chaser shares one search, however the target moves.
+- Wanderers pick only spots they can walk to in a straight line and give up a wander after 1 s without 0.2 m of progress.
+  Test `engine.crowd3d`: 216 wanderers by the walls and 40 chasers in 16 rooms; on 0.141 no chaser reached the target and
+  walkers stood for 8 s, now all 40 reach it, no walker stands longer than 1.6 s, and a tick costs 3.2 ms (was 8.4, Debug).
+- **May:** `walkers3_bound`; `targets3_on_line` tests each target's bounding sphere before its box: 256 lines over 320
+  targets in 1.8 ms (was 17.5, Debug), every answer checked against every box.
+- `DOORS3_EVENTS` is `2 * DOORS3_MAX` (a door makes at most two events a tick; a compile-time check and a worst-tick test).
+- `DEPTH3_MAX_LIGHTS` (16) only sizes `Depth3Scene`'s own array; `depth3_add_light` takes 4096 lights a frame. Only the sun
+  casts shadows: shadowed lamps would need cube or atlas shadow maps (not done).
+- Walkers play differently (straight wanders; chasers share one field): replays and saves holding pool bytes change.
+  `Walkers3` is about 4 KB larger; `LAB_STATE_BYTES` is 84 KB. Known: a wanderer no longer wanders round a corner.
+- Migration: a game chasing a moving target with `nav3d_select` uses `nav3d_follow` and `nav3d_select_followed`;
+  raise a save version that holds pool bytes.
+
+## 0.141 (2026-12-18): pools for large levels: 256 walkers, 512 pickups, 128 doors, 256 projectiles
+
+- **May:** the world toolset's fixed pools hold a level of 30 to 40 minutes: `WALKERS3_MAX` 256 (was 32),
+  `WALKERS3_EVENTS` 512 (was 64), `PICKUPS3_MAX` 512 (was 64), `PICKUPS3_EVENTS` 128 (was 32), `DOORS3_MAX` 128 (was 32),
+  `DOORS3_EVENTS` 128 (was 32), `PROJECTILES3_MAX` 256 (was 64), `UNITS3_MAX` 64 (was 16), `UNITS3_EVENTS` 128 (was 64),
+  `HAZARDS3_MAX` 256 (was 64) and `HAZARDS3_EVENTS` 256 (was 64). `TARGETS3_MAX` follows: 320, the units' numbers now
+  start at 256. The sizes stay compile-time constants, the same for every game: the engine is built once with every game
+  of a build, so a size chosen per game would give two layouts of one struct.
+- Each pool's struct grows with it (`sizeof(Walkers3)` about 77 KB, `sizeof(Doors3)` about 94 KB): keep the pools in the World, in
+  static memory, never on the stack. A game's own array sized by one of them (`Door3Body bodies[1 + WALKERS3_MAX]`)
+  grows too: about 9 KB on the stack.
+- `walkers3_separate` pairs only the living walkers (an index list first), in the same order as before, so a replay
+  plays the same; `hazards3_trace_box` makes a barrel into a brush only when the quick box test says the move may touch
+  it; the walking map's barriers (`nav3d_build`) cut links only in the columns round each barrier box, not over the
+  whole map for each one (the same links are cut).
+- Tests: `engine.walker3d` runs a full pool of walkers chasing round a wall (every SPOTTED event kept; the cost of a tick
+  printed), `engine.units3d` both target pools full (units ticking), `engine.doors3d`, `engine.hazards3d`, `engine.pickups3d` and
+  `engine.projectiles3d` their full pools ticking,
+  `engine.nav3d` checks the barrier cuts link by link against the map built without it. The labs' arena
+  (`LAB_STATE_BYTES`) is 80 KB (was 48 KB) for the walkers' lab.
+- Migration: none in the code (a game that names a unit's target number as `WALKERS3_MAX + i` keeps working). A save
+  file that holds target numbers, a pool's bytes or an array sized by one of these constants is not read by the new
+  build: such a game raises its save version.
+
+## 0.140 (2026-12-18): the GLOW row can be left off the settings screen
+
+- **May:** `#define GAME_SETTINGS_NO_BLOOM` in `game/game_info.h` (no function) leaves the GLOW row off the settings
+  screen, as `GAME_SETTINGS_NO_GRAPHICS`, `_NO_BACKGROUND` and `_NO_CRT` do their rows (`settings_rows`); the setting
+  behind it is held at its default, `bloom` true, whatever the save file says (`save_settings_hold`).
+  Test `engine.screens_menus` covers the row list and the held value when the switch is defined.
+- Migration: none.
+
+## 0.139 (2026-12-18): the brush grid takes levels of up to 8192 brushes
+
+- **May:** `BRUSHGRID3_MAX_BRUSHES` is 8192 (was 1024) and `BRUSHGRID3_REFS` 131072 (was 32768), so a level of 8192 brushes
+  over a 64 x 64 grid still builds. `BrushGrid3.first` is `Uint32` (offsets past 65535); brush numbers stay `Uint16`.
+  `sizeof(BrushGrid3)` is about 274 KB (was about 75 KB): keep it static or in the World, never on the stack.
+- `BrushSet3` is 1 KB and gains `words`, set by `brushset3_near` from the brush count; `brushset3_next` scans, and
+  `brushgrid3_gather` and `brushset3_near` clear and copy, only `(count + 63) / 64` words, so a small level pays nothing for it.
+  Test `engine.brush3d` has a level of 3000 boxes traced through the grid and by every brush.
+- Migration: none for games; a game that built a `BrushSet3` by hand and walked it with `brushset3_next` sets `words`
+  (or uses `brushset3_near`).
+
+## 0.138 (2026-12-15): many bodies on Kepler orbits, placed on the GPU, with their orbit lines
+
+- **May:** `render3d/kepler_cloud3d.h` (`KeplerCloud3`): up to some hundreds of thousands of bodies on two-body orbits
+  placed by a compute shader from the date, one `KeplerBody3` (48 bytes: the orbit's two axes, the mean anomaly at the epoch,
+  the mean motion, a brightness and a kind) each, and drawn as a point set through `kepler_cloud3_points`. `KeplerCloud3Look`
+  gives a palette by kind, a radius and a gain, and the brightness law (`slope`, `h_zero`, `least`, `most`). The date is
+  passed as two floats (high and low part) from a double, so a body keeps its place to about 4e-6 of its orbit's size.
+  Pure parts for the tests: `kepler_cloud3_body_ok`, `_pack`, `_date`, and the double-precision reference `_place_cpu`.
+- **May:** `render3d/kepler_lines3d.h` (`KeplerLines3`): up to 256 orbits of 8 to 8192 points each, filled from the orbit's
+  axes and drawn as lines (`kepler_lines3_points`); `kepler_lines3_half_pixels` gives a line's width on the screen.
+- **May:** `kepler_axes_from_elements` (`render3d/kepler.h`): the orbit's two axes from a semi-major axis, an eccentricity,
+  an inclination, a node and a pericentre, in astronomy's convention, turned into the caller's axes by an optional 3 x 3
+  matrix; `kepler_axes_at` gives the place at an eccentric anomaly.
+- **May:** point sets draw LINES: `Depth3Points.strip` joins runs of that many points and `.closed` closes each run
+  (shaders `engine_lines3d.vert` and `.frag`, in the same list, buffers, chunks and hooks as other point sets);
+  `depth3_points_segments` and `depth3_points_segment` mirror the shader's indexing for tests.
+- Lab KEPLER CLOUD (`labs/game/lab_kepler_cloud.c`); test `engine.kepler_cloud3d`, with the shader's maths compiled as C
+  against the double reference (all within 4e-6 of the orbit's size for e up to 0.99) and, in the lab, read back from the GPU.
+- Limits, on purpose: an orbit with e >= 0.99 is refused (`kepler_cloud3_body_ok`); a comet that eccentric is placed on the CPU,
+  in doubles, as its own set. The date is two floats, so the place of a body is a two-body orbit's, not a full ephemeris.
+- The internal block of a point set grew to 7 vec4s (112 bytes); `depth3_points_pack` takes the picture's height.
+- Migration: none for games (nothing a game supplies or calls changed).
+
+## 0.137 (2026-12-15): the host starter: a new project starts as a game or a viewer
+
+- **May:** the host starter (`host_starter/`): a blank start for a viewer on the host runtime: one object lit by a sun, an
+  orbit camera, a clock (Space pauses, `,` and `.` change the rate), a readout, the unattended runs `--check`,
+  `--frames` with `--snap`, and `--rec`, and a headless test of its pure part. It is built and tested in the engine's
+  default build, beside `view/` and `gen/`. Decided 2026-12-15: a new project starts as a game or as a viewer; this is the
+  second viewer project, so the engine offers both.
+- **May:** `tools/new_game.py --host` makes a viewer repository from the host starter (its `host.cmake`, `PERDIA_GAMES`
+  empty, viewer texts); `--science [PATH]` links PerDia Science into a game or a viewer, with a version check.
+- `tools/check_sizes.py` checks a project's `app/` folder too. `engine.new_game` builds a viewer (timeout 900 s).
+- Migration: none for games (nothing a game supplies or calls changed).
+
+## 0.136 (2026-12-15): the host kit: the pieces a host's world is made of
+
+- **May:** generic pieces a host builds its worlds from, each with a test linked with `perdia` alone and a lab:
+  - `render3d/orbitcam3d.h` (`OrbitCam3`): an orbit camera turned by a drag, the arrow keys and the wheel from a
+    `HostInput`; its axes are right-handed (x right, y up, z towards the eye: a mirrored `Basis3`), so a cross product
+    looks as on paper. Lab ORBIT CAMERA.
+  - `render3d/ballcam3d.h` (`BallCam3`): a camera that flies over a ball, in the ball's radii, by pose (the ground under
+    the eye, a heading, a height, a tilt), with a map's slide, turn and tilt, a wheel eased on a log scale, and flights
+    between poses; the eye is never under the surface. It stays apart from `planet_cam3d.h` (a map camera over a planet
+    in metres with a ground callback). Lab BALL CAMERA.
+  - `ui/ui_names.h` (`UiName`): names put on points of the world, chosen by rank, size on the picture and crowding,
+    with an arrow at the edge for those that ask, a fast thing's name held on a calm place of its path, and a name that
+    is a button. (`ui_label` was already a panel's text piece.) Lab NAMES.
+  - `render3d/smear3d.h` (`Smear3`): a body that moves many of its widths a frame is drawn as a streak of points along
+    its path with its light kept. Lab SMEARS.
+  - `render3d/material3d.h` (`MATERIAL3_*`): ten materials (woods, metals, enamel, rubber, a knurl, glass seen edge on)
+    baked in code with no seam. `materials3_load` loads them as the lit pass's surfaces 1 to 10, so a program that uses
+    them loads no surface set of its own. Lab MATERIALS.
+  - `render3d/glow3d.h`: one retained mesh each for points of light, lit balls and rods, drawn as instances (one pass a
+    program; released with the GPU).
+  - `audio/tone_note.h` (`TonePlayer`, `ToneNote`, `TonePartial`): a live tone source for a host's mixer: a note of pure
+    tones handed over each tick, with strikes, fades and glides and no click. Lab TONES.
+  - Narration: `audio/narration_name.h` (which clip belongs to a text: the FNV-1a hash of its screen text),
+    `audio/transcript.h` (the timed words of a clip, read from its JSON; a phrase found among them: cues) and
+    `audio/voice_pace.h` (a breath after each sentence, the voice held in the clip's own silence). Lab NARRATION.
+  - `tools/narration_bake.py`, with `narration_voice.py` and `narration_remote_worker.py`: the offline speech bake (a
+    program's list of texts in; Ogg clips, timed transcripts and a manifest out, each clip judged). Its records say
+    `group`; options `--group` and `--root`; a program names its own texts with `--program`.
+- **Fixed:** `transcript_from_text` left stray bytes after each word's end, so two states compared byte for byte differed.
+- Tests `engine.ui_names`, `.smear3d`, `.orbitcam3d`, `.ballcam3d`, `.tone_note`, `.material3d`, `.narration_text` (the
+  vectors in `tests/data/`) and `.narration_bake` (the tool held to the same vectors); labs NAMES (`ui`), SMEARS, ORBIT
+  CAMERA, BALL CAMERA, MATERIALS (`lit`), TONES, NARRATION (`sound`).
+- Known: the MATERIALS lab shows plain boards after a lab that loaded its own surfaces (the labs have no way to restore
+  another lab's set); a snapshot run's frames are too quick to show a smear, so the SMEARS lab's smearing is checked by
+  its self-check only (TECH_DEBT.md TD-055, TD-056).
+- Migration: none (all new).
+
+## 0.135 (2026-12-13): close-up ground detail in the nearest planet's frame
+
+- **Fixed:** with two planets drawn, the close-up ground detail used the frame of the last one drawn, so the near
+  planet's ground was detailed in the other's frame: every face read as a cliff (bare rock with strata) and, when the
+  other planet moved, the bands slid every frame. Each planet now offers its frame and `depth3_ground_choose`, once a
+  frame, keeps the one whose ground is nearest the eye; one planet works as before.
+- **Must** (only for a game that calls it directly): `depth3_ground_place` takes the planet's radius after its centre.
+  `planet3_draw` calls it for every planet, so a game that draws planets through `planet3_draw` changes nothing.
+- Test `test_nearest_planet` in `test_depth3d_ground`.
+
+## 0.134 (2026-12-13): lakes in fresh water's colours
+
+- **May:** raised water (lakes) has colours of its own: `Depth3Sea.lake_shallow`, `lake_deep`, `lake_colour_depth` and
+  `lake_clarity` (fresh-water defaults: olive shallows, dark blue-green deep water, the bed seen through about 5 m). They
+  take over from the sea's over the same 0.5 m of water level that calms the waves, so a lake meets the sea without a
+  seam. `depth3_sea_raised` also returns the blended colours. Migration: none (`depth3_sea_default` fills them; a game
+  that builds a `Depth3Sea` by hand sets them).
+
+## 0.133 (2026-12-13): a host's water level: lakes above the sea
+
+- **May:** a planet's ground can carry water above the sea's level. `Planet3Sample.water` (metres above the sea; default 0 = the
+  sea, NaN refused) goes to the new `Depth3Vertex.water`, and the sea's shading draws everything below that level as under
+  water: the bed seen through it, its colour by depth, the shore wet. Over raised water the surface is drawn per pixel with
+  waves placed where the line of sight meets the flat water, so no mesh is needed and any number of lakes at different
+  levels draw together, from orbit to the shore. Lakes are calm: `Depth3Sea.raised_waves` (the share of the sea's wave
+  slope kept) and no surf or crest foam (`depth3_sea_raised`). A game with no sea drawn has no lakes.
+- New pure helper `depth3_sea_surface_point`; lab PLANET LAKE (a lake 392 m up; FIRE changes the sun, ALT removes the water
+  to show the basin); tests in `test_depth3d_sea` and `test_planet3d`.
+- Cost: `Depth3Vertex` is 52 bytes (was 48), 8 % more vertex memory; a planet patch is 63 KB on the GPU (was 58).
+- Migration: `Depth3Vertex` has a 13th float, `water` (0: the sea); a positional initialiser adds `0.0f`;
+  `depth3_sea_handover` takes the water's level as a 4th argument.
+
+## 0.132 (2026-12-09): volumes lit, coloured and marched at lower resolution
+
+- **May:** a volume can be a LIT MEDIUM (`DEPTH3_VOLUME_MEDIUM`): single scattering of the sun and up to three lamps,
+  Henyey-Greenstein phase, its own shadow through a light texture a compute shader refills each frame, and light
+  shafts from the scene's shadow maps (fog, mist, a lit drop). Media take no share of the scene's shadow strength.
+- **May:** a colour ramp for one-number fields (sign allowed), so a compute shader can write an orbital's density each
+  frame; marching at one pixel in 2x2 or 4x4 with a depth-aware upsample; up to 8 volumes a frame.
+- CPU reference of the optics (`depth3d_volume_optics.c`) held to closed forms in `test_depth3d_volume`; lab VOLUME
+  LIGHT. At 4K on an RX 7900 XT a screen-filling medium costs about 2.8 ms marched at 2x2.
+- Migration: none (new fields zero = the old behaviour).
 
 ## 0.131 (2026-12-09): air in any unit of length
 

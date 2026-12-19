@@ -11,7 +11,7 @@
 
 ## About
 
-A level of brushes (physics/brush3d.h) may have hundreds of them, and a game traces many boxes a tick (the player, every monster's moves and looks). Testing every brush each time is slow. A BRUSH GRID lays squares over the level seen from above; each square lists the brushes over it. A trace gathers the brushes listed in the squares its move covers into a SET (one bit per brush: a brush listed in several squares is still tested once) and tests those, in brush order, as a loop over all of them would: the same results, only quicker.
+A level of brushes (physics/brush3d.h) may have thousands of them, and a game traces many boxes a tick (the player, every monster's moves and looks). Testing every brush each time is slow. A BRUSH GRID lays squares over the level seen from above; each square lists the brushes over it. A trace gathers the brushes listed in the squares its move covers into a SET (one bit per brush: a brush listed in several squares is still tested once) and tests those, in brush order, as a loop over all of them would: the same results, only quicker.
 
 ```text
 - Built once the brushes stand (brushgrid3_build). Brushes added after
@@ -25,7 +25,7 @@ A level of brushes (physics/brush3d.h) may have hundreds of them, and a game tra
 - Heights are not looked at: a square lists every brush above or below.
 ```
 
-Fixed arrays, no allocation: a BrushGrid3 is about 75 KB, so a game keeps one inside its level (static or in the World), not on the stack. At most BRUSHGRID3_MAX_BRUSHES brushes: brushes past that are never in a set (a game with more brushes must not use a grid).
+Fixed arrays, no allocation: a BrushGrid3 is about 274 KB, so a game keeps one inside its level (static or in the World), not on the stack. At most BRUSHGRID3_MAX_BRUSHES (8192) brushes: brushes past that are never in a set (a game with more brushes must not use a grid). A set (BrushSet3, 1 KB) is cleared and walked only as far as the brushes there are, so a small level pays nothing for the room a big one has.
 
 The lists are packed one after another: square s's brushes are refs[first[s]] .. refs[first[s + 1] - 1].
 
@@ -57,17 +57,18 @@ The grid's fixed sizes (they set sizeof(BrushGrid3)).
 ```c
 enum {
     BRUSHGRID3_SIDE = 64,            /* at most this many squares along each axis */
-    BRUSHGRID3_REFS = 32768,         /* at most this many listings in all (more: the grid stays unbuilt) */
-    BRUSHGRID3_MAX_BRUSHES = 1024,   /* brushes a set can hold */
+    BRUSHGRID3_REFS = 131072,        /* at most this many listings in all (more: the grid stays unbuilt) */
+    BRUSHGRID3_MAX_BRUSHES = 8192,   /* brushes a set can hold (brush numbers are stored in 16 bits) */
 };
 ```
 
 ### `BrushSet3`
 
-A set of brushes, one bit each: brush i is bit i % 64 of bits[i / 64].
+A set of brushes, one bit each: brush i is bit i % 64 of bits[i / 64]. Only the first 'words' words are meaningful (brushset3_near sets it from the brush count); the rest are never read. A zeroed set is empty.
 
 ```c
 typedef struct BrushSet3 {
+    int    words;
     Uint64 bits[BRUSHGRID3_MAX_BRUSHES / 64];
 } BrushSet3;
 ```
@@ -83,7 +84,7 @@ typedef struct BrushGrid3 {
     float  x0, z0;                      /* the corner of square (0, 0) */
     float  cell;                        /* metres a square's side */
     int    side_x, side_z;              /* squares along x and z */
-    Uint16 first[BRUSHGRID3_SIDE * BRUSHGRID3_SIDE + 1];   /* square s's listings start at refs[first[s]] */
+    Uint32 first[BRUSHGRID3_SIDE * BRUSHGRID3_SIDE + 1];   /* square s's listings start at refs[first[s]] */
     Uint16 refs[BRUSHGRID3_REFS];       /* brush numbers */
     Uint64 wide[BRUSHGRID3_MAX_BRUSHES / 64];   /* a bit per brush: in every set */
 } BrushGrid3;
@@ -91,7 +92,7 @@ typedef struct BrushGrid3 {
 
 ### `brushgrid3_build`
 
-Indexes brushes[0 .. count - 1] into '\*g' (the caller's; overwritten). 'brushes' is read during the call only. Leaves the grid unbuilt (every brush tested) when there are none, more than BRUSHGRID3_MAX_BRUSHES, or more listings than BRUSHGRID3_REFS. On purpose, not for two threads at once: it sorts and counts in 'static' scratch arrays of its own (36 KB, too big for the stack of a small thread), as a level is built once, on one thread, before play. The traces and gathers after it only read and are safe.
+Indexes brushes[0 .. count - 1] into '\*g' (the caller's; overwritten). 'brushes' is read during the call only. Leaves the grid unbuilt (every brush tested) when there are none, more than BRUSHGRID3_MAX_BRUSHES, or more listings than BRUSHGRID3_REFS. On purpose, not for two threads at once: it sorts and counts in 'static' scratch arrays of its own (64 KB, too big for the stack of a small thread), as a level is built once, on one thread, before play. The traces and gathers after it only read and are safe.
 
 ```c
 void brushgrid3_build(BrushGrid3 *g, const Brush3 *brushes, int count);
@@ -99,7 +100,7 @@ void brushgrid3_build(BrushGrid3 *g, const Brush3 *brushes, int count);
 
 ### `brushgrid3_gather`
 
-The brushes that may touch the box 'lo'..'hi' (any heights), out of 'count' brushes now: their bits in 'set' (an array of the caller's of BRUSHGRID3_MAX_BRUSHES / 64 words, such as a BrushSet3's bits; all of it is overwritten). False, and 'set' untouched, when the grid is not built or the box covers much of it: then the caller tests every brush (brushset3_near does that for you).
+The brushes that may touch the box 'lo'..'hi' (any heights), out of 'count' brushes now: their bits in 'set' (an array of the caller's of BRUSHGRID3_MAX_BRUSHES / 64 words, such as a BrushSet3's bits; the first (count + 63) / 64 words are overwritten, the rest left alone). False, and 'set' untouched, when the grid is not built or the box covers much of it: then the caller tests every brush (brushset3_near does that for you).
 
 ```c
 bool brushgrid3_gather(const BrushGrid3 *g, int count, Vec3 lo, Vec3 hi, Uint64 *set);
@@ -107,7 +108,7 @@ bool brushgrid3_gather(const BrushGrid3 *g, int count, Vec3 lo, Vec3 hi, Uint64 
 
 ### `brushset3_near`
 
-As brushgrid3_gather, but always fills the set: with every brush when the grid cannot say. '\*s' is the caller's (a local: 128 bytes).
+As brushgrid3_gather, but always fills the set: with every brush when the grid cannot say. '\*s' is the caller's (a local: 1 KB, only as much of it as 'count' needs is touched).
 
 ```c
 void brushset3_near(const BrushGrid3 *g, int count, Vec3 lo, Vec3 hi, BrushSet3 *s);

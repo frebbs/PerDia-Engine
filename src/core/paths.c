@@ -23,3 +23,10 @@ bool asset_path(char *out, size_t size, const char *relative)
     }
     return true;
 }
+
+bool asset_path_any(char *out, size_t size, const char *path)
+{
+    const bool absolute = path[0] == '/' || path[0] == '\\' || (path[0] != '\0' && path[1] == ':');
+    if (!absolute) return asset_path(out, size, path);
+    return SDL_strlcpy(out, path, size) < size;
+}

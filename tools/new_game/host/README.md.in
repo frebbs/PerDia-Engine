@@ -1,0 +1,63 @@
+<!-- README.md: laid out to PerDia Engine's docs/README_STANDARD.md. Every line marked
+     YOUR VIEWER is a placeholder to replace; remove each mark once its part is written. -->
+
+<h1 align="center">@NAME_SPACED@</h1>
+
+<p align="center"><b>YOUR VIEWER: the tagline</b><br>YOUR VIEWER: one sentence saying what it shows.</p>
+
+<!-- YOUR VIEWER: the hero clip, once there is one (docs/media/@ID@.webp, made by the engine's
+     tools/capture_media.py from docs/media/shots.cfg, a host's args: lines):
+<p align="center">
+  <img src="docs/media/@ID@.webp" alt="What happens in the clip, in one sentence" width="800"><br>
+  <sub>A caption: what to look at.</sub>
+</p>
+-->
+
+<p align="center"><sub>C17 &middot; SDL3 &middot; SDL_GPU on Vulkan &middot; Linux &middot; built on PerDia Engine</sub></p>
+
+---
+
+YOUR VIEWER: what it shows, ABOUT.md's first paragraph word for word.
+
+## ▸ Controls
+
+YOUR VIEWER: ABOUT.md's controls paragraph, then a table of every key.
+
+| Key | What it does |
+|---|---|
+| YOUR VIEWER | |
+
+Esc quits.
+
+## ▸ Build from source
+
+@NAME@ needs **PerDia Engine @ENGINE_VERSION@ or later**, in a folder `perdia-engine` beside this one (or named with
+`-DPERDIA_ENGINE_DIR=`). Requirements: Linux, CMake 3.26+, a C17 compiler, SDL3, Python 3, `glslc` or
+`glslangValidator`, Ninja.
+
+```sh
+cmake -S . -B build-release -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build-release
+./build-release/@ID@/@EXE@
+```
+A Debug build (`cmake --preset debug`, into `build/`) has ASan and UBSan (`-DPERDIA_SANITIZE=OFF` turns them off; on macOS they are off unless `-DPERDIA_SANITIZE=ON`).
+CLion opens the folder as it is.
+
+## ▸ For developers
+
+`ctest --test-dir build --output-on-failure` runs the viewer's own tests; `@EXE@ --help` lists the unattended runs
+(`--check`, `--frames` with `--snap`, `--rec`).
+
+| Document | What it holds |
+|---|---|
+| [DESIGN.md](DESIGN.md) | What the viewer is |
+| [CHANGELOG.md](CHANGELOG.md) | What each version changes |
+| [TECH_DEBT.md](TECH_DEBT.md) | Shortcuts taken knowingly |
+| [ENGINE_CANDIDATES.md](ENGINE_CANDIDATES.md) | What should move into the engine |
+| [CLAUDE.md](CLAUDE.md) | The working rules of this repository |
+
+## ▸ Sources, licence and credits
+
+YOUR VIEWER: the data and papers it rests on, each with its licence or terms. No licence has been chosen yet; until a
+`LICENSE` file is added, no one else may use the code. Built on
+[PerDia Engine](https://github.com/frebbs/PerDia-Engine).

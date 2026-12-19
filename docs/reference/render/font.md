@@ -93,6 +93,7 @@ FontStyle title = font_style(VECFONT_DISPLAY, GOLD);
 title.color_low = ORANGE;       // a gradient, top to bottom
 title.weight    = 1.8f;         // bold
 title.slant     = 0.2f;         // italic
+title.rotation  = -0.1f;        // the whole line tipped up to the right
 title.shadow    = (Color){ 0.0f, 0.0f, 0.0f, 0.7f };
 font_draw_styled(r, "PERDIA", vec2(960.0f, 200.0f), 72.0f, FONT_ALIGN_CENTER, &title);
 ```
@@ -106,6 +107,7 @@ typedef struct FontStyle {
     Color color_low;       /* the colour at the baseline and below; alpha 0: one colour, no gradient */
     float weight;          /* the strokes' thickness, as a multiple of the face's own; 0 or less: 1 */
     float slant;           /* lean to the right: a point 'h' above the baseline moves slant * h; 0 upright, 0.2 italic */
+    float rotation;        /* the whole string turned about 'pos' (the point it is aligned to), in radians; positive turns clockwise on the screen; 0: upright. The lean is turned with it, and so is a shadow. The width font_styled_width gives is of the unturned string */
     float glow;            /* the colour's brightness: above 1 it blooms in the scene. 0: the usual (NEON_INTENSITY in the scene, 1 in an interface layer, where nothing blooms) */
     float spacing;         /* extra room after each glyph, in grid units (a glyph is up to 4 wide); may be negative */
     bool  round;           /* strokes with ROUND ends (render/layer.h: renderer_capsule), so curves made of short strokes and bold corners join smoothly: for the round face, for big or bold text. false: square ends, the arcade look, exactly as font_draw_face_text draws */

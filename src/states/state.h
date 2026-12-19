@@ -88,6 +88,11 @@ typedef struct StateStack {
 /* Each state's definition, in its own .c file. 'extern' says "this exists,
  * defined elsewhere": the linker connects it. */
 extern const StateDef STATE_DEF_TITLE;
+
+/* Takes a title action as if its row had been chosen (its route followed,
+ * its sound played): for a state that was opened over the title and has
+ * been popped, such as the answer YES of a question (states/slots.c). */
+void title_do_action(struct App *app, int action);
 extern const StateDef STATE_DEF_PLAY;
 extern const StateDef STATE_DEF_PAUSE;
 extern const StateDef STATE_DEF_SETTINGS;

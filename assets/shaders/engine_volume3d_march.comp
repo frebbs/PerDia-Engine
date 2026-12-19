@@ -1,0 +1,63 @@
+// assets/shaders/engine_volume3d_march.comp: a volume marched at a lower
+// resolution (render3d/depth3d_volume.h, "RESOLUTION";
+// render3d/depth3d_volume_compute.c)
+//
+// One thread a pixel of the marched grid (the picture over the scale, 2 or
+// 4; groups of 8 x 8). Each stands for a block of scale x scale pixels and
+// marches ONE of them: the farthest solid of the block on the black squares
+// of a checkerboard, the nearest on the white, so that beside an edge both
+// sides have a marched pixel for the upsample (engine_volume3d_up.frag) to
+// choose from. The ray is that pixel's own (the camera's forward + x right +
+// y up, each over its scale), cut off at its solid (the opaque picture's
+// alpha: near / ahead, 0 for nothing), and the march is
+// engine_volume3d_march.glsl's, as the pixel shader's. Writes the result
+// (premultiplied light, cover) and the depth it was marched to.
+#version 450
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+
+layout(set = 0, binding = 0) uniform sampler2D scene_map;          // the opaque picture: alpha is each pixel's depth
+layout(set = 0, binding = 1) uniform sampler3D volume_map;
+layout(set = 0, binding = 2) uniform sampler3D light_map;
+layout(set = 0, binding = 3) uniform sampler2DShadow shadow_map;
+layout(set = 1, binding = 0, rgba16f) uniform writeonly image2D low_out;
+layout(set = 1, binding = 1, r32f) uniform writeonly image2D low_depth;
+
+#define VOLUME_UNIFORM_SET 2
+#include "engine_volume3d_block.glsl"
+#include "engine_volume3d_march.glsl"
+
+void main()
+{
+    ivec2 id = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(id, ivec2(grid.zw)))) return;
+    int scale = int(kind.w);
+    ivec2 full = ivec2(grid.xy);
+    bool farthest = ((id.x + id.y) & 1) == 0;
+    ivec2 pick = min(id * scale, full - 1);
+    float pick_d = texelFetch(scene_map, pick, 0).a;
+    for (int y = 0; y < scale; y++) {
+        for (int x = 0; x < scale; x++) {
+            ivec2 p = min(id * scale + ivec2(x, y), full - 1);
+            float d = texelFetch(scene_map, p, 0).a;   // larger is nearer; 0: nothing, the farthest of all
+            if (farthest ? d < pick_d : d > pick_d) {
+                pick = p;
+                pick_d = d;
+            }
+        }
+    }
+    // The picked pixel's ray: x and y -1..1 across the picture (y up, the picture's rows run down).
+    vec2 ndc = vec2((float(pick.x) + 0.5) / grid.x * 2.0 - 1.0, 1.0 - (float(pick.y) + 0.5) / grid.y * 2.0);
+    vec3 ray = cam_forward.xyz + ndc.x * cam_right.xyz + ndc.y * cam_up.xyz;   // 1 along forward
+    float ray_len = length(ray);
+    vec3 dir = ray / ray_len;
+    vec3 eye = eye_time.xyz;
+    vec4 result = vec4(0.0);
+    vec3 o, s;
+    float t0, t1;
+    if (volume_ray(eye, dir, o, s, t0, t1)) {
+        if (pick_d > 0.0) t1 = min(t1, cam_right.w / pick_d * ray_len);   // the solid: 'ahead' = near / depth
+        if (t1 > t0) result = volume_march(o, s, eye, dir, t0, t1, volume_dither(vec2(id)));
+    }
+    imageStore(low_out, id, result);
+    imageStore(low_depth, id, vec4(pick_d));
+}

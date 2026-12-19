@@ -305,11 +305,11 @@ static void draw_hud(const LabStreets *s, Renderer *r, bool drawn)
     renderer_rect(r, vec2((float)GAME_WIDTH * 0.5f, HUD_Y + HUD_STEP), (float)GAME_WIDTH, HUD_STEP * 3.4f, (Color){ 0, 0, 0, 0.5f });
     snprintf(line, sizeof line, "%s %02d:%02d  DRIVING %d OF %d  PARKED %d  WALKING %d  STEP %.2f MS  FRAME %.0f MS", s->night ? "NIGHT" : "DAY",
              minutes / 60, minutes % 60, ts->driving, ts->target, ts->parked, ts->walking, (double)g_step_ms, (double)g_frame_ms);
-    font_draw_text(r, drawn ? line : "NO LIT PASS HERE (NO GPU): NOTHING 3D IS DRAWN", vec2(HUD_X, HUD_Y), HUD_SIZE, FONT_ALIGN_LEFT, HUD_TEXT);
+    lab_text(r, drawn ? line : "NO LIT PASS HERE (NO GPU): NOTHING 3D IS DRAWN", vec2(HUD_X, HUD_Y), HUD_SIZE, FONT_ALIGN_LEFT, HUD_TEXT);
     snprintf(line, sizeof line, "DRAWN: VEHICLES %d (%d FULL)  PEOPLE %d (%d FULL)  LIGHTS %d  CROSSING %d", cs->vehicles, cs->vehicles_full,
              cs->people, cs->people_full, cs->lights, ts->claims);
-    if (drawn) font_draw_text(r, line, vec2(HUD_X, HUD_Y + HUD_STEP), HUD_SIZE, FONT_ALIGN_LEFT, HUD_TEXT);
-    font_draw_text(r, "ALT: DAY / NIGHT   FIRE: AGAIN   LOOK: TURN   W S: FASTER, SLOWER", vec2(HUD_X, HUD_Y + HUD_STEP * 2.0f), HUD_SIZE,
+    if (drawn) lab_text(r, line, vec2(HUD_X, HUD_Y + HUD_STEP), HUD_SIZE, FONT_ALIGN_LEFT, HUD_TEXT);
+    lab_text(r, "ALT: DAY / NIGHT   FIRE: AGAIN   LOOK: TURN   W S: FASTER, SLOWER", vec2(HUD_X, HUD_Y + HUD_STEP * 2.0f), HUD_SIZE,
                    FONT_ALIGN_LEFT, HUD_DIM);
 }
 

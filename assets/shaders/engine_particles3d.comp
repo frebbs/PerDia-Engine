@@ -1,0 +1,154 @@
+// =============================================================================
+// assets/shaders/engine_particles3d.comp: the particles' frame on the GPU
+// (render3d/depth3d_particles.h)
+//
+// ONE THREAD A PARTICLE of the ring's live stretch (ring.y of them, the
+// oldest first, from slot ring.x), once a frame, between the opaque pass and
+// the blended one. Each thread:
+//   1. loads its particle (four vec4: place and age, velocity and life, tint,
+//      kind / seed / size);
+//   2. if it is one of the frame's NEW particles (the last ring.z of the
+//      stretch), finds its emission in the frame's list (a binary search by
+//      each one's first number) and makes it there (p3_spawn), to be stepped
+//      from the tick it was born in;
+//   3. steps it the frame's ticks (plan.x, the game's fixed tick each:
+//      p3_move), and after each step, if it went into what the picture shows
+//      (the scene copy's alpha: each pixel's depth), bounces it or kills it
+//      as its kind says;
+//   4. stores it, and writes the blended quad it is drawn as this frame
+//      (p3_instance) at its place in the stretch, so the quads are in the
+//      ring's order: the oldest drawn first.
+// The sums are in engine_particles3d.glsl, which the engine also compiles as
+// C (the CPU reference). The particles' numbers come from a hash of their
+// emission's seed and their own number: no state, no atomics, the same
+// particles whatever order the threads run in.
+// =============================================================================
+#version 450
+#extension GL_GOOGLE_include_directive : require
+layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
+
+#include "engine_particles3d.glsl"
+
+// The opaque picture, one sample a pixel: its alpha is the scene's depth (near / distance ahead; 0: nothing there).
+layout(set = 0, binding = 0) uniform sampler2D scene_map;
+// The kinds (eight rows each, from row 0) and the frame's emissions (seven rows each, from row plan.z).
+layout(std430, set = 0, binding = 1) readonly buffer Params { vec4 prm[]; };
+// The pool (four rows a particle, by slot) and the quads (five rows each, by place in the stretch).
+layout(std430, set = 1, binding = 0) buffer Pool { vec4 pool[]; };
+layout(std430, set = 1, binding = 1) buffer Quads { vec4 quad[]; };
+
+// Depth3ParticlesUniforms in render3d/depth3d_particles_internal.h (std140: every row a vec4).
+layout(set = 2, binding = 0) uniform Particles {
+    vec4  eye_near;   // xyz: the eye, w: the near plane
+    vec4  right_sx;   // xyz: the camera's right, w: its scale (depth3_view_projection's)
+    vec4  up_sy;      // xyz: its up, w: its scale
+    vec4  fwd_dt;     // xyz: its forward, w: the tick, seconds
+    vec4  frame;      // x, y: the scene copy's width and height, z: seconds from the last tick to the moment drawn (-dt..0), w: 1 to collide
+    uvec4 ring;       // x: the stretch's first slot, y: its particles, z: of them new this frame, w: the pool's slots
+    uvec4 plan;       // x: ticks to step, y: emissions, z: their first row, w: unused
+};
+
+const uint KIND_ROWS = 8u;       // DEPTH3_PARTICLES_KIND_ROWS
+const uint EMIT_ROWS = 7u;       // DEPTH3_PARTICLES_EMIT_ROWS
+const uint KINDS = 64u;          // DEPTH3_PARTICLES_KINDS
+const float HIT_PASS = 0.0;      // Depth3ParticleHit
+const float HIT_DIE = 2.0;
+const float THICKNESS = 0.3;     // DEPTH3_PARTICLES_THICKNESS: metres behind a solid that still count as hitting it
+
+// The emission new particle j (0 .. ring.z - 1) belongs to: the last whose first number is at or below j.
+uint find_emission(uint j)
+{
+    uint lo = 0u, hi = plan.y - 1u;
+    while (lo < hi) {
+        uint mid = (lo + hi + 1u) / 2u;
+        if (floatBitsToUint(prm[plan.z + mid * EMIT_ROWS + 5u].x) <= j) lo = mid; else hi = mid - 1u;
+    }
+    return lo;
+}
+
+// The world point the picture shows at pixel 'px' (clamped to the picture), or w 0 where it shows nothing.
+vec4 scene_point(ivec2 px)
+{
+    ivec2 size = ivec2(frame.xy);
+    px = clamp(px, ivec2(0), size - 1);
+    float depth = texelFetch(scene_map, px, 0).a;
+    if (depth <= 0.0) return vec4(0.0);
+    vec3 p = p3_unproject(float(px.x) + 0.5, float(px.y) + 0.5, eye_near.w / depth, eye_near, right_sx, up_sy, fwd_dt,
+                          frame.x, frame.y);
+    return vec4(p, 1.0);
+}
+
+// After a step from 'back': into a solid the picture shows? Then bounced off it, or killed (kind row 2: friction, hit).
+P3State collide(P3State s, vec3 back, vec4 k1, vec4 k2)
+{
+    if (k2.y == HIT_PASS) return s;
+    vec3 now = p3_project(s.pos, eye_near, right_sx, up_sy, fwd_dt, frame.x, frame.y);
+    vec3 was = p3_project(back, eye_near, right_sx, up_sy, fwd_dt, frame.x, frame.y);
+    // Out of the picture or behind the eye: nothing is known there, it flies on.
+    if (now.z <= eye_near.w || was.z <= eye_near.w || now.x < 0.0 || now.y < 0.0 || now.x >= frame.x || now.y >= frame.y) return s;
+    ivec2 px = ivec2(now.xy);
+    float depth = texelFetch(scene_map, px, 0).a;
+    if (depth <= 0.0) return s;
+    float speed = length(s.vel);
+    if (!p3_hits(was.z, now.z, eye_near.w / depth, max(THICKNESS, 2.0 * speed * fwd_dt.w))) return s;
+    if (k2.y == HIT_DIE) {
+        s.age = s.life;
+        return s;
+    }
+    vec4 c = scene_point(px);
+    vec4 l = scene_point(px + ivec2(-1, 0)), r = scene_point(px + ivec2(1, 0));
+    vec4 u = scene_point(px + ivec2(0, -1)), d = scene_point(px + ivec2(0, 1));
+    // A neighbour with nothing behind it stands in as the middle itself (the other side is then chosen).
+    vec3 n = p3_normal(c.xyz, l.w > 0.0 ? l.xyz : c.xyz + (c.xyz - r.xyz), r.w > 0.0 ? r.xyz : c.xyz + (c.xyz - l.xyz),
+                       u.w > 0.0 ? u.xyz : c.xyz + (c.xyz - d.xyz), d.w > 0.0 ? d.xyz : c.xyz + (c.xyz - u.xyz), eye_near.xyz);
+    return p3_bounce(s, back, n, k1.w, k2.x);
+}
+
+void main()
+{
+    uint k = gl_GlobalInvocationID.x;
+    if (k >= ring.y) return;
+    uint slot = (ring.x + k) % ring.w;
+    uint at = slot * 4u;
+    P3State s;
+    s.pos = pool[at].xyz;
+    s.age = pool[at].w;
+    s.vel = pool[at + 1u].xyz;
+    s.life = pool[at + 1u].w;
+    vec4 tint = pool[at + 2u];
+    vec4 extra = pool[at + 3u];   // x: kind, y: seed, z: size
+    s.seed = extra.y;
+    uint first_step = 0u;
+    uint fresh = ring.y - ring.z;   // the stretch's first new particle
+    if (k >= fresh && plan.y > 0u) {
+        uint j = k - fresh;
+        uint e = plan.z + find_emission(j) * EMIT_ROWS;
+        uvec4 ids = floatBitsToUint(prm[e + 5u]);     // x: its first number, y: count, z: kind, w: the tick of the frame it is born in
+        uvec4 ids2 = floatBitsToUint(prm[e + 6u]);    // x: its seed, y: the number of its first particle
+        vec4 k2 = prm[ids.z * KIND_ROWS + 2u];
+        s = p3_spawn(prm[e], prm[e + 1u], prm[e + 2u], prm[e + 3u], k2.z, k2.w, ids2.x, ids2.y + (j - ids.x));
+        tint = prm[e + 4u];
+        extra = vec4(float(ids.z), s.seed, prm[e + 2u].z, 0.0);
+        first_step = ids.w;
+    }
+    uint kind = min(uint(extra.x), KINDS - 1u) * KIND_ROWS;
+    vec4 k0 = prm[kind], k1 = prm[kind + 1u], k2 = prm[kind + 2u];
+    for (uint i = first_step; i < plan.x; i++) {
+        if (!(s.age < s.life)) break;
+        vec3 back = s.pos;
+        s = p3_move(s, k0, k1, fwd_dt.w);
+        if (frame.w > 0.5) s = collide(s, back, k1, k2);
+    }
+    pool[at] = vec4(s.pos, s.age);
+    pool[at + 1u] = vec4(s.vel, s.life);
+    pool[at + 2u] = tint;
+    pool[at + 3u] = extra;
+    P3Instance q = p3_instance(s, tint, extra.z, prm[kind + 3u], prm[kind + 4u], prm[kind + 5u], prm[kind + 6u],
+                               prm[kind + 7u], right_sx.xyz, up_sy.xyz, fwd_dt.xyz, frame.z);
+    uint o = k * 5u;
+    quad[o] = q.centre;
+    quad[o + 1u] = q.u;
+    quad[o + 2u] = q.v;
+    quad[o + 3u] = q.color;
+    quad[o + 4u] = q.kind;
+}

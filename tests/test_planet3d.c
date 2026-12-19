@@ -24,7 +24,9 @@
  *     grid is the same; two neighbours agree along their shared edge, on
  *     one face and across two; a patch that does not exist is refused;
  *   - the surface's glow: each vertex's emissive, the skirt's too, and the
- *     desc's material code (the night flag in it) on every vertex.
+ *     desc's material code (the night flag in it) on every vertex;
+ *   - the water's level (a lake): each vertex's as its sample gave it, the
+ *     skirt's too, the sea's (0) where the surface gives none, never a NaN.
  * 'static' arrays and planets: a patch drawn out in full is about 7,000
  * vertices, and a Planet3 about 450 KB, too big for the stack.
  * ============================================================================= */
@@ -74,6 +76,19 @@ static void slow_surface(const void *ctx, DVec3 dir, double detail, Planet3Sampl
     for (int i = 0; i < 400; i++) spin += SDL_sin(dir.y * (double)i);
     wavy_surface(ctx, dir, detail, out);
     out->height += (float)(spin * 1e-12);   /* far below a float's step here: the same waves */
+}
+
+/* A lake: where the direction's x is above 0.5 the water stands 30 m above the
+ * sea, over a bed 30 m deep there (100 m * (x - 0.5) lower still); a NaN
+ * level asked for where z is above 0.9 (refused: the sea's level kept). */
+static void lake_surface(const void *ctx, DVec3 dir, double detail, Planet3Sample *out)
+{
+    (void)ctx; (void)detail;
+    if (dir.x > 0.5) {
+        out->water = 30.0f;
+        out->height = (float)(-100.0 * (dir.x - 0.5));
+    }
+    if (dir.z > 0.9) out->water = SDL_sqrtf(-1.0f);   /* a NaN */
 }
 
 /* Another user's job on the shared queue: writes 42 into its int. */
@@ -482,6 +497,41 @@ static void test_glow(void)
     CHECK(most < 1e-4f && v[0].emissive >= 0.0f);
 }
 
+/* THE WATER'S LEVEL (Planet3Sample.water): each vertex carries its sample's
+ * level as given (the skirt's foot its edge's), 0 (the sea's) where the
+ * surface gives none, and a NaN is never passed on. */
+static void test_water(void)
+{
+    static Depth3Vertex v[PLANET3_PATCH_VERTICES];
+    const Planet3Desc desc = { .radius = RADIUS, .relief = 200.0f, .surface = lake_surface };
+    DVec3 centre;
+    /* Face 0 (+x), level 1, the patch (0, 0): x from about 0.58 to 1 (all in the lake). */
+    int lake = 0, sea = 0;
+    bool levels = true;
+    for (int face = 0; face < 6; face++) {
+        REQUIRE(planet3_build_patch(&desc, face, 1, 0, 0, true, &g_scratch, v, &centre) == PLANET3_PATCH_VERTICES);
+        for (int i = 0; i < PLANET3_GRID_VERTICES; i++) {
+            const DVec3 dir = dvec3_normalise(dvec3_add(centre, dvec3(v[i].x, v[i].y, v[i].z)), dvec3(0, 1, 0));
+            const float want = dir.z > 0.9 + 1e-6 ? 0.0f : (dir.x > 0.5 + 1e-6 ? 30.0f : 0.0f);
+            if (SDL_fabs(dir.x - 0.5) < 1e-6 || SDL_fabs(dir.z - 0.9) < 1e-6) continue;   /* on a border: either */
+            levels = levels && !SDL_isnanf(v[i].water) && v[i].water == want;
+            lake += v[i].water == 30.0f;
+            sea += v[i].water == 0.0f;
+        }
+        for (int i = PLANET3_GRID_VERTICES; i < PLANET3_PATCH_VERTICES; i++) levels = levels && !SDL_isnanf(v[i].water);
+    }
+    CHECK(levels && lake > 100 && sea > 100);
+    /* The skirt's foot under the first edge's first point: that point's level. */
+    REQUIRE(planet3_build_patch(&desc, 0, 1, 0, 0, true, &g_scratch, v, &centre) == PLANET3_PATCH_VERTICES);
+    CHECK(v[PLANET3_GRID_VERTICES].water == v[0].water && v[0].water == 30.0f);
+    /* A surface that says nothing of water: the sea's level everywhere. */
+    const Planet3Desc plain = { .radius = RADIUS, .relief = 0.0f, .surface = flat_surface };
+    REQUIRE(planet3_build_patch(&plain, 0, 1, 0, 0, true, &g_scratch, v, &centre) == PLANET3_PATCH_VERTICES);
+    bool none = true;
+    for (int i = 0; i < PLANET3_PATCH_VERTICES; i++) none = none && v[i].water == 0.0f;
+    CHECK(none);
+}
+
 int main(void)
 {
     printf("test_planet3d\n");
@@ -495,5 +545,6 @@ int main(void)
     test_shared_queue();
     test_build_patch();
     test_glow();
+    test_water();
     return test_finish();
 }

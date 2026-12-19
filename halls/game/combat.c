@@ -20,7 +20,7 @@ void combat_add_score(World *w, int points, Vec3 at)
     w->score += gained;
     world_emit(w, EVT_SCORE_CHANGED, gained, at);
     for (int due = run_lives_due(w->score, &w->next_extra_life, tune.extra_life_every); due > 0; due--) {
-        if (run_life_won(&w->lives, tune.lives_max)) world_emit(w, EVT_EXTRA_LIFE, 0, at);
+        if (run_life_won(&w->lives, tune.lives_max)) world_emit_centred(w, EVT_EXTRA_LIFE, 0);
     }
 }
 
@@ -112,6 +112,13 @@ static int walker_on_line(const World *w, Vec3 a, Vec3 dir, float len, float *di
     return best;
 }
 
+/* Notes where a shot landed (a place, the way debris leaves, the tick) for the drawing's particles. */
+static void record_impact(World *w, ImpactKind kind, Vec3 pos, Vec3 dir)
+{
+    w->impacts[w->next_impact] = (ShotImpact){ true, kind, pos, dir, w->ticks };
+    w->next_impact = (w->next_impact + 1) % IMPACT_MAX;
+}
+
 void combat_fire(World *w, const Input *in, float dt)
 {
     Player *p = &w->player;
@@ -133,6 +140,13 @@ void combat_fire(World *w, const Input *in, float dt)
     w->shot_from = vec3_add(eye, vec3_add(vec3_scale(dir, 0.6f), vec3(0, -0.15f, 0)));
     w->shot_to = vec3_add(eye, vec3_scale(dir, reach));
     w->shot_age = 0.0f;
+    w->shot_tick = w->ticks;
+    if (walker >= 0) {
+        record_impact(w, IMPACT_WALKER, w->shot_to, vec3_scale(dir, -1.0f));
+    } else if (t.fraction < 1.0f) {   /* a wall, door, floor or barrel: debris leaves along its normal */
+        const bool has_normal = vec3_length(t.normal) > 0.5f;
+        record_impact(w, IMPACT_SURFACE, w->shot_to, has_normal ? t.normal : vec3_scale(dir, -1.0f));
+    }
     world_emit(w, EVT_SHOT_FIRED, 0, eye);
     if (walker >= 0) {
         if (walkers3_hurt(&w->walkers, walker, tune.shot_damage, vec3(dir.x, 0, dir.z))) walker_killed(w, walker);

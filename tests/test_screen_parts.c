@@ -3,8 +3,11 @@
  * the title's (ui/screen_layout.h): the VEIL and the PANEL, a backdrop
  * drawn in code, the colour roles and a part's opacity, a drawing made for
  * one box shown in another (screen_fit_begin), a menu whose rows are in
- * the real font (ui/menu.h), and the theme's face and layer for every
- * screen's words (screen_part, screen_text)
+ * the real font (ui/menu.h), the theme's face and layer for every
+ * screen's words (screen_part, screen_text), and a menu's rows as a game
+ * sees them: where each is (screen_layout_rows, screen_menu_rows), a row
+ * whose words the game draws (ScreenContent.draw_row) and a screen's own
+ * chosen colour and marker (a MENU part's 'look')
  *
  * Headless: everything is drawn into a collecting renderer and the
  * vertices are looked at. The table itself and the title's parts are
@@ -407,6 +410,164 @@ static void test_holo_look(void)
     ui_theme_set(&holo);
 }
 
+
+/* ---- A menu's rows, as a game sees and draws them -------------------------------------- */
+
+/* What the callbacks below saw: the rows handed to a row's drawing, and the
+ * rows screen_menu_rows gave inside a GAME part. 'static': the callbacks
+ * are plain functions with no state of their own. */
+static MenuRow mr_seen[SCREEN_ROWS_MAX];
+static int     mr_seen_n;
+static MenuRow mr_query[SCREEN_ROWS_MAX];
+static int     mr_query_n = -1;
+static bool    mr_odd_only;   /* the row drawing takes the odd rows only */
+
+/* A row's drawing that draws nothing and says it drew the words (all rows,
+ * or the odd ones), remembering what it was handed. */
+static bool mr_take_rows(Renderer *r, const MenuRow *row, float time, void *user)
+{
+    (void)r; (void)time; (void)user;
+    if (mr_seen_n < SCREEN_ROWS_MAX) mr_seen[mr_seen_n++] = *row;
+    return !mr_odd_only || row->index % 2 == 1;
+}
+/* One that always leaves the row to the engine. */
+static bool mr_leave_rows(Renderer *r, const MenuRow *row, float time, void *user)
+{
+    (void)r; (void)row; (void)time; (void)user;
+    return false;
+}
+/* A GAME part's drawing that asks for the screen's rows, as a game's GAME_SCREEN_DRAW would. */
+static void mr_game_part(Renderer *r, int part_id, ScreenBox box, float time, void *user)
+{
+    (void)r; (void)part_id; (void)box; (void)time; (void)user;
+    mr_query_n = screen_menu_rows(mr_query, SCREEN_ROWS_MAX);
+}
+
+static bool mr_same_row(const MenuRow *a, const MenuRow *b)
+{
+    return a->index == b->index && a->chosen == b->chosen && a->item == b->item && a->left == b->left && a->top == b->top
+        && a->width == b->width && a->height == b->height && a->text_at.x == b->text_at.x && a->text_at.y == b->text_at.y
+        && a->text_size == b->text_size && a->text_align == b->text_align && a->value_x == b->value_x;
+}
+
+static void test_menu_rows(void)
+{
+    UiTheme neon;   /* the arcade look first (test_holo_look leaves the holographic one in force) */
+    ui_theme_neon(&neon);
+    ui_theme_set(&neon);
+    static const MenuItemView ITEMS[4] = {
+        { .label = "PLAY" }, { .label = "VOLUME", .bar = 3, .bar_max = 8 }, { .label = "SOUND", .value = "ON" }, { .label = "QUIT" },
+    };
+    static Menu m;
+    SDL_memset(&m, 0, sizeof m);
+    menu_init(&m, 4, 2);
+    ScreenLayout l;
+    screen_layout_clear(&l);
+    ScreenPart game = screen_part(SCREEN_PART_GAME, 5, HUD_CENTRE, vec2(0.0f, 0.0f), 0.0f);
+    game.width = 400.0f;
+    game.height = 300.0f;
+    screen_layout_add(&l, &game);   /* drawn before the menu: what lies under the rows */
+    ScreenPart menu = screen_part(SCREEN_PART_MENU, 0, HUD_TOP_CENTRE, vec2(0.0f, 420.0f), 40.0f);
+    menu.width = 640.0f;
+    menu.height = 70.0f;
+    screen_layout_add(&l, &menu);
+    CHECK(screen_layout_place_menu(&l, &m));
+    ScreenContent c = { .menu = &m, .items = ITEMS, .light = 1.0f, .time = 0.5f, .draw_game = mr_game_part };
+
+    /* The rows: one a menu row, in order, the selected one chosen; each band's middle is that row for the pointer. */
+    MenuRow rows[SCREEN_ROWS_MAX];
+    const int n = screen_layout_rows(&l, &c, rows, SCREEN_ROWS_MAX);
+    REQUIRE(n == 4);
+    for (int i = 0; i < n; i++) {
+        CHECK(rows[i].index == i && rows[i].chosen == (i == 2) && rows[i].item == &ITEMS[i]);
+        CHECK(menu_row_at(&m, rows[i].left + rows[i].width * 0.5f, rows[i].top + rows[i].height * 0.5f) == i);
+        CHECK(near(rows[i].width, 640.0f) && near(rows[i].height, 70.0f) && near(rows[i].text_size, 40.0f));
+        CHECK(near(rows[i].text_at.y, menu_row_y(&m, m.area_top, i)) && rows[i].text_width > 0.0f);
+    }
+    CHECK(rows[2].color.r == ui_theme()->selected.r && rows[0].color.r == ui_theme()->item.r);
+    CHECK(rows[0].text_align == FONT_ALIGN_CENTER && rows[2].text_align == FONT_ALIGN_LEFT && near(rows[2].value_x, 960.0f + 320.0f));
+    CHECK(screen_layout_rows(&l, &c, rows, 2) == 2 && screen_layout_rows(&l, NULL, rows, SCREEN_ROWS_MAX) == 0);
+
+    /* Asked from inside a GAME part's drawing: the same rows; outside a draw: none. */
+    CHECK(screen_menu_rows(rows, SCREEN_ROWS_MAX) == 0);
+    screen_layout_draw(st_collect(), &l, &c);
+    const Uint32 plain_n = st_collected();
+    SDL_memcpy(st_reference, st_buffer, plain_n * sizeof st_buffer[0]);
+    REQUIRE(mr_query_n == n);
+    screen_layout_rows(&l, &c, rows, SCREEN_ROWS_MAX);
+    for (int i = 0; i < n; i++) CHECK(mr_same_row(&mr_query[i], &rows[i]));
+    CHECK(screen_menu_rows(rows, SCREEN_ROWS_MAX) == 0);
+
+    /* A row's drawing that leaves every row to the engine: the same vertices, byte for byte. */
+    c.draw_row = mr_leave_rows;
+    screen_layout_draw(st_collect(), &l, &c);
+    CHECK(st_collected() == plain_n && same_bytes(st_reference, st_buffer, plain_n * sizeof st_buffer[0]));
+    /* One that takes the odd rows (the bar and the last): handed every row, in order, as screen_layout_rows has them. */
+    c.draw_row = mr_take_rows;
+    mr_seen_n = 0;
+    mr_odd_only = true;
+    screen_layout_draw(st_collect(), &l, &c);
+    const Uint32 odd_n = st_collected();
+    REQUIRE(mr_seen_n == n);
+    for (int i = 0; i < n; i++) CHECK(mr_same_row(&mr_seen[i], &rows[i]));
+    CHECK(odd_n < plain_n && odd_n > 0);
+    /* Every row's words taken and no marker: nothing at all is drawn (the arcade look: the chevrons were the only mark). */
+    mr_odd_only = false;
+    l.parts[1].look.marker = MENU_MARKER_NONE;
+    screen_layout_place_menu(&l, &m);
+    screen_layout_draw(st_collect(), &l, &c);
+    CHECK(st_collected() == 0);
+
+    /* The screen's own marker and colour. No marker: the chevrons' four lines fewer. */
+    c.draw_row = NULL;
+    neon_line(st_collect(), vec2(0.0f, 0.0f), vec2(10.0f, 10.0f), 3.0f, ui_theme()->selected);
+    const Uint32 line = st_collected();
+    screen_layout_draw(st_collect(), &l, &c);
+    CHECK(st_collected() == plain_n - 4 * line);
+    /* A chosen colour of its own: the chosen row's words and its chevrons take it, the other rows do not. */
+    const Color blood = { 0.6f, 0.0f, 0.05f, 1.0f };
+    l.parts[1].look.marker = MENU_MARKER_THEME;
+    l.parts[1].look.chosen = blood;
+    screen_layout_place_menu(&l, &m);
+    CHECK(m.look.chosen.r == blood.r && m.look.marker == MENU_MARKER_THEME);
+    screen_layout_draw(st_collect(), &l, &c);
+    CHECK(st_collected() == plain_n);
+    Uint32 recoloured = 0;
+    for (Uint32 i = 0; i < plain_n; i++) recoloured += same_bytes(&st_reference[i], &st_buffer[i], sizeof st_buffer[0]) ? 0u : 1u;
+    CHECK(recoloured > 4 * line && recoloured < plain_n / 2);   /* the chevrons and "SOUND" (its value keeps the value colour) */
+    CHECK(same_bytes(st_reference, st_buffer, sizeof st_buffer[0]));   /* the first row's words: the theme's item colour */
+    CHECK(same_bytes(&st_reference[plain_n - 1], &st_buffer[plain_n - 1], sizeof st_buffer[0]));   /* the last row's too */
+    l.parts[1].look = (MenuLook){ 0 };
+    screen_layout_place_menu(&l, &m);
+    screen_layout_draw(st_collect(), &l, &c);
+    CHECK(st_collected() == plain_n && same_bytes(st_reference, st_buffer, plain_n * sizeof st_buffer[0]));   /* zero: the theme's */
+
+    /* In the holographic look: the marker NONE drops the triangle, the bar and the scan line; HOLO puts them back
+     * in a theme whose own selector is the bar; the rows keep the holographic layout either way. */
+    UiTheme holo;
+    ui_theme_defaults(&holo);
+    holo.selector = UI_SELECT_BAR;
+    ui_theme_set(&holo);
+    screen_layout_draw(st_collect(), &l, &c);
+    const Uint32 bar_n = st_collected();
+    l.parts[1].look.marker = MENU_MARKER_HOLO;
+    screen_layout_place_menu(&l, &m);
+    screen_layout_draw(st_collect(), &l, &c);
+    const Uint32 holo_n = st_collected();
+    l.parts[1].look.marker = MENU_MARKER_NONE;
+    screen_layout_place_menu(&l, &m);
+    screen_layout_draw(st_collect(), &l, &c);
+    const Uint32 none_n = st_collected();
+    CHECK(none_n == bar_n - 6 && holo_n > bar_n);   /* the bar is one rectangle; HOLO adds the triangle and the scan line */
+    CHECK(screen_layout_rows(&l, &c, rows, SCREEN_ROWS_MAX) == n && rows[0].text_align == FONT_ALIGN_LEFT);   /* framed: from the left */
+    ui_theme_set(&neon);
+
+#ifndef GAME_SCREEN_ROW_DRAW
+    /* A game with no row hook: the engine draws every row. */
+    CHECK(!app_screen_draw_row(&st_app, st_collect(), SCREEN_TITLE, &rows[0], 0.0f));
+#endif
+}
+
 int main(void)
 {
     printf("test_screen_parts\n");
@@ -424,5 +585,6 @@ int main(void)
     test_default_tables();
     test_theme_face();
     test_holo_look();
+    test_menu_rows();
     return test_finish();
 }

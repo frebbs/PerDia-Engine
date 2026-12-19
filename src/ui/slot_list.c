@@ -74,6 +74,15 @@ void slot_list_open(SlotList *l, int mode, const SlotListRow *rows, int count, i
     }
 }
 
+void slot_list_ask(SlotList *l, const char *question, const char *note)
+{
+    slot_list_open(l, SLOT_LIST_ASK, NULL, 0, 0);
+    l->confirm = true;        /* always open: the question is all there is */
+    l->confirm_cursor = 0;    /* NO */
+    put(l->question, sizeof l->question, question);
+    put(l->note, sizeof l->note, note);
+}
+
 void slot_list_place(SlotList *l, ScreenBox area)
 {
     l->area = area;
@@ -146,9 +155,10 @@ static SlotListEvent choose(SlotList *l)
  * pointer, a choice answers it, BACK answers NO. */
 static SlotListEvent tick_confirm(SlotList *l, const Input *in, int x, bool new_dir, bool ok, bool back)
 {
+    const bool ask = l->mode == SLOT_LIST_ASK;   /* a plain question: NO leaves it */
     if (back) {
-        l->confirm = false;
-        return SLOT_LIST_NOTHING;
+        l->confirm = ask;   /* the overwrite question closes; a plain one is all the screen has */
+        return ask ? SLOT_LIST_BACK : SLOT_LIST_NOTHING;
     }
     SlotListEvent moved = SLOT_LIST_NOTHING;
     if (new_dir) {
@@ -165,8 +175,16 @@ static SlotListEvent tick_confirm(SlotList *l, const Input *in, int x, bool new_
         }
     }
     if (!ok) return moved;
-    l->confirm = false;
-    if (l->confirm_cursor == 0) return SLOT_LIST_NOTHING;   /* NO */
+    if (l->confirm_cursor == 0) {   /* NO */
+        l->confirm = ask;
+        return ask ? SLOT_LIST_BACK : SLOT_LIST_NOTHING;
+    }
+    l->confirm = ask;
+    if (ask) {   /* YES to a plain question: no row, nothing to overwrite */
+        l->chosen = -1;
+        l->overwrite = false;
+        return SLOT_LIST_CHOSEN;
+    }
     l->chosen = l->cursor;
     l->overwrite = true;
     return SLOT_LIST_CHOSEN;
@@ -183,7 +201,7 @@ SlotListEvent slot_list_tick(SlotList *l, const Input *in, float dt)
     bool ok = input_confirm_pressed(in);
     const bool back = input_pressed(in, ACTION_BACK) || input_pressed(in, ACTION_MENU) ||
                       (in->mouse_seen && in->mouse_pressed[INPUT_MOUSE_RIGHT]);
-    if (l->count <= 0) return back ? SLOT_LIST_BACK : SLOT_LIST_NOTHING;
+    if (l->count <= 0 && !l->confirm) return back ? SLOT_LIST_BACK : SLOT_LIST_NOTHING;
     if (l->confirm) return tick_confirm(l, in, x, new_x || new_y, ok, back);
     if (back) return SLOT_LIST_BACK;
 

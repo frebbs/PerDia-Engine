@@ -14,7 +14,8 @@
  *   CHIME           a SOUND: samples made once and handed to the mixer;
  *   the DUCK        while the voice speaks, the tone and the chime are
  *     lowered, and come back after: heard, and shown as the OTHER SOUNDS bar;
- *   NARRATION and the three VOLUMES, as a host's options page has them.
+ *   NARRATION and the VOLUMES, as a host's options page has them (the
+ *     music's is the MUSIC lab's).
  *
  * TWO MIXERS. The labs are a game: the program's own sounds come from the
  * App's mixer (audio/audio.h). This lab opens a host's mixer beside it, as
@@ -54,7 +55,7 @@
 
 typedef struct LabHostAudio {
     Ui           ui;
-    HostSettings settings;   /* the sound page's: narration and the three volumes */
+    HostSettings settings;   /* the sound page's: narration and the four volumes */
     bool         paused;     /* PAUSE is on */
     bool         tone;       /* TONE is on */
     bool         spare[2];   /* always false: no hidden padding */
@@ -168,7 +169,7 @@ static void tell_mixer(const LabHostAudio *s)
 {
     SDL_SetAtomicInt(&g_tone.on, s->tone ? 1 : 0);
     host_audio_set_volumes(&g_audio, host_settings_gain(s->settings.volume_master), host_settings_gain(s->settings.volume_voice),
-                           host_settings_gain(s->settings.volume_sounds));
+                           host_settings_gain(s->settings.volume_sounds), host_settings_gain(s->settings.volume_music));
     host_audio_set_narration(&g_audio, s->settings.narration);
 }
 
@@ -351,8 +352,8 @@ static void lab_host_audio_check(void)
     pull(&offline, AUDIO_SAMPLE_RATE / 2);
     CHECK(tone.level == 1.0f && host_audio_duck_gain(&offline) == 1.0f);
     CHECK(host_audio_voice_play(&offline, VOICE_PATH));
-    for (int i = 0; i < 5000 && !narration_decoded(&offline.voice); i++) SDL_Delay(1);   /* the worker, at most 5 s */
-    CHECK(narration_decoded(&offline.voice) && host_audio_voice_length(&offline) > 6.0f);
+    for (int i = 0; i < 5000 && !narration_decoded(&offline.mix.voice); i++) SDL_Delay(1);   /* the worker, at most 5 s */
+    CHECK(narration_decoded(&offline.mix.voice) && host_audio_voice_length(&offline) > 6.0f);
     pull(&offline, AUDIO_SAMPLE_RATE);
     CHECK(host_audio_voice_playing(&offline) && SDL_fabsf(host_audio_voice_position(&offline) - 1.0f) < 1e-3f);
     CHECK(SDL_fabsf(host_audio_duck_gain(&offline) - AUDIO_DUCK_DEPTH) < 1e-3f);

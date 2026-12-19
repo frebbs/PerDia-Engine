@@ -1,0 +1,58 @@
+// =============================================================================
+// assets/shaders/engine_probe3d_pass.comp: one pass of one layer of the
+// probe bake (render3d/probe3d_gpu.h; the CPU's STAGE_PASS)
+//
+// ONE THREAD A PROBE: each of its rays sees what pr3_ray_light says (the
+// sky, or a face's albedo x (direct light + the probes of the pass before
+// read there) + its glow); the probe's a is their average and its b twice
+// the average of each times its direction, three rows (R, G, B) of
+// (bx, by, bz, a) into 'next'. It reads 'prev' only: the order the threads
+// run in cannot change the answer.
+// =============================================================================
+#version 450
+#extension GL_GOOGLE_include_directive : require
+layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
+
+layout(std430, set = 0, binding = 0) readonly buffer Planes { vec4 plane_rows[]; };
+layout(std430, set = 0, binding = 1) readonly buffer Free { vec4 free_rows[]; };
+layout(std430, set = 0, binding = 2) readonly buffer Grids { vec4 grid_rows[]; };
+layout(std430, set = 0, binding = 3) readonly buffer Hits { vec2 hits[]; };
+layout(std430, set = 0, binding = 4) readonly buffer Direct { vec4 direct[]; };
+layout(std430, set = 0, binding = 5) readonly buffer Prev { vec4 prev[]; };
+layout(std430, set = 1, binding = 0) buffer Next { vec4 next[]; };
+
+vec4 pr3_plane_row(uint row) { return plane_rows[row]; }
+vec4 pr3_box_row(uint row) { return vec4(0.0); }    // (no tracing here)
+vec4 pr3_lamp_row(uint row) { return vec4(0.0); }
+vec4 pr3_grid_row(uint row) { return grid_rows[row]; }
+vec4 pr3_free_row(uint row) { return free_rows[row]; }
+vec4 pr3_light_row(uint row) { return prev[row]; }
+
+#define PR3_SCENE 1
+#define PR3_READS 1
+#include "engine_probe3d.glsl"
+#include "engine_probe3d_bake.glsl"
+
+void main()
+{
+    uint probe = pr3_thread();
+    if (probe >= counts.x) return;
+    vec4 sum_r = vec4(0.0), sum_g = vec4(0.0), sum_b = vec4(0.0);   // L dx, L dy, L dz, L
+    if (free_rows[probe * 2u].w > 0.5) {
+        vec3 o = pr3_place(probe);
+        for (uint i = 0u; i < counts.y; i++) {
+            uint at = probe * counts.y + i;
+            vec3 d = pr3_ray_dir(job.x, probe, i);
+            vec2 hit = hits[at];
+            vec4 l = pr3_ray_light(int(counts.w), hit.y, hit.x, direct[at], o, d, kind, sky_ambient, sky_up);
+            sum_r += vec4(l.x * d, l.x);
+            sum_g += vec4(l.y * d, l.y);
+            sum_b += vec4(l.z * d, l.z);
+        }
+    }
+    float n = float(counts.y);
+    vec4 scale = vec4(2.0 / n, 2.0 / n, 2.0 / n, 1.0 / n);   // b = 2 mean(L d), a = mean(L)
+    next[probe * 3u] = sum_r * scale;
+    next[probe * 3u + 1u] = sum_g * scale;
+    next[probe * 3u + 2u] = sum_b * scale;
+}

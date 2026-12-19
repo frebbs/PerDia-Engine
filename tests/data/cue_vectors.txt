@@ -1,0 +1,30 @@
+# Where a cue's phrase is found among spoken words: "<index> <from> | <phrase> | <text>".
+# Both transcript_find (src/audio/transcript.c, by tests/test_narration_text.c) and
+# cue_find (tools/narration_bake.py, by its check) must give <index>: the place of the phrase's
+# first word among the PLAIN words of <text> (letters and digits in lower case;
+# an apostrophe dropped; anything else ends a word), looking from word <from>
+# on; -1 when it is not said there. Words are counted from 0.
+0 0 | look at | Look at the Earth, going round the Sun.
+2 0 | THE EARTH! | Look at the Earth, going round the Sun.
+2 0 | the, earth | Look at the Earth, going round the Sun.
+-1 0 | earth sun | Look at the Earth, going round the Sun.
+-1 0 | the moon | Look at the Earth, going round the Sun.
+6 3 | the | Look at the Earth, going round the Sun.
+1 0 | forty one | about forty-one years
+1 0 | forty-one | about forty-one years
+2 0 | one years | about forty-one years
+0 0 | keplers third | Kepler's third law
+0 0 | Kepler's third | Keplers third law
+1 0 | P squared | So P squared is P times P. Then P squared again.
+8 3 | P squared | So P squared is P times P. Then P squared again.
+8 2 | p SQUARED | So P squared is P times P. Then P squared again.
+-1 9 | P squared | So P squared is P times P. Then P squared again.
+4 0 | a is one | So for the Earth, A is one.
+-1 0 | a is 1 | So for the Earth, A is one.
+2 0 | 3:1 | at the 3:1 gap
+-1 0 | square roots | That is the square root.
+-1 0 | quare root | That is the square root.
+3 0 | square root | That is the square root.
+-1 0 | ... | That is the square root.
+-1 0 | the square root of nine | the square root
+1 0 | pneumonoultramicroscopicsilicovolcanoconiosis | a pneumonoultramicroscopicsilicovolcanoconiosis b

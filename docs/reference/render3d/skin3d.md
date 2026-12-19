@@ -6,7 +6,7 @@
 
 - [About](#about) · [Example](#example)
 - Types: [`Skin3Quat`](#skin3quat), [`Skin3Matrix`](#skin3matrix), [`Skin3Bone`](#skin3bone), [`Skin3Skeleton`](#skin3skeleton), [`Skin3Pose`](#skin3pose), [`Skin3Vertex`](#skin3vertex), [`Skin3Palette`](#skin3palette), [`Skin3Mesh`](#skin3mesh), [`Skin3Stats`](#skin3stats)
-- Constants: [`SKIN3_MAX_BONES`](#skin3_max_bones-skin3_weights-skin3_paints-), [`SKIN3_WEIGHTS`](#skin3_max_bones-skin3_weights-skin3_paints-), [`SKIN3_PAINTS`](#skin3_max_bones-skin3_weights-skin3_paints-), [`SKIN3_MAX_DRAWS`](#skin3_max_bones-skin3_weights-skin3_paints-), [`SKIN3_MAX_ROWS`](#skin3_max_bones-skin3_weights-skin3_paints-), [`SKIN3_ROWS_BONE`](#skin3_max_bones-skin3_weights-skin3_paints-), [`SKIN3_MAX_VERTICES`](#skin3_max_bones-skin3_weights-skin3_paints-), [`SKIN3_MAX_INDICES`](#skin3_max_bones-skin3_weights-skin3_paints-)
+- Constants: [`SKIN3_MAX_BONES`](#skin3_max_bones-skin3_max_pose_bones-skin3_weights-), [`SKIN3_MAX_POSE_BONES`](#skin3_max_bones-skin3_max_pose_bones-skin3_weights-), [`SKIN3_WEIGHTS`](#skin3_max_bones-skin3_max_pose_bones-skin3_weights-), [`SKIN3_PAINTS`](#skin3_max_bones-skin3_max_pose_bones-skin3_weights-), [`SKIN3_MAX_DRAWS`](#skin3_max_bones-skin3_max_pose_bones-skin3_weights-), [`SKIN3_MAX_ROWS`](#skin3_max_bones-skin3_max_pose_bones-skin3_weights-), [`SKIN3_ROWS_BONE`](#skin3_max_bones-skin3_max_pose_bones-skin3_weights-), [`SKIN3_MAX_VERTICES`](#skin3_max_bones-skin3_max_pose_bones-skin3_weights-), [`SKIN3_MAX_INDICES`](#skin3_max_bones-skin3_max_pose_bones-skin3_weights-)
 - Functions: [`skin3_quat_identity`](#skin3_quat_identity), [`skin3_quat_axis`](#skin3_quat_axis), [`skin3_quat_mul`](#skin3_quat_mul), [`skin3_quat_rotate`](#skin3_quat_rotate), [`skin3_quat_blend`](#skin3_quat_blend), [`skin3_skeleton_clear`](#skin3_skeleton_clear), [`skin3_skeleton_add`](#skin3_skeleton_add), [`skin3_skeleton_valid`](#skin3_skeleton_valid), [`skin3_pose_bind`](#skin3_pose_bind), [`skin3_pose_blend`](#skin3_pose_blend), [`skin3_pose_matrices`](#skin3_pose_matrices), [`skin3_pose_point`](#skin3_pose_point), [`skin3_matrix_point`](#skin3_matrix_point), [`skin3_matrix_dir`](#skin3_matrix_dir), [`skin3_vertex_weights`](#skin3_vertex_weights), [`skin3_vertex_posed`](#skin3_vertex_posed), [`skin3_mesh_init`](#skin3_mesh_init), [`skin3_mesh_release`](#skin3_mesh_release), [`skin3_mesh_bake`](#skin3_mesh_bake), [`skin3_put_pose`](#skin3_put_pose), [`skin3_put_palette`](#skin3_put_palette), [`skin3_draw`](#skin3_draw), [`skin3_stats`](#skin3_stats)
 
 ## About
@@ -56,13 +56,14 @@ skin3_mesh_release(&body);               // in the GPU shutdown hook, before dep
 
 ## Declarations
 
-### `SKIN3_MAX_BONES`, `SKIN3_WEIGHTS`, `SKIN3_PAINTS`, ...
+### `SKIN3_MAX_BONES`, `SKIN3_MAX_POSE_BONES`, `SKIN3_WEIGHTS`, ...
 
 The limits. Bones a skeleton (and a pose); weights a vertex; slots a palette; copies a frame; rows a frame (vec4s: three a bone of a pose, eight a palette: 262144 rows hold 5000 people of 17 bones with room to spare); vertices and numbers a mesh (16-bit numbers).
 
 ```c
 enum {
     SKIN3_MAX_BONES    = 32,
+    SKIN3_MAX_POSE_BONES = 255,   /* matrices a pose PUT may have: a skeleton read from a file has more than a figure's */
     SKIN3_WEIGHTS      = 4,
     SKIN3_PAINTS       = 8,
     SKIN3_MAX_DRAWS    = 16384,
@@ -349,7 +350,7 @@ Uint32 skin3_mesh_bake(const Skin3Mesh *m, const Skin3Matrix *matrices, const Sk
 
 ### `skin3_put_pose`
 
-Puts 'count' skinning matrices into this frame's rows (between depth3_begin and depth3_end; COPIED). Returns the pose's HANDLE for skin3_draw (any number of copies may share it), or 0 (counted in dropped) outside a frame, with a count of 0 or above SKIN3_MAX_BONES, or when the frame's rows are full.
+Puts 'count' skinning matrices into this frame's rows (between depth3_begin and depth3_end; COPIED). Returns the pose's HANDLE for skin3_draw (any number of copies may share it), or 0 (counted in dropped) outside a frame, with a count of 0 or above SKIN3_MAX_POSE_BONES (a figure's poses have at most SKIN3_MAX_BONES; a skeleton read from a file, render3d/depth3d_gltf.h, up to GLTF_MODEL_MAX_JOINTS), or when the frame's rows are full.
 
 ```c
 Uint32 skin3_put_pose(Depth3 *d, const Skin3Matrix *matrices, int count);

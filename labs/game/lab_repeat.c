@@ -293,13 +293,13 @@ static void draw_hud(const LabRepeat *s, Renderer *r, bool drawn)
     const int u = (int)SDL_floorf(s->body.pos.x / UNIT_LENGTH);
     if (u < UNIT_COUNT) snprintf(line, sizeof line, "X %.1f M OF %.0f   UNIT %d   LAPS %d", (double)s->body.pos.x, (double)PERIOD, u, s->laps);
     else snprintf(line, sizeof line, "X %.1f M OF %.0f   THE REST   LAPS %d", (double)s->body.pos.x, (double)PERIOD, s->laps);
-    font_draw_text(r, drawn ? line : "NO LIT PASS HERE (NO GPU): NOTHING 3D IS DRAWN", vec2(HUD_X, HUD_Y), HUD_SIZE,
+    lab_text(r, drawn ? line : "NO LIT PASS HERE (NO GPU): NOTHING 3D IS DRAWN", vec2(HUD_X, HUD_Y), HUD_SIZE,
                    FONT_ALIGN_LEFT, HUD_TEXT);
     standing_words(s, line, sizeof line);
-    font_draw_text(r, line, vec2(HUD_X, HUD_Y + HUD_STEP), HUD_SIZE, FONT_ALIGN_LEFT, HUD_DIM);
-    font_draw_text(r, "SOLIDS: 3 LONG BRUSHES + THE BOXES OF THE UNITS NEAR EACH MOVE, BUILT FOR IT",
+    lab_text(r, line, vec2(HUD_X, HUD_Y + HUD_STEP), HUD_SIZE, FONT_ALIGN_LEFT, HUD_DIM);
+    lab_text(r, "SOLIDS: 3 LONG BRUSHES + THE BOXES OF THE UNITS NEAR EACH MOVE, BUILT FOR IT",
                    vec2(HUD_X, HUD_Y + HUD_STEP * 2.0f), HUD_SIZE, FONT_ALIGN_LEFT, HUD_DIM);
-    font_draw_text(r, "MOVE: WALK   FIRE: JUMP", vec2(HUD_X, HUD_Y + HUD_STEP * 3.0f), HUD_SIZE, FONT_ALIGN_LEFT, HUD_DIM);
+    lab_text(r, "MOVE: WALK   FIRE: JUMP", vec2(HUD_X, HUD_Y + HUD_STEP * 3.0f), HUD_SIZE, FONT_ALIGN_LEFT, HUD_DIM);
 }
 
 static void lab_repeat_draw(const LabRepeat *s, Renderer *r, float alpha, float time)

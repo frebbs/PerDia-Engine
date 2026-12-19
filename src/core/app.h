@@ -33,6 +33,8 @@
 #include <SDL3/SDL.h>
 
 #include "input/input.h"
+#include "core/players.h"   /* Players: who plays each player, their inputs each tick */
+#include "core/app_tape.h"  /* AppTape: PERDIA_TAPE and PERDIA_REPLAY */
 #include "render/renderer.h"
 /* The headers the GAME supplies to the App (the engine finds them in the
  * game's folder, one of PERDIA_GAMES in CMakeLists.txt): */
@@ -47,10 +49,11 @@
 #include "ui/front_menu.h"   /* the title's rows and their routes (FrontMenu, FrontRoute) */
 #include "ui/title_layout.h" /* the screens' parts (ScreenLayout) and the title's numbers (TitleNumbers) */
 #include "audio/audio.h"
-#include "audio/music_stream.h"   /* MusicId: every music track, and the loader thread */
+#include "audio/music_list.h"     /* MusicId: every music track */
 #include "core/events.h"
 #include "core/snap.h"
 #include "core/bench.h"
+#include "core/budget.h"
 #include "core/pacing.h"      /* Pacer: the frame-rate cap */
 #include "ui/perf_overlay.h"  /* PerfOverlay: F12 */
 #include "systems/achievements.h"
@@ -72,12 +75,14 @@ typedef struct App {
     SDL_Window    *window;   /* the OS window; we must destroy it         */
     SDL_GPUDevice *gpu;      /* the GPU device (Vulkan underneath)        */
     Renderer       renderer;
-    Input          input;
+    Input          input;    /* the devices: keyboard, mouse, gamepads (the menus read it; a person's agent copies its tick) */
+    Players        players;  /* the run's players: each one's agent and input, handed to world_update (core/players.h) */
+    AppTape        tape;     /* PERDIA_TAPE records the runs, PERDIA_REPLAY plays one back (core/app_tape.h) */
     World          world;
     Art            art;      /* generated sprites/background (GPU textures) */
     Audio          audio;    /* sound mixer; silent if no audio device */
-    MusicStream    music_stream;   /* loads music tracks when they are wanted (OWNS a worker thread; audio/music_stream.h) */
     bool           running;  /* the main loop keeps going while this is true */
+    bool           play_left_told;   /* the game's GAME_PLAY_LEFT hook has been called for this play (app_play_left); reset when play starts */
 
     /* Settings and hi-scores, loaded at start-up and written when they
      * change. save_path is empty if SDL has no pref path (nothing is saved). */
@@ -91,10 +96,11 @@ typedef struct App {
     bool           dev_help;             /* F1: the cheat list is showing */
     bool           dev_unlock_all;       /* F8 on the launch screen: every craft open for this session (a game in an unearned one is cheated) */
     bool           hidden;               /* a hidden run (core/host.h, HIDDEN RUNS): no window on any screen, frames drawn offscreen; every snapshot run unless PERDIA_HIDDEN=0, any run with PERDIA_HIDDEN=1. Also unattended */
-    bool           unattended;           /* a snapshot run (PERDIA_SNAP with PERDIA_SNAP_AT or PERDIA_SNAP_REC, in a build with the scenes), a benchmark (PERDIA_BENCH) or a --check: it plays by itself, so it reads no keyboard or gamepad and writes no player files */
+    bool           unattended;           /* a snapshot run (PERDIA_SNAP with PERDIA_SNAP_AT or PERDIA_SNAP_REC, in a build with the scenes), a benchmark (PERDIA_BENCH), a budget run (PERDIA_BUDGET) or a --check: it plays by itself, so it reads no keyboard or gamepad and writes no player files */
     bool           mouse_captured;       /* the pointer is captured for mouse-look (GAME_MOUSE_LOOK, GAME_MOUSE_LOOK_ON) */
     Snap           snap;                 /* PERDIA_SNAP still frames (Debug builds; core/snap.h) */
     Bench          bench;                /* PERDIA_BENCH=1: the benchmark mode (core/bench.h) */
+    Budget         budget;               /* PERDIA_BUDGET=<ticks>: the budget run (core/budget.h) */
     Pacer          pacer;                /* the frame-rate cap and vsync (core/pacing.h); off in an unattended run */
     PerfOverlay    perf;                 /* the performance overlay (ui/perf_overlay.h) */
 
@@ -163,7 +169,8 @@ void app_start_game(App *app);
  * 'setup' (an OUT parameter the caller owns) as PLAY would start: the
  * settings' mode, difficulty and craft (the craft only for a game with a
  * launch screen: not with GAME_FRONT_NO_LAUNCH), a fresh seed, every other field
- * zero. app_start_setup starts the World from it, reads the stats to the
+ * zero. app_start_setup seats the person at the devices as player 0
+ * (app->players, core/players.h), starts the World from it, reads the stats to the
  * game's GAME_READ_STATS hook and dispatches the first events. The title
  * hands a game's GAME_FRONT_CHOSEN hook the setup in between. */
 void app_game_setup(const App *app, GameSetup *setup);
@@ -178,6 +185,10 @@ void app_start_setup(App *app, const GameSetup *setup);
 FrontFlags app_front_flags(void);
 void app_front_menu(FrontMenu *menu);
 FrontRoute app_front_chosen(int action, GameSetup *setup);
+/* app_front_ask: the game's GAME_FRONT_ASK fills '*question' for the game's
+ * action that answered FRONT_ROUTE_ASK (cleared first); false (nothing to
+ * show) without the hook or when it left the question's line empty. */
+bool app_front_ask(int action, FrontQuestion *question);
 
 /* The list of save slots (ui/slot_list.h; states/slots.c; core/app_front.c).
  * app_slots_open: the game's GAME_SLOTS_OPEN fills '*list' for the game's
@@ -198,10 +209,27 @@ void app_slots_chosen(int action, int number, bool overwrite, GameSetup *setup);
  * its menu (title, launch, pause, settings, accessibility, controls) that
  * is left without a MENU part gets its default back. app_screen_draw_part draws a GAME
  * part through the game's GAME_SCREEN_DRAW hook (nothing without it),
- * handing it the App's art. */
+ * handing it the App's art. app_screen_draw_row hands one menu row to the
+ * game's GAME_SCREEN_ROW_DRAW hook: true when the game drew its words
+ * (false without the hook: the engine draws them). */
 void app_title_numbers(TitleNumbers *n);
 void app_screen_layout(ScreenId screen, ScreenLayout *layout);
+/* app_screen_tick: one tick of 'screen' on top (states/state.c calls it
+ * after the top screen's update, for every screen but a game and the
+ * demo): the game's GAME_SCREEN_TICK hook is handed the menus' clock
+ * (app->ui_time), the tick's length and an emptied ScreenSounds, and each
+ * sound it adds is started with audio_play, as app_ui_sound starts the
+ * menus' own (the settings' volume; nothing without a sound device).
+ * Nothing at all without the hook. */
+void app_screen_tick(App *app, ScreenId screen);
+/* The function app_screen_tick asks: the game's GAME_SCREEN_TICK, or NULL
+ * for a game without one. app_screen_tick_hook_set puts 'hook' in its place
+ * (NULL: none) and returns the one before, for a test or a lab that plays
+ * a hook of its own; put the one before back when done. */
+typedef void (*ScreenTickHook)(ScreenId screen, float time, float dt, ScreenSounds *sounds);
+ScreenTickHook app_screen_tick_hook_set(ScreenTickHook hook);
 void app_screen_draw_part(const App *app, Renderer *r, ScreenId screen, int part_id, ScreenBox box, float time);
+bool app_screen_draw_row(const App *app, Renderer *r, ScreenId screen, const MenuRow *row, float time);
 
 /* Whether craft 'ship' may be flown: earned (in the save file, or through
  * the game's GAME_SHIP_ACHIEVEMENT hook), or opened for this session by the
@@ -211,18 +239,15 @@ bool app_ship_unlocked(const App *app, ShipType ship);
 bool app_ship_earned(const App *app, ShipType ship);
 
 /* The track a game in this state should play ('w' is only read): the
- * first the game's GAME_MUSIC_WANTED hook lists, or MUSIC_GAME without one. A track that isn't loaded yet
- * (audio/music_stream.h) simply starts a moment later: app_play_music
- * keeps the one before until it is there. */
+ * first the game's GAME_MUSIC_WANTED hook lists (the rest of its list is
+ * not used: tracks are streamed as they play, nothing is loaded ahead), or
+ * MUSIC_GAME without one. A track whose file is missing is skipped:
+ * app_play_music keeps the one before. */
 MusicId app_music_for_world(const World *w);
-/* The tracks that World needs now or soon, most urgent first, into want[]
- * (an OUT array the caller owns, room for 5: the [5] is documentation only,
- * since an array parameter is really a pointer); returns how many. For the
- * music loader. */
-int app_music_wanted(const World *w, MusicId want[5]);
 
 /* Starts a demo game (attract mode) in app->world for the scripted player:
- * Endless on Normal, the next of a few fixed seeds, nothing saved. */
+ * Endless on Normal, the next of a few fixed seeds, nothing saved. The
+ * game's bot (players_bot, core/players.h) is seated as every player. */
 void app_start_demo(App *app);
 
 /* Writes the score tables, achievement progress and stats if they changed.
@@ -235,12 +260,19 @@ void app_record_progress(App *app);
  * own date: core/game_mode.h). Defined in core/app_hooks.c. */
 int app_today(void);
 
+/* FOR TESTS ONLY: pins app_today() to 'date' (yyyymmdd), so a screen that
+ * draws the Daily's date gives the same picture every day; 0 gives the
+ * clock back. A game never calls it, so a shipped game always reads the
+ * clock. Defined in core/app_hooks.c. */
+void app_today_set_fixed(int date);
+
 /* Calls the game's GAME_STARTED_UP(folder, writable) hook, if it names one,
  * with its save folder (a path ending in '/', borrowed for the call) and
  * whether it may write there. An UNATTENDED run (a snapshot run, a
  * benchmark, a --check: no player file is written) hands NULL and false,
  * unless it was given a throwaway profile (the environment variable
- * PERDIA_SAVE_DIR, systems/kvfile.h): then that profile's folder with
+ * PERDIA_SAVE_DIR, systems/kvfile.h: a HOME folder, the save folder being
+ * <PERDIA_SAVE_DIR>/<org>/<app>/): then that folder with
  * 'writable' false, so a game can read the saves a test put there (to
  * picture its title with a CONTINUE row) and still write nothing. The folder
  * is NULL too when SDL gives none. app_init calls it once, after the window
@@ -253,19 +285,38 @@ void app_started_up(bool unattended);
  * folder the hook is handed, written to 'out' (size 'size') and returned, or
  * NULL; '*writable' says whether the hook may write there (true only when
  * not 'unattended'). Reads PERDIA_SAVE_DIR; creates the folder it names.
+ * PERDIA_SAVE_DIR names a HOME folder, not the save folder itself: the save
+ * folder is <PERDIA_SAVE_DIR>/<org>/<app>/ (kv_pref_path, systems/kvfile.h).
  * Defined in core/app_hooks.c. */
 const char *app_started_up_folder(bool unattended, char *out, size_t size, bool *writable);
 
 /* Calls the game's GAME_BETWEEN_TICKS(world) hook, if it names one, with the
  * App's World (not const: the hook may answer in it, a note for the HUD).
  * The play screen and the attract demo call it after the World's ticks of
- * each App tick (the fixed step, drawn frame or not) and the play screen
- * when the player leaves play for the title (the pause menu's QUIT TO TITLE, the game-over screen's way out),
- * so a game's files are written at a steady point: a save the rules asked for,
- * the last state before the World is thrown away. It is no place for rules:
- * the World's tick is over. Does nothing without the hook.
+ * each App tick (the fixed step, drawn frame or not), so a game's files are
+ * written at a steady point: a save the rules asked for, a level watched.
+ * Leaving play has a hook of its own (app_play_left). It is no place for rules:
+ * the World's tick is over. Does nothing without the hook, but for the
+ * dumps PERDIA_DUMP asks for (core/world_open.h, world_open_tick).
  * Defined in core/app_hooks.c. */
 void app_between_ticks(App *app);
+
+/* Calls the game's GAME_PLAY_LEFT(world, why) hook, if it names one, when play
+ * ends: GAME_PLAY_LEFT_TITLE from the pause menu's QUIT TO TITLE and the
+ * game-over screen's way out, GAME_PLAY_LEFT_QUIT from app_close_play when
+ * the program closes. At most once per play (app->play_left_told, cleared
+ * when play starts): a later call does nothing. It is where a game writes the
+ * last state before the World is thrown away; the World's tick is over, so
+ * no rules here. Does nothing without the hook.
+ * Defined in core/app_hooks.c. */
+void app_play_left(App *app, GamePlayLeft why);
+
+/* The program is closing: calls app_play_left(GAME_PLAY_LEFT_QUIT) when the
+ * state stack holds the play screen (play alone, or its pause menu or other
+ * screens over it), so a window closed or app_quit in play loses nothing.
+ * app_shutdown calls it before the World and the App are torn down.
+ * Defined in core/app_hooks.c. */
+void app_close_play(App *app);
 
 /* The game's answer to "who gets back now?" ('w' is only read): its
  * GAME_WANTS_BACK hook's, or GAME_BACK_PAUSES for a game that names none
@@ -308,8 +359,18 @@ void app_show_best(App *app);
 
 /* Hands the World's events from the last update to every listener on the
  * bus, then shows a toast (and saves) for each newly unlocked achievement.
- * Call after every world_update / world_init. */
+ * Before that it hears the World (app_hear_world), so a sound placed in the
+ * world is heard from where the camera is now. Call after every
+ * world_update / world_init. */
 void app_dispatch_events(App *app);
+
+/* Asks the game's GAME_AUDIO_SCENE hook (game/game_info.h) where its
+ * listener is, what blocks sound and which reverb zones its level has, and
+ * hands the answer to the mixer (audio/audio3d.h: audio_set_scene). A game
+ * without the hook, or whose hook returns false (no camera now), has no
+ * listener: its sounds at world points play centred. Called by
+ * app_dispatch_events, once a tick. */
+void app_hear_world(App *app);
 
 /* Plays a user-interface sound in the centre. */
 void app_ui_sound(App *app, SfxId id);
@@ -338,7 +399,8 @@ float app_ui_time(Uint64 ticks);
  * game without waves answers 0 to every skip: the skipping is given up at
  * the first skip that raises nothing, and after a fixed number of skips
  * whatever they do (false; the World is left where the skips took it), so
- * it always ends. For the dev scenes (PERDIA_WAVE) and
+ * it always ends. A game with GAME_DEV_NO_WAVES (game/game_info.h) is never asked
+ * and has no such function: the answer is 'wave <= 1'. For the dev scenes (PERDIA_WAVE) and
  * the benchmark's scenes; a skipped wave is a cheat, so such a run never
  * counts. */
 bool app_skip_to_wave(World *w, int wave);

@@ -97,6 +97,29 @@ void state_reset(App *app, StateId id)
     state_push(app, id);
 }
 
+/* The ScreenId a screen's hooks know 'id' by (ui/screen_layout.h);
+ * SCREEN_COUNT for a game and the demo, which are no such screen. */
+static ScreenId screen_of(StateId id)
+{
+    switch (id) {
+    case STATE_TITLE:        return SCREEN_TITLE;
+    case STATE_LAUNCH:       return SCREEN_LAUNCH;
+    case STATE_PAUSE:        return SCREEN_PAUSE;
+    case STATE_SETTINGS:     return SCREEN_SETTINGS;
+    case STATE_ACCESS:       return SCREEN_ACCESS;
+    case STATE_CONTROLS:     return SCREEN_CONTROLS;
+    case STATE_HOWTO:        return SCREEN_HOWTO;
+    case STATE_HISCORES:     return SCREEN_HISCORES;
+    case STATE_ACHIEVEMENTS: return SCREEN_ACHIEVEMENTS;
+    case STATE_NAME_ENTRY:   return SCREEN_NAME_ENTRY;
+    case STATE_SLOTS:        return SCREEN_SLOTS;
+    case STATE_PLAY:
+    case STATE_DEMO:
+    case STATE_COUNT:        break;
+    }
+    return SCREEN_COUNT;
+}
+
 void state_update(App *app, float dt)
 {
     app->states.fade = SDL_max(app->states.fade - dt / tune.screen_fade_time, 0.0f);
@@ -104,6 +127,11 @@ void state_update(App *app, float dt)
     if (top != STATE_COUNT) {
         DEFS[top]->update(app, dt);
     }
+    /* The game's GAME_SCREEN_TICK for the screen on top AFTER the update:
+     * a tick that left a screen (PLAY chosen, the demo begun, another
+     * opened over it) asks the one it left nothing more. */
+    const ScreenId screen = screen_of(state_top(&app->states));
+    if (screen != SCREEN_COUNT) app_screen_tick(app, screen);
 }
 
 void state_draw(App *app, float alpha)

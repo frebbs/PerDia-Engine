@@ -132,12 +132,27 @@ Props3Humanoid props3_humanoid_default(void)
 /* What every part of one humanoid needs: where to draw (NULL: draw nothing),
  * its look, and where to keep the frames (NULL: keep none). All BORROWED
  * from the caller for one call; the struct only saves passing three
- * pointers to every function below. */
+ * pointers to every function below. 'p' is the proportions with every
+ * "0 or less" turned into 1, so the code below never tests for it. */
 typedef struct Body {
     Depth3 *d;
     const Props3Humanoid *h;
     Props3Limbs *out;
+    Props3Proportions p;
 } Body;
+
+/* A proportion: itself, or 1 when it is 0 or less (the "standard" default). */
+static float prop(float v)
+{
+    return v > 0.0f ? v : 1.0f;
+}
+
+static Props3Proportions resolve(const Props3Proportions *in)
+{
+    return (Props3Proportions){ prop(in->upper_arm), prop(in->forearm), prop(in->thigh), prop(in->shin),
+                                prop(in->torso), prop(in->head), prop(in->arm_width), prop(in->leg_width),
+                                prop(in->torso_width), prop(in->shoulders), prop(in->hips) };
+}
 
 static Paint part(const Body *b, Paint p)
 {
@@ -161,16 +176,20 @@ static void keep(const Body *b, Props3Limb limb, const Frame3 *f)
     if (b->out) b->out->f[limb] = *f;
 }
 
-/* One leg from the hip: thigh, knee, shin, foot. 'side' -1 left, +1 right. */
+/* One leg from the hip: thigh, knee, shin, foot. 'side' -1 left, +1 right.
+ * The standard lengths (0.43 m thigh and shin) are scaled by the thigh's and
+ * the shin's proportion, the widths by the leg's. */
 static void leg(const Body *b, const Frame3 *pelvis, float side, float hip, float knee)
 {
     const int r = side > 0.0f;   /* 0 left, 1 right: the _R limb follows its _L in Props3Limb */
-    const Frame3 thigh = frame3_turn(frame3_move(*pelvis, vec3(side * 0.11f, -0.03f, 0)), hip, 0, side * -0.04f);
-    body_box(b, &thigh, vec3(0, -0.21f, 0), vec3(0.078f, 0.22f, 0.085f), b->h->trousers);
-    const Frame3 shin = frame3_turn(frame3_move(thigh, vec3(0, -0.43f, 0)), knee, 0, 0);
-    body_box(b, &shin, vec3(0, -0.21f, 0), vec3(0.065f, 0.215f, 0.07f), b->h->trousers);
-    const Frame3 foot = frame3_move(shin, vec3(0, -0.43f, 0));
-    body_box(b, &foot, vec3(0, -0.04f, 0.05f), vec3(0.06f, 0.04f, 0.12f), b->h->shoes);
+    const Props3Proportions *q = &b->p;
+    const float lw = q->leg_width;
+    const Frame3 thigh = frame3_turn(frame3_move(*pelvis, vec3(side * 0.11f * q->hips, -0.03f, 0)), hip, 0, side * -0.04f);
+    body_box(b, &thigh, vec3(0, -0.21f * q->thigh, 0), vec3(0.078f * lw, 0.22f * q->thigh, 0.085f * lw), b->h->trousers);
+    const Frame3 shin = frame3_turn(frame3_move(thigh, vec3(0, -0.43f * q->thigh, 0)), knee, 0, 0);
+    body_box(b, &shin, vec3(0, -0.21f * q->shin, 0), vec3(0.065f * lw, 0.215f * q->shin, 0.07f * lw), b->h->trousers);
+    const Frame3 foot = frame3_move(shin, vec3(0, -0.43f * q->shin, 0));
+    body_box(b, &foot, vec3(0, -0.04f, 0.05f), vec3(0.06f * lw, 0.04f, 0.12f), b->h->shoes);
     keep(b, (Props3Limb)(PROPS3_LIMB_THIGH_L + r), &thigh);
     keep(b, (Props3Limb)(PROPS3_LIMB_SHIN_L + r), &shin);
     keep(b, (Props3Limb)(PROPS3_LIMB_FOOT_L + r), &foot);
@@ -180,21 +199,28 @@ static void leg(const Body *b, const Frame3 *pelvis, float side, float hip, floa
 static void arm(const Body *b, const Frame3 *chest, float side, float shoulder, float elbow, float splay)
 {
     const int r = side > 0.0f;
-    const Frame3 upper = frame3_turn(frame3_move(*chest, vec3(side * 0.25f, 0.20f, 0)), shoulder, 0, -side * splay);
-    body_box(b, &upper, vec3(0, -0.15f, 0), vec3(0.058f, 0.16f, 0.06f), b->h->shirt);
-    const Frame3 fore = frame3_turn(frame3_move(upper, vec3(0, -0.31f, 0)), elbow, 0, 0);
-    body_box(b, &fore, vec3(0, -0.14f, 0), vec3(0.045f, 0.15f, 0.048f), b->h->skin);
-    const Frame3 hand = frame3_move(fore, vec3(0, -0.30f, 0));
-    body_box(b, &hand, vec3(0, -0.05f, 0), vec3(0.045f, 0.06f, 0.024f), b->h->skin);
+    const Props3Proportions *q = &b->p;
+    const float aw = q->arm_width;
+    const Frame3 upper = frame3_turn(frame3_move(*chest, vec3(side * 0.25f * q->shoulders, 0.20f * q->torso, 0)),
+                                     shoulder, 0, -side * splay);
+    body_box(b, &upper, vec3(0, -0.15f * q->upper_arm, 0), vec3(0.058f * aw, 0.16f * q->upper_arm, 0.06f * aw), b->h->shirt);
+    const Frame3 fore = frame3_turn(frame3_move(upper, vec3(0, -0.31f * q->upper_arm, 0)), elbow, 0, 0);
+    body_box(b, &fore, vec3(0, -0.14f * q->forearm, 0), vec3(0.045f * aw, 0.15f * q->forearm, 0.048f * aw), b->h->skin);
+    const Frame3 hand = frame3_move(fore, vec3(0, -0.30f * q->forearm, 0));
+    body_box(b, &hand, vec3(0, -0.05f, 0), vec3(0.045f * aw, 0.06f, 0.024f * aw), b->h->skin);
     keep(b, (Props3Limb)(PROPS3_LIMB_UPPER_ARM_L + r), &upper);
     keep(b, (Props3Limb)(PROPS3_LIMB_FOREARM_L + r), &fore);
     keep(b, (Props3Limb)(PROPS3_LIMB_HAND_L + r), &hand);
 }
 
+/* The neck's foot sits on the chest; from there everything is the head's own
+ * size: its frames carry the head's proportion in Frame3.s, as the figure's
+ * scale does, so the boxes and the offsets between them grow together. */
 static void head(const Body *b, const Frame3 *chest, const Props3Pose *p)
 {
-    const Frame3 neck = frame3_turn(frame3_move(*chest, vec3(0, 0.27f, 0.03f)), p->v[PROPS3_HEAD_PITCH] * 0.5f, 0,
-                                    p->v[PROPS3_HEAD_ROLL] * 0.4f);
+    const Frame3 neck = frame3_scaled(frame3_turn(frame3_move(*chest, vec3(0, 0.27f * b->p.torso, 0.03f)),
+                                                  p->v[PROPS3_HEAD_PITCH] * 0.5f, 0, p->v[PROPS3_HEAD_ROLL] * 0.4f),
+                                      b->p.head);
     body_box(b, &neck, vec3(0, 0.05f, 0), vec3(0.05f, 0.07f, 0.05f), b->h->skin);
     const Frame3 hd = frame3_turn(frame3_move(neck, vec3(0, 0.11f, 0.01f)), p->v[PROPS3_HEAD_PITCH] * 0.5f, 0,
                                   p->v[PROPS3_HEAD_ROLL] * 0.6f);
@@ -217,23 +243,28 @@ void props3_humanoid(Depth3 *d, const Frame3 *root, const Props3Humanoid *h, con
 
 void props3_humanoid_limbs(Depth3 *d, const Frame3 *root, const Props3Humanoid *h, const Props3Pose *pose, Props3Limbs *out)
 {
-    const Body b = { d, h, out };
+    const Body b = { d, h, out, resolve(&h->build) };
+    const Props3Proportions *q = &b.p;
     const Props3Pose *p = pose;
     const float fall = p->v[PROPS3_FALL];
     /* Tipped back about the heels, lifted by the thickness of the back as it goes down. */
     Frame3 f = frame3_scaled(*root, h->scale > 0.0f ? h->scale : 1.0f);
     f = frame3_turn(frame3_move(f, vec3(0, 0.12f * SDL_fabsf(SDL_sinf(fall)), 0)), -fall, 0, 0);
-    const Frame3 pelvis = frame3_move(f, vec3(0, 0.95f + p->v[PROPS3_BOB], 0));
-    body_box(&b, &pelvis, vec3(0, 0.03f, 0), vec3(0.17f, 0.09f, 0.11f), h->trousers);
+    /* The hips stand as high as the legs are long (0.43 m thigh + 0.43 m shin
+     * under the standard 0.95 m), so longer legs lift the pelvis. */
+    const float hip_height = 0.95f + 0.43f * (q->thigh - 1.0f) + 0.43f * (q->shin - 1.0f);
+    const Frame3 pelvis = frame3_move(f, vec3(0, hip_height + p->v[PROPS3_BOB], 0));
+    body_box(&b, &pelvis, vec3(0, 0.03f, 0), vec3(0.17f * q->hips, 0.09f, 0.11f), h->trousers);
     keep(&b, PROPS3_LIMB_PELVIS, &pelvis);
     leg(&b, &pelvis, -1.0f, p->v[PROPS3_LEG_L], p->v[PROPS3_KNEE_L]);
     leg(&b, &pelvis, 1.0f, p->v[PROPS3_LEG_R], p->v[PROPS3_KNEE_R]);
     const float hunch = p->v[PROPS3_HUNCH] + h->hunch;
+    const float tl = q->torso, tw = q->torso_width, sh = q->shoulders;
     const Frame3 waist = frame3_turn(frame3_move(pelvis, vec3(0, 0.1f, 0)), hunch * 0.5f, 0, p->v[PROPS3_SWAY]);
-    body_taper(&b, &waist, vec3(0, 0.13f, 0), 0.13f, 0.18f, 0.11f, 0.16f, 0.10f, h->shirt);
+    body_taper(&b, &waist, vec3(0, 0.13f * tl, 0), 0.13f * tl, 0.18f * tw, 0.11f * tw, 0.16f * tw, 0.10f * tw, h->shirt);
     keep(&b, PROPS3_LIMB_WAIST, &waist);
-    const Frame3 chest = frame3_turn(frame3_move(waist, vec3(0, 0.26f, 0)), hunch * 0.5f, 0, 0);
-    body_taper(&b, &chest, vec3(0, 0.12f, 0), 0.13f, 0.24f, 0.125f, 0.19f, 0.11f, h->shirt);
+    const Frame3 chest = frame3_turn(frame3_move(waist, vec3(0, 0.26f * tl, 0)), hunch * 0.5f, 0, 0);
+    body_taper(&b, &chest, vec3(0, 0.12f * tl, 0), 0.13f * tl, 0.24f * tw * sh, 0.125f * tw, 0.19f * tw * sh, 0.11f * tw, h->shirt);
     keep(&b, PROPS3_LIMB_CHEST, &chest);
     arm(&b, &chest, -1.0f, p->v[PROPS3_ARM_L] + h->reach, p->v[PROPS3_ELBOW_L], p->v[PROPS3_SPLAY]);
     arm(&b, &chest, 1.0f, p->v[PROPS3_ARM_R] + h->reach, p->v[PROPS3_ELBOW_R], p->v[PROPS3_SPLAY]);

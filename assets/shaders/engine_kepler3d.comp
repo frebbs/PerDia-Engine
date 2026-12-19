@@ -1,0 +1,53 @@
+// =============================================================================
+// assets/shaders/engine_kepler3d.comp: small bodies on their orbits, placed at
+// a date by Kepler's law, written as points of light (render3d/kepler_cloud3d.h)
+//
+// One thread a body. Body i (KeplerBody3: three vec4, see
+// engine_kepler3d.glsl) is placed at the date by kepler3_place and written
+// as point i of a Depth3Point buffer (two vec4: place and radius, light and
+// 1), which the lit pass draws as it is (render3d/depth3d_points.h). Its
+// colour is its kind's in the caller's palette ('other' for a kind past the
+// palette), its light by its H (kepler3_light). A body that cannot be placed
+// in float (kepler3_ok false) is written as a point of no radius and no
+// light: not drawn.
+// =============================================================================
+#version 450
+#extension GL_GOOGLE_include_directive : require
+layout(local_size_x = 256, local_size_y = 1, local_size_z = 1) in;
+
+#include "engine_kepler3d.glsl"
+
+#define KEPLER3_KINDS 32   // KEPLER_CLOUD3_KINDS
+
+layout(std430, set = 0, binding = 0) readonly buffer Orbits { vec4 orb[]; };
+layout(std430, set = 1, binding = 0) buffer Points { vec4 pts[]; };
+
+// KeplerCloud3Uniforms in render3d/kepler_cloud3d.c (std140: every row a vec4).
+layout(set = 2, binding = 0) uniform Kepler {
+    vec4  date;      // x: the date's hi, y: its lo (days after the layout's zero), z: a point's radius, w: unused
+    vec4  law;       // x: gain, y: slope, z: h_zero, w: least
+    vec4  law2;      // x: most (0: not kept), yzw unused
+    uvec4 sizes;     // x: bodies, y: groups along x, z: kinds in the palette, w unused
+    vec4  other;     // rgb: the colour of a kind past the palette
+    vec4  palette[KEPLER3_KINDS];   // rgb: each kind's colour
+};
+
+void main()
+{
+    uint i = gl_GlobalInvocationID.x + gl_GlobalInvocationID.y * sizes.y * 256u;
+    if (i >= sizes.x) return;
+    vec4 p = orb[3u * i];
+    vec4 q = orb[3u * i + 1u];
+    vec4 m = orb[3u * i + 2u];
+    if (!kepler3_ok(p.w)) {
+        pts[2u * i] = vec4(0.0);
+        pts[2u * i + 1u] = vec4(0.0);
+        return;
+    }
+    vec3 at = kepler3_place(p, q, m, date.x, date.y);
+    float light = kepler3_light(m.z, law.x, law.y, law.z, law.w, law2.x);
+    int kind = int(floor(m.w + 0.5));
+    vec3 rgb = (kind >= 0 && uint(kind) < sizes.z) ? palette[kind].rgb : other.rgb;
+    pts[2u * i] = vec4(at, date.z);
+    pts[2u * i + 1u] = vec4(rgb * light, 1.0);
+}

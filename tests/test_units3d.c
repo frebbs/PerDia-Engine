@@ -13,7 +13,7 @@
  * between ticks are still there after the next tick. The muzzle callback
  * places a shot, and a wall between eye and muzzle moves it to the eye. Two
  * pools from the same seeds play the same. The targets view addresses
- * walkers and units by one number. Names carry a u3_ prefix (this test is
+ * walkers and units by one number, in full pools too. Names carry a u3_ prefix (this test is
  * built with every game).
  * ============================================================================= */
 
@@ -21,7 +21,9 @@
 
 #include <SDL3/SDL.h>
 #include "physics/brush3d.h"
+#include "physics/collide3d.h"   /* Ray3, Aabb3, ray3_aabb: the brute-force check */
 #include "systems/events3d.h"
+#include "systems/projectiles3d.h"
 #include "systems/targets3d.h"
 #include "systems/units3d.h"
 
@@ -418,6 +420,123 @@ static void test_events_table(void)
     CHECK(vec3_length(vec3_sub(g.muzzle, lv.muzzle_at)) < 1e-6f);
 }
 
+/* The nearest target a line strikes, every box tried (targets3_on_line
+ * without its broad phase): what the broad phase must not change. */
+static int u3_on_line_brute(const Targets3 *tg, Vec3 a, Vec3 dir, float len, float *dist)
+{
+    int best = -1;
+    for (int t = 0; t < TARGETS3_MAX; t++) {
+        if (!targets3_alive(tg, t)) continue;
+        Aabb3 box;
+        targets3_box(tg, t, &box.min, &box.max);
+        Hit3 hit;
+        if (ray3_aabb((Ray3){ a, dir }, box, &hit) && hit.t >= 0.0f && hit.t < len) {
+            len = hit.t;
+            best = t;
+        }
+    }
+    *dist = len;
+    return best;
+}
+
+/* Lines over the pools, timed: 'diagonal' false, PROJECTILES3_MAX lines
+ * along z down the walkers' columns; true, as many across the pools at a
+ * slant (the case a box round the line helps least). Each answer is
+ * checked against every box tried. Milliseconds for them all. */
+static double u3_time_lines(const Targets3 *tg, bool diagonal, int *struck, int *differ)
+{
+    *struck = *differ = 0;
+    double ms = 0.0;
+    for (int k = 0; k < PROJECTILES3_MAX; k++) {
+        const Vec3 a = diagonal ? vec3(-5.0f, 0.5f + (float)(k % 7) * 0.2f, (float)(k % 32) * 1.5f - 10.0f)
+                                : vec3((float)(k % 16) * 2.0f, 0.5f, -5);
+        const Vec3 dir = diagonal ? vec3_normalise(vec3(1.0f, 0.0f, 0.4f + (float)(k % 5) * 0.1f), vec3(1, 0, 0)) : vec3(0, 0, 1);
+        float dist = 0.0f, brute = 0.0f;
+        const Uint64 start = SDL_GetPerformanceCounter();
+        const int hit = targets3_on_line(tg, a, dir, 100.0f, &dist);
+        ms += (double)(SDL_GetPerformanceCounter() - start) * 1000.0 / (double)SDL_GetPerformanceFrequency();
+        *struck += hit >= 0 ? 1 : 0;
+        *differ += hit != u3_on_line_brute(tg, a, dir, 100.0f, &brute) || dist != brute ? 1 : 0;
+    }
+    return ms;
+}
+
+/* walkers3_bound: the sphere holds every corner of the hit box walkers3_box
+ * gives (the box round the turned one), at any yaw, for a standing body's
+ * box and for a long box set off its feet. */
+static void test_walker_bound(void)
+{
+    static Walkers3 ws;
+    walkers3_init(&ws, NULL);
+    ws.kinds[1].box_half_x = 0.5f;
+    ws.kinds[1].box_half_z = 1.4f;
+    ws.kinds[1].box_offset_x = 0.2f;
+    ws.kinds[1].box_offset_z = 0.6f;
+    ws.kinds[1].box_height = 0.7f;
+    const PmoveTuning tuning = pmove3_default_tuning();
+    const Walker3World ww = { .tuning = &tuning };
+    int outside = 0;
+    for (int kind = 0; kind < 2; kind++) {
+        const int i = walkers3_spawn(&ws, kind, vec3(3, 1, -2), 0.0f, 5, &tuning);
+        REQUIRE(i >= 0);
+        float rise = 0.0f, radius = 0.0f;
+        walkers3_bound(&ws, &ww, kind, &rise, &radius);
+        for (int y = 0; y < 16; y++) {
+            ws.items[i].body.yaw = (float)y * 0.41f;
+            Vec3 lo, hi;
+            walkers3_box(&ws, &ww, i, &lo, &hi);
+            const Vec3 mid = vec3(3, 1 + rise, -2);
+            for (int corner = 0; corner < 8; corner++) {   /* every corner of the box a line is tried on */
+                const Vec3 p = vec3((corner & 1) ? hi.x : lo.x, (corner & 2) ? hi.y : lo.y, (corner & 4) ? hi.z : lo.z);
+                outside += vec3_length(vec3_sub(p, mid)) > radius + 1e-4f ? 1 : 0;
+            }
+        }
+    }
+    CHECK(outside == 0);
+}
+
+/* Both pools FULL (0.141: 256 walkers and 64 units, TARGETS3_MAX 320 numbers;
+ * a third of the walkers a long kind, turned every way):
+ * the last number of each pool is addressed and struck, and a line per
+ * projectile of a full pool (PROJECTILES3_MAX lines, each looking at every
+ * target) is timed and printed: a projectile's step asks this once. Each
+ * answer is the one every box tried gives (the broad phase changes none). */
+static void test_targets_full(void)
+{
+    static Walkers3 ws;
+    static Units3 us;
+    walkers3_init(&ws, NULL);
+    units3_init(&us, NULL);
+    us.kinds[0].sight_range = 60.0f;   /* every unit sees the target from where it stands */
+    ws.kinds[1].box_half_x = 0.4f;   /* a long kind, its box set ahead of its feet and turned (each third walker) */
+    ws.kinds[1].box_half_z = 0.9f;
+    ws.kinds[1].box_offset_z = 0.4f;
+    for (int i = 0; i < WALKERS3_MAX; i++) {
+        const int kind = i % 3 == 1 ? 1 : 0;
+        CHECK(walkers3_spawn(&ws, kind, vec3((float)(i % 16) * 2.0f, 0, (float)(i / 16) * 2.0f), 0.3f + (float)i * 0.37f, (Uint64)i, NULL) == i);
+    }
+    for (int i = 0; i < UNITS3_MAX; i++) CHECK(units3_spawn(&us, 0, vec3((float)(i % 16) * 2.0f, 0, 40.0f + (float)(i / 16) * 2.0f), 0.0f, (Uint64)i, 0) == i);
+    const PmoveTuning tuning = pmove3_default_tuning();
+    const Walker3World ww = { .tuning = &tuning };   /* a game's: the bodies' numbers made once, not for every box */
+    const Targets3 tg = { &ws, &ww, &us, NULL, 0 };
+    /* The full pool of units ticks, every one seeing the target at once: every SPOTTED event is kept. */
+    static U3Level lv;
+    const Unit3World uw = u3_world(&lv, false);
+    const Unit3Target ut = u3_target(vec3(15, 0, 43));
+    units3_tick(&us, &uw, &ut, U3_TICK);
+    CHECK(us.dropped == 0 && us.event_count >= UNITS3_MAX);
+    float dist = 0.0f;
+    /* Down x = 30 (the last column of each): the last walker first from below, the last unit first from above. */
+    CHECK(targets3_on_line(&tg, vec3(30, 0.5f, 31), vec3(0, 0, -1), 5.0f, &dist) == WALKERS3_MAX - 1);
+    CHECK(targets3_on_line(&tg, vec3(30, 0.5f, 60), vec3(0, 0, -1), 20.0f, &dist) == TARGETS3_MAX - 1);
+    int struck = 0, differ = 0, slant_struck = 0, slant_differ = 0;
+    const double ms = u3_time_lines(&tg, false, &struck, &differ);
+    const double slant = u3_time_lines(&tg, true, &slant_struck, &slant_differ);
+    printf("  %d lines over %d targets: %.3f ms along the columns, %.3f ms at a slant\n", PROJECTILES3_MAX, TARGETS3_MAX, ms, slant);
+    CHECK(struck == PROJECTILES3_MAX && differ == 0 && ms < 250.0);
+    CHECK(slant_struck > 0 && slant_differ == 0 && slant < 250.0);
+}
+
 int main(void)
 {
     printf("test_units3d\n");
@@ -428,6 +547,8 @@ int main(void)
     test_muzzle();
     test_same_seeds_same_play();
     test_targets();
+    test_walker_bound();
+    test_targets_full();
     test_events_table();
     return test_finish();
 }

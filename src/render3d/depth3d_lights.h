@@ -38,9 +38,11 @@
  * fade_distance (or the scene's light_fade_distance), so a far light goes
  * out without popping, and faded lights are not shaded at all.
  *
- * NO SHADOWS from these lights: only the sun casts shadows (depth3d_shadow.c).
- * A lamp behind a wall lights the wall's far side too, where its sphere
- * reaches; keep radii to the room they light.
+ * SHADOWS only where asked: a lamp casts when its 'shadow' is set (or the
+ * scene's Depth3LampShadows.scene_lights for the scene's own), within the
+ * frame's budget (render3d/depth3d_lamp_shadow.h). Any other lamp behind a
+ * wall lights the wall's far side too, where its sphere reaches; keep radii
+ * to the room they light.
  *
  * OWNERSHIP: everything here is a value or the pass's own; the pure helpers
  * at the end (the grid, the boxes a light touches, the pick) take the
@@ -84,6 +86,7 @@ typedef struct Depth3Lamp {
     float cone_inner;       /* a SPOT: the half-angle (radians) inside which it is at full strength */
     float cone_outer;       /* ... and the one where it has fallen to 0. 0 (or pi and more): a POINT light */
     float fade_distance;    /* metres from the eye at which it is gone (0: the scene's light_fade_distance) */
+    bool  shadow;           /* it CASTS shadows, within the frame's budget (render3d/depth3d_lamp_shadow.h); false: none */
 } Depth3Lamp;
 
 /* A spot light at 'pos' shining along 'dir', reaching 'radius' metres, full

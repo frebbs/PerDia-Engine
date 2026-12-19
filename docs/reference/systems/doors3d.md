@@ -5,9 +5,9 @@
 **Contents**
 
 - [About](#about) · [Example](#example)
-- Types: [`Keys3`](#keys3), [`Door3State`](#door3state), [`Door3`](#door3), [`Door3Body`](#door3body), [`Door3EventKind`](#door3eventkind), [`Door3Event`](#door3event), [`Doors3Config`](#doors3config), [`Doors3`](#doors3)
+- Types: [`Keys3`](#keys3), [`Door3State`](#door3state), [`Door3Hold`](#door3hold), [`Door3`](#door3), [`Door3Body`](#door3body), [`Door3EventKind`](#door3eventkind), [`Door3Event`](#door3event), [`Doors3Config`](#doors3config), [`Doors3`](#doors3)
 - Constants: [`DOORS3_MAX`](#doors3_max-doors3_keys-doors3_events), [`DOORS3_KEYS`](#doors3_max-doors3_keys-doors3_events), [`DOORS3_EVENTS`](#doors3_max-doors3_keys-doors3_events), [`DOOR3_BODY_OPENS`](#door3_body_opens-door3_body_told), [`DOOR3_BODY_TOLD`](#door3_body_opens-door3_body_told)
-- Functions: [`keys3_with`](#keys3_with), [`keys3_has`](#keys3_has), [`doors3_config_default`](#doors3_config_default), [`doors3_init`](#doors3_init), [`doors3_add`](#doors3_add), [`doors3_tick`](#doors3_tick), [`doors3_may_pass`](#doors3_may_pass), [`doors3_open_between`](#doors3_open_between), [`doors3_offset`](#doors3_offset), [`doors3_trace`](#doors3_trace), [`doors3_point_solid`](#doors3_point_solid), [`doors3_barrier`](#doors3_barrier)
+- Functions: [`keys3_with`](#keys3_with), [`keys3_has`](#keys3_has), [`doors3_config_default`](#doors3_config_default), [`doors3_init`](#doors3_init), [`doors3_add`](#doors3_add), [`doors3_tick`](#doors3_tick), [`doors3_may_pass`](#doors3_may_pass), [`doors3_open_between`](#doors3_open_between), [`doors3_offset`](#doors3_offset), [`doors3_trace`](#doors3_trace), [`doors3_point_solid`](#doors3_point_solid), [`doors3_barrier`](#doors3_barrier), [`doors3_set_hold`](#doors3_set_hold), [`doors3_relink`](#doors3_relink)
 
 ## About
 
@@ -50,9 +50,9 @@ The pool's fixed sizes (they size the arrays in a Doors3).
 
 ```c
 enum {
-    DOORS3_MAX = 32,       /* doors a Doors3 holds */
+    DOORS3_MAX = 128,      /* doors a Doors3 holds (a large level's; was 32 before 0.141) */
     DOORS3_KEYS = 8,       /* key numbers 0..7: 0 is a plain door, 1..7 the game's colours */
-    DOORS3_EVENTS = 32,    /* events kept a tick (more are counted in 'dropped') */
+    DOORS3_EVENTS = 2 * DOORS3_MAX,   /* events kept a tick: the most a full pool can make (below) */
 };
 ```
 
@@ -97,6 +97,18 @@ typedef enum Door3State {
 } Door3State;
 ```
 
+### `Door3Hold`
+
+Who decides whether a door opens (Door3.held): its keys, or a link (systems/links3d.h) through doors3_set_hold.
+
+```c
+typedef enum Door3Hold {
+    DOOR3_FREE,           /* as it always was: it opens for a near body that may pass (its key) */
+    DOOR3_HELD_OPEN,      /* it opens and stays open, whoever is near */
+    DOOR3_HELD_SHUT,      /* it shuts (never on a body) and opens for nobody: locked; a told body is told */
+} Door3Hold;
+```
+
 ### `Door3`
 
 One door of the pool (Doors3.doors). The game reads it (to draw it, or for its place: mover.shape.mins); doors3_tick writes it.
@@ -112,6 +124,8 @@ typedef struct Door3 {
     float      open, prev_open;   /* 0 shut .. 1 open, now and a tick ago (drawing blends them) */
     float      hold;         /* seconds it stays open with nobody near */
     bool       refused;      /* a told body was refused on this visit */
+    Door3Hold  held;         /* its keys decide, or a link holds it open or shut (doors3_set_hold) */
+    bool       relink;       /* its barrier changed since the last doors3_relink */
 } Door3;
 ```
 
@@ -267,8 +281,24 @@ bool doors3_point_solid(const Doors3 *ds, Vec3 p, float margin);
 
 ### `doors3_barrier`
 
-systems/nav3d.h's barrier question: door 'i''s shut box if it is a keyed door (a wall to the walking map), written to '\*lo' and '\*hi' (out, not NULL). False for a plain door or none; on purpose, '\*lo' and '\*hi' are then left as they were (only a yes writes, as physics/collide3d.h's Hit3).
+systems/nav3d.h's barrier question: door 'i''s shut box if it is a wall to the walking map (a keyed door its keys decide, or a door held shut), written to '\*lo' and '\*hi' (out, not NULL). False for a plain door, a door held open, or none; on purpose, '\*lo' and '\*hi' are then left as they were (only a yes writes, as physics/collide3d.h's Hit3).
 
 ```c
 bool doors3_barrier(const Doors3 *ds, int i, Vec3 *lo, Vec3 *hi);
+```
+
+### `doors3_set_hold`
+
+Gives door 'k' to its keys (DOOR3_FREE) or holds it open or shut (a link's act, a game's own rule). A held-shut door still never closes on a body. When the door's answer to doors3_barrier changes, it is marked for doors3_relink. 'k' out of range: nothing.
+
+```c
+void doors3_set_hold(Doors3 *ds, int k, Door3Hold hold);
+```
+
+### `doors3_relink`
+
+Relinks the walking map round every door marked since the last call (nav3d_relink_box over its shut box) and clears the marks. 'nav' or 'w' NULL: only the marks are cleared. Returns how many doors.
+
+```c
+int doors3_relink(Doors3 *ds, struct Nav3d *nav, const struct Nav3dWorld *w);
 ```

@@ -8,9 +8,12 @@
  * picture is mirrored); a placed vertex (the point moved, the normal and
  * tangent turned and kept at length 1, tw flipped by a mirrored copy); a
  * model's arguments refused when they are wrong and its sphere when they
- * are right; a refill; a material's numbers as made and its sizes refused;
- * and a collecting pass given a model's triangles written out, moved and
- * tinted. How a model LOOKS is the MODEL lab's to show (labs/game/lab_model.c).
+ * are right; a refill; a material's numbers as made (by which pictures it
+ * was given) and its sizes refused; the numbers each draw is given, held
+ * to their ranges, and which copies are cut out; the vertices' colours
+ * seen or not; a skewed triangle's tangent against a hand answer; and a
+ * collecting pass given a model's triangles written out, moved and tinted.
+ * How a model LOOKS is the MODEL and MATERIALS (pbr) labs' to show.
  * ============================================================================= */
 
 #include "test_common.h"
@@ -18,6 +21,7 @@
 #include <SDL3/SDL.h>
 #include "render3d/depth3d.h"
 #include "render3d/depth3d_model.h"
+#include "render3d/depth3d_model_internal.h"   /* depth3_material_uniforms, depth3_material_cuts */
 
 static bool near(float a, float b)
 {
@@ -72,6 +76,34 @@ static void test_tangents(void)
     }
 }
 
+/* A HAND ANSWER: one triangle of the x, y plane (normal +z) whose picture is
+ * laid skewed: u = x, v = x + y. Holding v still while u grows, x grows and
+ * y falls as fast: the tangent is (1, -1, 0) / sqrt 2. v grows along +y with u
+ * still, and normal x tangent = (1, 1, 0) / sqrt 2 leans that way: tw +1. */
+static void test_tangent_by_hand(void)
+{
+    Depth3ModelVertex v[3];
+    SDL_memset(v, 0, sizeof v);
+    const float pts[3][2] = { { 0, 0 }, { 1, 0 }, { 0, 1 } };
+    for (int i = 0; i < 3; i++) {
+        v[i].x = pts[i][0]; v[i].y = pts[i][1];
+        v[i].nz = 1.0f;
+        v[i].u = pts[i][0];
+        v[i].v = pts[i][0] + pts[i][1];
+    }
+    const Uint32 ix[3] = { 0, 1, 2 };
+    depth3_model_tangents(v, 3, ix, 3);
+    const float h = SDL_sqrtf(0.5f);
+    for (int i = 0; i < 3; i++) CHECK(near(v[i].tx, h) && near(v[i].ty, -h) && near(v[i].tz, 0.0f) && near(v[i].tw, 1.0f));
+    /* A corner whose normal leans: its tangent made square to it, length 1. */
+    const float lean = SDL_sqrtf(0.5f);
+    v[0].nx = lean; v[0].ny = 0.0f; v[0].nz = lean;
+    depth3_model_tangents(v, 3, ix, 3);
+    const float dot = v[0].tx * v[0].nx + v[0].ty * v[0].ny + v[0].tz * v[0].nz;
+    const float len = SDL_sqrtf(v[0].tx * v[0].tx + v[0].ty * v[0].ty + v[0].tz * v[0].tz);
+    CHECK(near(dot, 0.0f) && near(len, 1.0f) && v[0].ty < 0.0f);
+}
+
 static void test_placed(void)
 {
     Depth3ModelVertex v[4];
@@ -119,11 +151,33 @@ static void test_model_and_material(void)
     const Depth3Instance in = depth3_instance(vec3(3.0f, 0.0f, 0.0f), 0.0f, 2.0f);
     CHECK(near(depth3_model_bounds(&m, &in, &centre), m.radius * 2.0f) && near(centre.x, 4.0f));
 
+    CHECK(!m.coloured);   /* every colour 0: none */
     const Uint8 texels[4 * 4 * 4] = { 0 };
     Depth3Material mat;
-    Depth3MaterialPixels px = { .size = 4, .colour = texels, .surface = NULL };
+    Depth3ModelPictures px = { .size = 4, .colour = texels };
     CHECK(depth3_material_init(&mat, &d, &px));
-    CHECK(mat.size == 4 && mat.colour == NULL && near(mat.specular, 1.0f) && near(mat.gloss, 32.0f) && near(mat.relief, 1.0f));
+    CHECK(mat.size == 4 && mat.colour == NULL && near(mat.metallic, 0.0f) && near(mat.roughness, 1.0f) && near(mat.relief, 1.0f));
+    CHECK(near(mat.glow[0], 0.0f) && near(mat.base[3], 1.0f) && mat.alpha == DEPTH3_ALPHA_OPAQUE && near(mat.cutoff, 0.5f));
+    CHECK(!mat.double_sided && mat.wrap_u == DEPTH3_WRAP_CLAMP && !depth3_material_cuts(&mat));
+    /* Given a finish and a light picture: their numbers as they are (factors of 1). */
+    Depth3Material full;
+    const Depth3ModelPictures all = { .size = 4, .colour = texels, .finish = texels, .light = texels };
+    CHECK(depth3_material_init(&full, &d, &all) && near(full.metallic, 1.0f) && near(full.roughness, 1.0f) && near(full.glow[2], 1.0f));
+    /* The numbers a draw is given: held to their ranges, a NaN to the number as made. */
+    full.roughness = SDL_sqrtf(-1.0f);
+    full.metallic = 3.0f;
+    full.alpha = (Depth3Alpha)7;   /* no such mode: opaque */
+    Depth3ModelMaterialUniforms mu;
+    depth3_material_uniforms(&full, 2.0f, &mu);
+    CHECK(near(mu.finish[1], 1.0f) && near(mu.finish[0], 1.0f) && near(mu.glow[0], 2.0f) && near(mu.mode[0], 0.0f));
+    full.alpha = DEPTH3_ALPHA_MASK;
+    full.cutoff = 0.25f;
+    full.double_sided = true;
+    depth3_material_uniforms(&full, 1.0f, &mu);
+    CHECK(near(mu.mode[0], 1.0f) && near(mu.mode[1], 1.0f) && near(mu.glow[3], 0.25f) && depth3_material_cuts(&full));
+    full.alpha = DEPTH3_ALPHA_BLEND;
+    CHECK(depth3_material_cuts(&full));
+    depth3_material_release(&full);
     CHECK(depth3_material_refill(&mat, &d, &px));
     px.size = 8;
     CHECK(!depth3_material_refill(&mat, &d, &px));   /* not its own size */
@@ -146,9 +200,10 @@ static void test_model_and_material(void)
     CHECK(d.count == 12 && d.dropped == 6);
     depth3_end(&d, NULL, NULL);
 
-    /* A refill moves it; the triangles stay. */
+    /* A refill moves it; the triangles stay; a colour given is seen. */
     for (int i = 0; i < 4; i++) v[i].z = 3.0f;
-    CHECK(depth3_model_refill(&m, &d, v) && near(m.centre.z, 3.0f) && m.index_count == 6);
+    v[2].colour[0] = 9;
+    CHECK(depth3_model_refill(&m, &d, v) && near(m.centre.z, 3.0f) && m.index_count == 6 && m.coloured);
     CHECK(!depth3_model_refill(&m, &d, NULL));
     depth3_material_release(&mat);
     depth3_model_release(&m);
@@ -161,6 +216,7 @@ int main(void)
     printf("test_depth3d_model\n");
     test_lean_byte();
     test_tangents();
+    test_tangent_by_hand();
     test_placed();
     test_model_and_material();
     return test_finish();

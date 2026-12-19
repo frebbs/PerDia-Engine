@@ -22,6 +22,8 @@ game/ship.h and ship.c taken out (its world draws the player itself) is
 configured in a second build folder and its program built whole: every
 engine file that speaks of craft compiles and links against the default
 (src/defaults/game/ship.h, one unnamed craft).
+Last, a copy of the starter with GAME_DEV_NO_WAVES and GAME_DEV_NO_IMMORTAL defined and
+its three cheat functions deleted is built as a Debug build (the cheat keys are Debug only).
 
     tests/check_optional_lists.py --work DIR [--cmake cmake] [--generator Ninja] [--make-program ninja] [--cc cc]
 """
@@ -116,12 +118,36 @@ def main():
     if p.returncode != 0:
         problems.append(f"a game without game/ship.h did not build:\n{p.stdout[-4000:]}{p.stderr[-2000:]}")
 
+    # A game with GAME_DEV_NO_WAVES and GAME_DEV_NO_IMMORTAL builds and links without
+    # world_cheat_set_immortal / _skip_wave / _clear_wave. The cheat keys exist only in a
+    # Debug build, so this one is configured as Debug.
+    no_dev = work / "no_dev"
+    shutil.copytree(ROOT / "starter", no_dev)
+    with open(no_dev / "game" / "game_info.h", "a") as f:
+        f.write("\n#define GAME_DEV_NO_WAVES\n#define GAME_DEV_NO_IMMORTAL\n")
+    world_c = (no_dev / "game" / "world.c").read_text()
+    cut = world_c.index("void world_cheat_set_immortal")
+    for name in ("world_cheat_set_immortal", "world_cheat_skip_wave", "world_cheat_clear_wave"):
+        if name not in world_c[cut:]:
+            sys.exit(f"FAIL: the starter's world.c no longer defines {name}: update this test")
+    (no_dev / "game" / "world.c").write_text(world_c[:cut])   # the three are the last functions of the file
+    build3 = work / "build_no_dev"
+    configure3 = [a.replace(str(build), str(build3)).replace(f"-DPERDIA_GAMES={game}", f"-DPERDIA_GAMES={no_dev}")
+                  .replace("-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_BUILD_TYPE=Debug") for a in configure]
+    run(configure3)
+    p = subprocess.run([opts.cmake, "--build", str(build3), "--target", "perdia_starter_game"],
+                       capture_output=True, text=True, check=False)
+    if p.returncode != 0:
+        problems.append(f"a game with GAME_DEV_NO_WAVES and GAME_DEV_NO_IMMORTAL, without the three cheat functions, did not build:\n"
+                        f"{p.stdout[-4000:]}{p.stderr[-2000:]}")
+
     for p in problems:
         print("FAIL:", p)
     if problems:
         return 1
     print("optional lists: a list added to, then removed from, a built folder was picked up both times; "
-          "a game without game/ship.h built")
+          "a game without game/ship.h built; a game with GAME_DEV_NO_WAVES and GAME_DEV_NO_IMMORTAL "
+          "built without the three cheat functions")
     shutil.rmtree(work, ignore_errors=True)
     return 0
 

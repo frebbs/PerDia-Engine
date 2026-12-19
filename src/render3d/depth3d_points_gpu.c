@@ -4,7 +4,8 @@
  * What the pass keeps for points (struct Depth3PointsPass in
  * depth3d_points_internal.h; through the ledger's wrappers,
  * render/gpu_ledger.h, tagged "points.*"), made on the first frame that has
- * a set: ONE pipeline; and, made by the first frame with a CHUNKED set, the
+ * a set: ONE pipeline (and a second for sets of LINES, made by the first
+ * frame with one); and, made by the first frame with a CHUNKED set, the
  * chunk table's storage buffer and its transfer buffer (written each frame,
  * cycled, copied on the frame's copy pass with the pass's other uploads).
  *
@@ -30,15 +31,18 @@
 #include "render/postfx.h"       /* POSTFX_HDR_FORMAT */
 #include "render/shader.h"
 
-/* The points' pipeline: the lit pass's targets and multisampling, no vertex
- * input, the depth test without the write, light added. NULL (logged) on failure. */
-static SDL_GPUGraphicsPipeline *make_pipeline(Depth3 *d)
+/* The points' pipeline (or, 'lines', the lines'): the lit pass's targets
+ * and multisampling, no vertex input, the depth test without the write,
+ * light added. NULL (logged) on failure. */
+static SDL_GPUGraphicsPipeline *make_pipeline(Depth3 *d, bool lines)
 {
     /* Vertex: no sampler, two storage buffers (the points, the chunk table),
      * two blocks (the camera's, Points). Fragment: nothing but what the
-     * vertex shader hands it. */
-    SDL_GPUShader *vs = shader_load_storage(d->gpu, "engine_points3d.vert.spv", SDL_GPU_SHADERSTAGE_VERTEX, 0, 2, 2);
-    SDL_GPUShader *fs = shader_load(d->gpu, "engine_points3d.frag.spv", SDL_GPU_SHADERSTAGE_FRAGMENT, 0, 0);
+     * vertex shader hands it. The two shaders of lines bind the same. */
+    SDL_GPUShader *vs = shader_load_storage(d->gpu, lines ? "engine_lines3d.vert.spv" : "engine_points3d.vert.spv",
+                                            SDL_GPU_SHADERSTAGE_VERTEX, 0, 2, 2);
+    SDL_GPUShader *fs = shader_load(d->gpu, lines ? "engine_lines3d.frag.spv" : "engine_points3d.frag.spv",
+                                    SDL_GPU_SHADERSTAGE_FRAGMENT, 0, 0);
     SDL_GPUGraphicsPipeline *pipeline = NULL;
     if (vs != NULL && fs != NULL) {
         const SDL_GPUColorTargetDescription target = {
@@ -69,8 +73,8 @@ static SDL_GPUGraphicsPipeline *make_pipeline(Depth3 *d)
                 .depth_stencil_format = d->depth_format, .has_depth_stencil_target = true,
             },
         };
-        pipeline = gpu_create_pipeline(d->gpu, &info, "points.pipeline");
-        if (pipeline == NULL) SDL_Log("depth3: the points' pipeline failed: %s", SDL_GetError());
+        pipeline = gpu_create_pipeline(d->gpu, &info, lines ? "points.line_pipeline" : "points.pipeline");
+        if (pipeline == NULL) SDL_Log("depth3: the %s pipeline failed: %s", lines ? "lines'" : "points'", SDL_GetError());
     }
     gpu_release_shader(d->gpu, vs);   /* safe on NULL; the pipeline keeps what it needs */
     gpu_release_shader(d->gpu, fs);
@@ -124,20 +128,20 @@ bool depth3_points_prepare(Depth3 *d, const Depth3Scene *scene)
     struct Depth3PointsPass *p = d->points;
     if (p == NULL) return false;
     p->ready = false;
-    if (d->points_count == 0 || d->gpu == NULL || d->collecting || p->failed) return false;
-    if (p->pipeline == NULL) {
-        p->pipeline = make_pipeline(d);
-        if (p->pipeline == NULL) {
-            p->failed = true;   /* logged once; not tried again every frame */
-            return false;
-        }
-    }
+    if (d->points_count == 0 || d->gpu == NULL || d->collecting) return false;
     p->chunk_ready = p->chunk_used > 0 && write_chunks(d);
     for (Uint32 i = 0; i < d->points_count; i++) {
         const Depth3Points *set = &p->list[i];
-        depth3_points_pack(set, &scene->view, scene->fov_x, d->width, &p->block[i]);
+        const bool lines = set->strip >= 2;
+        /* Each pipeline made by the first frame that needs it; a failure is
+         * logged once and not tried again every frame. */
+        if (!lines && p->pipeline == NULL && !p->failed) p->failed = (p->pipeline = make_pipeline(d, false)) == NULL;
+        if (lines && p->line_pipeline == NULL && !p->line_failed)
+            p->line_failed = (p->line_pipeline = make_pipeline(d, true)) == NULL;
+        depth3_points_pack(set, &scene->view, scene->fov_x, d->width, d->height, &p->block[i]);
         p->block[i].chunk[1] = p->chunk_row[i];
         if (set->chunks != NULL && !p->chunk_ready) p->block[i].gain[0] = 0.0f;   /* no table: not drawn */
+        if ((lines ? p->line_pipeline : p->pipeline) == NULL) p->block[i].gain[0] = 0.0f;   /* no pipeline: not drawn */
         if (set->buffer != NULL && p->block[i].gain[0] > 0.0f) p->ready = true;   /* at least one to draw */
     }
     return p->ready;
@@ -146,22 +150,30 @@ bool depth3_points_prepare(Depth3 *d, const Depth3Scene *scene)
 void depth3_points_draw(Depth3 *d, SDL_GPURenderPass *pass, SDL_GPUCommandBuffer *cmd, const Depth3VertexUniforms *vu, bool over)
 {
     const struct Depth3PointsPass *p = d->points;
-    if (p == NULL || !p->ready || p->pipeline == NULL) return;
-    bool bound = false;
+    if (p == NULL || !p->ready) return;
+    const SDL_GPUGraphicsPipeline *bound = NULL;   /* the pipeline bound last: switched only between spots and lines */
     for (Uint32 i = 0; i < d->points_count; i++) {
         const Depth3Points *set = &p->list[i];
         if (set->over != over || set->buffer == NULL || !(p->block[i].gain[0] > 0.0f)) continue;
-        if (!bound) {
-            SDL_BindGPUGraphicsPipeline(pass, p->pipeline);
+        const bool lines = set->strip >= 2;
+        SDL_GPUGraphicsPipeline *want = lines ? p->line_pipeline : p->pipeline;   /* made: gain is 0 otherwise */
+        if (want != bound) {
+            SDL_BindGPUGraphicsPipeline(pass, want);
             SDL_PushGPUVertexUniformData(cmd, 0, vu, sizeof *vu);
-            bound = true;
+            bound = want;
         }
         /* The table, or (a set with none, which never reads it) the points again: a binding must be there. */
         SDL_GPUBuffer *buffers[2] = { set->buffer, p->chunk_ready ? p->chunk_buffer : set->buffer };
         SDL_BindGPUVertexStorageBuffers(pass, 0, buffers, 2);
         SDL_PushGPUVertexUniformData(cmd, 1, &p->block[i], sizeof p->block[i]);
-        /* Six corners a point; the shader finds the point as the vertex's number / 6, 'first' included. */
-        SDL_DrawGPUPrimitives(pass, set->count * 6, 1, set->first * 6, 0);
+        if (lines) {
+            /* Six corners a piece; the shader finds the piece as the vertex's number / 6 and its two
+             * points from the block's runs ('first' is in the block). */
+            SDL_DrawGPUPrimitives(pass, depth3_points_segments(set) * 6, 1, 0, 0);
+        } else {
+            /* Six corners a point; the shader finds the point as the vertex's number / 6, 'first' included. */
+            SDL_DrawGPUPrimitives(pass, set->count * 6, 1, set->first * 6, 0);
+        }
     }
 }
 
@@ -169,7 +181,8 @@ void depth3_points_shutdown(Depth3 *d)
 {
     struct Depth3PointsPass *p = d->points;
     if (p != NULL && d->gpu != NULL) {
-        gpu_release_pipeline(d->gpu, p->pipeline);   /* safe on NULL, as the two below */
+        gpu_release_pipeline(d->gpu, p->pipeline);   /* safe on NULL, as the three below */
+        gpu_release_pipeline(d->gpu, p->line_pipeline);
         gpu_release_buffer(d->gpu, p->chunk_buffer);
         gpu_release_transfer(d->gpu, p->chunk_transfer);
     }

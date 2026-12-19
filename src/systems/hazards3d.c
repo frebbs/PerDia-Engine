@@ -195,9 +195,12 @@ void hazards3_trace_box(const Hazards3 *h, Trace3 *t, int first_hit, Vec3 start,
     for (int i = 0; i < h->count && !t->all_solid; i++) {
         if (!h->barrels[i].active) continue;
         Brush3 box;   /* the barrel's box as a brush, made on the stack for this trace */
-        Vec3 lo, hi;
-        hazards3_box(h, i, &lo, &hi);
+        hazards3_box(h, i, &box.mins, &box.maxs);
+        /* The quick test first, on the box alone: only a barrel the move may touch is made into
+         * a brush (its six planes), so a pool of many barrels costs little per trace. */
+        if (!brush3_trace_may_touch(&box, start, end, half)) continue;
+        const Vec3 lo = box.mins, hi = box.maxs;
         brush3_box(&box, lo, hi, 0);
-        if (brush3_trace_may_touch(&box, start, end, half)) brush3_trace_clip(t, &box, first_hit + i, start, end, half);
+        brush3_trace_clip(t, &box, first_hit + i, start, end, half);
     }
 }

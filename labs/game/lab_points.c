@@ -269,8 +269,8 @@ static void draw_hud(const LabPoints *s, Renderer *r, const Depth3 *d)
         SDL_snprintf(first, sizeof first, "%d POINTS FROM ONE GPU BUFFER, ONE DRAW CALL. BRIGHTNESS X%.1f  LEAST SIZE %.2f PIXELS", STARS,
                      (double)BRIGHT[s->bright], (double)LEAST[s->least]);
     }
-    font_draw_text(r, first, vec2(HUD_X, HUD_Y), HUD_SIZE, FONT_ALIGN_LEFT, HUD_TEXT);
-    font_draw_text(r, "FIRE: BRIGHTNESS   ALT: LEAST SIZE   LEFT/RIGHT: CIRCLE   UP/DOWN: NEARER / FARTHER",
+    lab_text(r, first, vec2(HUD_X, HUD_Y), HUD_SIZE, FONT_ALIGN_LEFT, HUD_TEXT);
+    lab_text(r, "FIRE: BRIGHTNESS   ALT: LEAST SIZE   LEFT/RIGHT: CIRCLE   UP/DOWN: NEARER / FARTHER",
                    vec2(HUD_X, HUD_Y + HUD_STEP), HUD_SIZE, FONT_ALIGN_LEFT, HUD_DIM);
 }
 

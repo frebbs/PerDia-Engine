@@ -14,10 +14,12 @@
 #include <SDL3/SDL.h>
 #include "core/config.h"
 #include "core/tuning.h"
+#include "render/layer.h"
 #include "game/game_info.h"   /* halls_gpu_shutdown */
 #include "game/scene.h"
 #include "game/depth_demo.h"   /* off unless PERDIA_HALLS_DEPTH_DEMO is set */
 #include "game/lights_demo.h"  /* off unless PERDIA_HALLS_LIGHTS is set */
+#include "game/probes.h"       /* off unless PERDIA_HALLS_PROBES is 1 */
 
 static Depth3 g_depth;
 static bool   g_depth_tried;
@@ -47,23 +49,25 @@ static void add_light(Depth3Scene *s, Vec3 pos, float radius, Color c)
     if (radius > 0.0f && s->light_count < DEPTH3_MAX_LIGHTS) s->lights[s->light_count++] = (Depth3Light){ pos, radius, c };
 }
 
-/* The level's own lights nearest the eye first, up to 'room' of them. */
-static void nearest_lights(Depth3Scene *s, const Level *l, Vec3 eye, int room)
+/* The level's own lamps (systems/lamps3d.h: on or off, fading, flickering) nearest the eye
+ * first, up to 'room' of them, each at its brightness between the last tick and this. */
+static void nearest_lights(Depth3Scene *s, const Lamps3 *lamps, Vec3 eye, float alpha, int room)
 {
-    bool used[LEVEL_MAX_LIGHTS] = { false };
+    bool used[LAMPS3_MAX] = { false };
     for (int n = 0; n < room; n++) {
         int best = -1;
         float best_d = 1e30f;
-        for (int i = 0; i < l->light_count; i++) {
-            const float d = vec3_length(vec3_sub(l->lights[i].pos, eye));
-            if (!used[i] && d < best_d) {
+        for (int i = 0; i < lamps->count; i++) {
+            const float d = vec3_length(vec3_sub(lamps->items[i].lamp.light.pos, eye));
+            if (!used[i] && lamps3_brightness(lamps, i, alpha) > 0.0f && d < best_d) {
                 best = i;
                 best_d = d;
             }
         }
         if (best < 0) return;
         used[best] = true;
-        add_light(s, l->lights[best].pos, l->lights[best].radius, l->lights[best].color);
+        Depth3Lamp lamp;
+        if (lamps3_lamp(lamps, best, alpha, &lamp)) add_light(s, lamp.light.pos, lamp.light.radius, lamp.light.color);
     }
 }
 
@@ -128,8 +132,12 @@ void world_draw(const World *w, Renderer *r, const Art *art, Uint64 ui_tick, flo
         for (int i = 0; i < lamp_count; i++) {
             if (vec3_length(vec3_sub(lamps[i].pos, eye)) < 40.0f) add_light(&scene, lamps[i].pos, lamps[i].radius, lamps[i].color);
         }
-        nearest_lights(&scene, &w->level, eye, DEPTH3_MAX_LIGHTS - scene.light_count);
+        nearest_lights(&scene, &w->lamps, eye, alpha, DEPTH3_MAX_LIGHTS - scene.light_count);
+        halls_probes_frame(d, r, w, &scene, alpha);   /* the bounced light, baked (off unless asked for: game/probes.h) */
         depth3_end(d, r, &scene);
     }
+    /* The HUD is the interface: its layer, so a saved frame takes the scene alone unless PERDIA_SNAP_HUD asks for it (render/layer.h). */
+    const RenderLayer before = renderer_set_layer(r, RENDER_LAYER_UI);
     hud_draw(w, r);
+    renderer_set_layer(r, before);
 }

@@ -37,11 +37,19 @@
  * POINT SETS (render3d/depth3d_points.h) are drawn in this pass too, and a
  * frame with a set and nothing else runs it: the sets not marked 'over'
  * first, then the quads and the volumes, then the sets marked 'over'.
+ *
+ * PARTICLES (render3d/depth3d_particles.h) are stepped by a compute dispatch
+ * once the scene copy is made (it reads their collisions there) and drawn
+ * as instances of this pass's own pipeline, from their own buffer: after
+ * the point sets not marked 'over', before the quads and the volumes.
  * ============================================================================= */
 #include "render3d/depth3d_blend.h"
 #include "render3d/depth3d_blend_internal.h"
 #include "render3d/depth3d_volume_internal.h"   /* the volumes, drawn in this same pass (depth3d_volume.h) */
 #include "render3d/depth3d_points_internal.h"   /* the point sets, the same (depth3d_points.h) */
+#include "render3d/depth3d_particles_internal.h"   /* the particles: stepped before this pass, drawn in it (depth3d_particles.h) */
+#include "render3d/depth3d_probes_internal.h"   /* depth3_probes_bind_buffer: the quads lit by the probes (depth3d_probes.h) */
+#include "render3d/depth3d_blocks_internal.h"   /* a block world's clear sections, drawn in this pass (depth3d_blocks.h) */
 
 #include "render/gpu_ledger.h"   /* gpu_create_... / gpu_release_...: every GPU object counted */
 #include "render/postfx.h"       /* POSTFX_HDR_FORMAT */
@@ -63,10 +71,10 @@ _Static_assert(sizeof(Depth3BlendInstance) == 80, "engine_depth3d_blend.vert: an
 static SDL_GPUGraphicsPipeline *make_pipeline(Depth3 *d)
 {
     /* Vertex: no sampler, one block (the camera's). Fragment: 2 samplers (the
-     * shadow map, the scene copy), 2 storage buffers (the lights and their
-     * clusters), 2 blocks (Scene, Blend). */
+     * shadow map, the scene copy), 3 storage buffers (the lights, their
+     * clusters, the irradiance probes), 2 blocks (Scene, Blend). */
     SDL_GPUShader *vs = shader_load(d->gpu, "engine_depth3d_blend.vert.spv", SDL_GPU_SHADERSTAGE_VERTEX, 0, 1);
-    SDL_GPUShader *fs = shader_load_storage(d->gpu, "engine_depth3d_blend.frag.spv", SDL_GPU_SHADERSTAGE_FRAGMENT, 2, 2, 2);
+    SDL_GPUShader *fs = shader_load_storage(d->gpu, "engine_depth3d_blend.frag.spv", SDL_GPU_SHADERSTAGE_FRAGMENT, 2, 3, 2);
     SDL_GPUGraphicsPipeline *pipeline = NULL;
     if (vs != NULL && fs != NULL) {
         const SDL_GPUVertexBufferDescription buffer = {
@@ -217,8 +225,10 @@ void depth3_blend_shutdown(Depth3 *d)
 bool depth3_blend_prepare(Depth3 *d, const Depth3Scene *scene)
 {
     /* Volumes or point sets to draw: this pass runs for them too (both are readied, whatever the first says). */
-    bool volumes = depth3_volume_prepare(d);
+    bool volumes = depth3_volume_prepare(d, scene);
     if (depth3_points_prepare(d, scene)) volumes = true;
+    if (depth3_particles_prepare(d, scene)) volumes = true;   /* the particles' plan made, their list written */
+    if (depth3_blocks_clear_any(d)) volumes = true;   /* a block world's water and glass (depth3d_blocks.h) */
     /* AMBIENT OCCLUSION (depth3d_ao.c) is laid on the picture in this pass, from the same scene copy: a scene
      * that asks for it makes the pass run with nothing blended. */
     const bool wants_ao = d->gpu != NULL && depth3_ao_strength(scene) > 0.0f;
@@ -261,16 +271,13 @@ SDL_GPUTexture *depth3_blend_scene(const Depth3 *d)
     return d->blend != NULL ? d->blend->scene : NULL;
 }
 
-/* Quads 'first' .. 'first' + 'count' - 1 of the frame's sorted run, with
- * everything they read bound again (a volume drawn between two pieces
- * binds its own pipeline, samplers and second block). */
-static void draw_quads(Depth3 *d, SDL_GPURenderPass *pass, SDL_GPUCommandBuffer *cmd, const Depth3VertexUniforms *vu,
-                       const Depth3FragmentUniforms *fu, Uint32 first, Uint32 count)
+void depth3_blend_draw_instances(Depth3 *d, SDL_GPURenderPass *pass, SDL_GPUCommandBuffer *cmd, const Depth3VertexUniforms *vu,
+                                 const Depth3FragmentUniforms *fu, SDL_GPUBuffer *instances, Uint32 first, Uint32 count)
 {
     const struct Depth3BlendPass *p = d->blend;
-    if (count == 0) return;
+    if (count == 0 || p == NULL || p->pipeline == NULL) return;
     SDL_BindGPUGraphicsPipeline(pass, p->pipeline);
-    const SDL_GPUBufferBinding binding = { .buffer = p->buffer, .offset = 0 };
+    const SDL_GPUBufferBinding binding = { .buffer = instances, .offset = 0 };
     SDL_BindGPUVertexBuffers(pass, 0, &binding, 1);
     const SDL_GPUTextureSamplerBinding samplers[2] = {
         { .texture = d->shadow_map, .sampler = d->shadow_sampler },
@@ -278,6 +285,7 @@ static void draw_quads(Depth3 *d, SDL_GPURenderPass *pass, SDL_GPUCommandBuffer 
     };
     SDL_BindGPUFragmentSamplers(pass, 0, samplers, 2);
     depth3_lights_bind(d, pass);   /* the main pass's light lists (storage buffers after the two samplers) */
+    depth3_probes_bind_buffer(d, pass, 2);   /* storage buffer 2: the irradiance probes (depth3d_probes.c) */
     const BlendUniforms bu = { .fade = { p->near, d->look.veil_near, d->look.veil_near_fade, 0.0f } };
     SDL_PushGPUVertexUniformData(cmd, 0, vu, sizeof *vu);
     SDL_PushGPUFragmentUniformData(cmd, 0, fu, sizeof *fu);
@@ -285,8 +293,41 @@ static void draw_quads(Depth3 *d, SDL_GPURenderPass *pass, SDL_GPUCommandBuffer 
     SDL_DrawGPUPrimitives(pass, 6, count, 0, first);   /* six corners a quad, one instance each, from 'first' on */
 }
 
-/* The quads and the volumes, far to near: each volume after the quads
- * farther than it (the quads' keys are sorted far to near too). */
+/* Quads 'first' .. 'first' + 'count' - 1 of the frame's sorted run, with
+ * everything they read bound again (a volume drawn between two pieces
+ * binds its own pipeline, samplers and second block). */
+static void draw_quads(Depth3 *d, SDL_GPURenderPass *pass, SDL_GPUCommandBuffer *cmd, const Depth3VertexUniforms *vu,
+                       const Depth3FragmentUniforms *fu, Uint32 first, Uint32 count)
+{
+    depth3_blend_draw_instances(d, pass, cmd, vu, fu, d->blend->buffer, first, count);
+}
+
+/* The quads from '*next' on and a block world's clear sections (depth3d_blocks.h) that are at least as far
+ * as 'limit2' (squared, from the eye), far to near by their centres: each run of quads farther than the next
+ * section, then each run of sections farther than the next quad (a tie: the quad first). */
+static void draw_farther(Depth3 *d, SDL_GPURenderPass *pass, SDL_GPUCommandBuffer *cmd, const Depth3VertexUniforms *vu,
+                         const Depth3FragmentUniforms *fu, Uint32 *next, float limit2)
+{
+    const struct Depth3BlendPass *p = d->blend;
+    for (;;) {
+        const float quad = *next < p->draw_count && p->keys[*next].distance2 >= limit2 ? p->keys[*next].distance2 : -1.0f;
+        const float next_block = depth3_blocks_clear_next(d);
+        const float block = next_block >= 0.0f && next_block >= limit2 ? next_block : -1.0f;
+        if (quad < 0.0f && block < 0.0f) return;
+        if (quad >= block) {   /* the quads down to the next section (each drawn at least once: progress) */
+            Uint32 end = *next;
+            while (end < p->draw_count && p->keys[end].distance2 >= limit2 && p->keys[end].distance2 >= block) end++;
+            draw_quads(d, pass, cmd, vu, fu, *next, end - *next);
+            *next = end;
+        } else {               /* the sections down to the next quad */
+            if (quad >= limit2) depth3_blocks_draw_clear(d, pass, cmd, vu, fu, quad, true);   /* strictly farther than the quad */
+            else depth3_blocks_draw_clear(d, pass, cmd, vu, fu, limit2, false);
+        }
+    }
+}
+
+/* The quads, a block world's clear sections and the volumes, far to near: each volume after the quads and
+ * sections farther than it (the quads' keys and the sections are sorted far to near too). */
 static void draw_all(Depth3 *d, SDL_GPURenderPass *pass, SDL_GPUCommandBuffer *cmd, const Depth3VertexUniforms *vu,
                      const Depth3FragmentUniforms *fu)
 {
@@ -296,21 +337,23 @@ static void draw_all(Depth3 *d, SDL_GPURenderPass *pass, SDL_GPUCommandBuffer *c
     depth3_volume_order(d, eye, volumes);   /* nothing written when there is none */
     Uint32 next = 0;                        /* the first quad not drawn yet */
     depth3_points_draw(d, pass, cmd, vu, false);   /* the point sets under everything blended */
+    depth3_particles_draw(d, pass, cmd, vu, fu);    /* then the particles, the oldest first (depth3d_particles.h) */
     for (Uint32 i = 0; i < d->volume_count && depth3_volumes(d) != NULL; i++) {
-        Uint32 end = next;
-        while (end < p->draw_count && p->keys[end].distance2 >= volumes[i].distance2) end++;
-        draw_quads(d, pass, cmd, vu, fu, next, end - next);
-        next = end;
+        draw_farther(d, pass, cmd, vu, fu, &next, volumes[i].distance2);
         depth3_volume_draw(d, pass, cmd, vu, fu, volumes[i].index, p->scene, p->nearest);
     }
-    draw_quads(d, pass, cmd, vu, fu, next, p->draw_count - next);
+    draw_farther(d, pass, cmd, vu, fu, &next, -1.0f);
     depth3_points_draw(d, pass, cmd, vu, true);    /* ... and those over it */
 }
 
 void depth3_blend_pass(Depth3 *d, SDL_GPUCommandBuffer *cmd, const Depth3VertexUniforms *vu, const Depth3FragmentUniforms *fu)
 {
     struct Depth3BlendPass *p = d->blend;
-    if (p == NULL || (p->draw_count == 0 && depth3_volumes(d) == NULL && depth3_point_sets(d) == NULL && !p->ao.on)) return;
+    const bool particles = d->particles != NULL && d->particles->ready;
+    if (p == NULL || (p->draw_count == 0 && depth3_volumes(d) == NULL && depth3_point_sets(d) == NULL && !p->ao.on && !particles &&
+                      !depth3_blocks_clear_any(d))) {
+        return;
+    }
     const bool msaa = d->color_msaa != NULL;
     if (!msaa) {
         /* No multisampling: the main pass drew straight into the picture,
@@ -323,6 +366,8 @@ void depth3_blend_pass(Depth3 *d, SDL_GPUCommandBuffer *cmd, const Depth3VertexU
         SDL_BlitGPUTexture(cmd, &blit);
     }
     depth3_ao_compute(d, &p->ao, cmd, p->scene, p->nearest, p->near);   /* a pass of its own, from the scene copy */
+    depth3_volume_compute(d, cmd, vu, fu, p->scene, p->nearest);   /* media's light, volumes marched small (depth3d_volume_compute.c) */
+    depth3_particles_compute(d, cmd, p->scene, p->nearest);   /* stepped and collided on this frame's depth (depth3d_particles_gpu.c) */
     /* The same targets as the main pass, LOADED: what it drew is kept. */
     const SDL_GPUColorTargetInfo color = {
         .texture = msaa ? d->color_msaa : d->color,

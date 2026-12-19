@@ -59,7 +59,11 @@ void targets3_box(const Targets3 *tg, int t, Vec3 *lo, Vec3 *hi);
 /* The point to aim at: a walker's feet raised by its kind's aim height, a unit's box middle. */
 Vec3 targets3_centre(const Targets3 *tg, int t);
 /* The nearest living target the line a -> a + dir * len meets (its box), its number, with its
- * distance in '*dist' (out, not NULL; 'len' when none); -1 none. */
+ * distance in '*dist' (out, not NULL; 'len' when none); -1 none. A tie goes to the lower number.
+ * A held walker (walkers3_hold) is passed by: it is out of the game.
+ * A BROAD PHASE first: a target whose sphere (walkers3_bound; a unit's round its config's box)
+ * the line misses is not given its box, so a line costs about a tenth of trying every box
+ * (256 lines over 320 targets: 17.5 ms before, 1.8 ms after, in a Debug build). */
 int targets3_on_line(const Targets3 *tg, Vec3 a, Vec3 dir, float len, float *dist);
 
 /* 'amount' damage to target 't' (walkers3_hurt or units3_hurt): pushed along 'dir' (flat, length 1).

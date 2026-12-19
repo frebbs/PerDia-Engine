@@ -49,7 +49,7 @@ static bool open_window_and_gpu(App *app, const char *title)
     /* A snapshot run plays by itself: its window must not take the keyboard
      * from whatever the person at the computer is doing. A hidden run's
      * window is never shown at all (core/host.h, HIDDEN RUNS). */
-    const bool focusable = !snap_requested() && !bench_in_window() && !startup_check_requested();
+    const bool focusable = !snap_requested() && !budget_requested() && !bench_in_window() && !startup_check_requested();
     HostWindow opened;
     const HostOpenResult result = host_open_window_and_gpu(title, GAME_WIDTH / 2, GAME_HEIGHT / 2, focusable, app->hidden, 0,
                                                            &opened);
@@ -114,12 +114,11 @@ static void load_progress(App *app)
 static void load_audio(App *app)
 {
     if (audio_init(&app->audio)) {
-        /* The menu's loop now; every other track is decoded by a worker
-         * thread when the game is about to need it (audio/music_stream.h).
-         * Any that fails to load is skipped (the track before plays on). */
-        music_stream_start(&app->music_stream, &app->audio);
-
-        /* Sound effects use the retro synth (set 0, the default). A game
+        /* Music is streamed as it plays (audio/music_file.h): nothing to
+         * load now. A track whose file is missing is skipped (the one
+         * before plays on).
+         *
+         * Sound effects use the retro synth (set 0, the default). A game
          * with sounds of its own names their folder in game/game_info.h:
          * '#define GAME_SFX_SET "holo"' reads assets/sfx/holo/<name>.wav
          * (name: sfx_name, audio/sfx.h) into set 1 and plays from it; a
@@ -156,7 +155,7 @@ bool app_init(App *app, const char *title)
     /* A snapshot run is hidden unless PERDIA_HIDDEN=0 (core/host.h, HIDDEN
      * RUNS); PERDIA_HIDDEN=1 hides any run. Decided before SDL_Init: it
      * chooses SDL's video driver. */
-    app->hidden = host_hidden_prepare(snap_requested());
+    app->hidden = host_hidden_prepare(snap_requested() || budget_requested());
 
     /* Bring up only the SDL subsystems we need. SDL functions return true on
      * success and false on failure, with details in SDL_GetError(). */
@@ -178,7 +177,7 @@ bool app_init(App *app, const char *title)
     /* A snapshot run plays by itself (a scene, the bot). A gamepad lying on
      * the desk, or keys meant for another window, must not steer it into the
      * menus, and nothing it does may end up in the player's files. */
-    app->unattended = snap_requested() || bench_requested() || startup_check_requested() || app->hidden;   /* (a benchmark and a --check too; PERDIA_SNAP alone, with no moment to save, is no snapshot run) */
+    app->unattended = snap_requested() || bench_requested() || budget_requested() || startup_check_requested() || app->hidden;   /* (a benchmark and a --check too; PERDIA_SNAP alone, with no moment to save, is no snapshot run) */
     app_started_up(app->unattended);   /* the game's GAME_STARTED_UP, before its files are read */
     load_progress(app);
 
@@ -208,6 +207,7 @@ bool app_init(App *app, const char *title)
 #ifdef PERDIA_DEV_SCENES
     app_dev_scene(app);   /* PERDIA_SCENE and friends: straight into a game, a wave, a mode (core/app_dev.c) */
 #endif
+    app_tape_open(app);   /* PERDIA_TAPE and PERDIA_REPLAY (core/app_tape.h): a replay starts its run here */
     /* A snapshot run that was asked for but could not be set up (its file
      * could not be made, no moment could be read: logged by snap_start)
      * stops here. It is unattended, so nobody could play or quit it, and it
@@ -216,6 +216,7 @@ bool app_init(App *app, const char *title)
         SDL_Log("Snap: the snapshot run could not start: quitting");
         app->running = false;
     }
+    if (budget_requested()) budget_start(app);   /* PERDIA_BUDGET=<ticks>: measure a fixed number of ticks, print, quit (core/budget.c) */
     if (bench_requested()) bench_start(app);   /* PERDIA_BENCH=1: measure, report, quit (core/bench.c) */
     return true;
 }
@@ -256,6 +257,7 @@ void app_run(App *app)
         /* A recording (PERDIA_SNAP_REC, core/snap.c) fixes the clock: every frame is
          * exactly 1/30 s of game time, however long saving it took. */
         if (snap_fixed_step(&app->snap) > 0.0f) frame_seconds = (double)snap_fixed_step(&app->snap);
+        if (budget_fixed_step(&app->budget) > 0.0) frame_seconds = budget_fixed_step(&app->budget);   /* a budget run: one tick a frame, always */
         accumulator += frame_seconds;
 
         app_handle_events(app);
@@ -287,6 +289,7 @@ void app_run(App *app)
         gpu_ledger_frame_end();   /* this frame's GPU objects made and allocations: read by the bench and an overlay */
         heapcount_frame_end();
         bench_frame(app);
+        budget_frame(app);
         const BenchFrame *f = &app->bench.now;
         const double wait = app->renderer.timing.wait_ms;
         const double gpu = app->renderer.timing.gpu_ms;   /* -1 unless timed (PERDIA_PERF_GPU, PERDIA_BENCH_GPU) */
@@ -304,14 +307,15 @@ void app_shutdown(App *app)
      * tell you about it when the program exits. */
     /* Keep settings and any new hi-score. (A failed init has no save path
      * yet, so nothing is written then.) */
+    app_close_play(app);   /* closed in play: the game's GAME_PLAY_LEFT hook, before anything is torn down */
     if (app->running || app->states.count > 0) {
         app_record_progress(app);
         app_save(app);
     }
+    app_tape_close(app);   /* the last run's tape written (PERDIA_TAPE), the replay's freed */
     snap_stop(&app->snap);           /* a recording cut short still closes its file */
     input_shutdown(&app->input);
-    music_stream_stop(&app->music_stream);   /* the music loader's thread first: it hands tracks to the mixer */
-    audio_shutdown(&app->audio);   /* stops the audio thread before SDL_Quit */
+    audio_shutdown(&app->audio);   /* stops the audio thread and the music's decoder before SDL_Quit */
 
     if (app->gpu != NULL) {
         /* Make sure the GPU has finished all submitted work before we
@@ -393,6 +397,10 @@ float app_ui_time(Uint64 ticks)
 
 bool app_skip_to_wave(World *w, int wave)
 {
+#ifdef GAME_DEV_NO_WAVES
+    (void)w;                     /* a game without waves is never asked: it stays at its first */
+    return wave <= 1;
+#else
     enum { SKIPS_MAX = 1000 };   /* far more waves than any scene asks for */
     int at = 1;                  /* a game starts at its first wave */
     for (int tries = 0; at < wave && tries < SKIPS_MAX; tries++) {
@@ -401,6 +409,7 @@ bool app_skip_to_wave(World *w, int wave)
         at = now;
     }
     return at >= wave;
+#endif
 }
 
 static void app_update(App *app, float dt)
@@ -448,9 +457,7 @@ static bool app_render(App *app, float alpha)
         art_stream(&app->art, app->gpu, want, wanted, hires);
     }
 #endif
-    /* The music tracks needed now or soon, most urgent first (the loader thread decodes them). */
-    MusicId tracks[5];
-    music_stream_update(&app->music_stream, &app->audio, tracks, app_music_wanted(&app->world, tracks));
+    audio_update(&app->audio);   /* the mixer's housekeeping: ended music decks, finished voice clips */
     /* Timed in two parts for the benchmark (core/bench.h): 'draw' is building
      * the vertex batch, 'submit' is renderer_end_frame (upload, waiting for a
      * swapchain image, recording the GPU passes). */
@@ -594,10 +601,11 @@ void app_start_demo(App *app)
     };
     d->count++;
     d->time = 0.0f;
-    d->ticks = 0;   /* the bot's clock starts with its game (states/demo.c; a benchmark scene starts here too) */
-    /* A zeroed Input: nothing held. Its gamepad pointers are all NULL, so
-     * it owns nothing and never needs input_shutdown. */
-    SDL_memset(&d->input, 0, sizeof d->input);
+    /* The game's bot plays every player; the players' clock starts with its
+     * game (a benchmark scene starts here too), so a seed plays the same
+     * game every time. Their Inputs start zeroed: nothing held, no gamepad. */
+    players_start(&app->players, GAME_PLAYERS);
+    for (int i = 0; i < GAME_PLAYERS; i++) players_seat(&app->players, i, players_bot());
     world_start(&app->world, &setup);
     app_show_best(app);        /* shown, never raised */
     app_apply_settings(app);   /* shake strength (world_start reset it) */
@@ -683,6 +691,7 @@ void app_record_progress(App *app)
 
 void app_dispatch_events(App *app)
 {
+    app_hear_world(app);   /* the listener first: the events' sounds are placed from it */
     event_bus_dispatch(&app->bus, &app->world.events);
 
     /* Anything unlock? Toast each one, and save right away: an unlock is

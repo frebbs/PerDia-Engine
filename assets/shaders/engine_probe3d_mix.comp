@@ -1,0 +1,35 @@
+// =============================================================================
+// assets/shaders/engine_probe3d_mix.comp: the probes' layers mixed as they
+// are lit now (render3d/probe3d_gpu.h, probe3_gpu_mix; the CPU's probe3_mix)
+//
+// ONE THREAD A ROW: row r of the mixed light (three a probe: R, G, B; written
+// from row counts.w of the readers' block, after its grids and free rows) is the
+// sum over the layers of row r of each, times that layer's weight for the
+// row's channel (r % 3). Run whenever a weight changes (a lamp switched, a
+// flicker's step, the sun's colour of the hour): rows x layers multiply-adds.
+// =============================================================================
+#version 450
+layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
+
+layout(std430, set = 0, binding = 0) readonly buffer Layers { vec4 layers[]; };   // layer by layer, rows x layers
+layout(std430, set = 1, binding = 0) buffer Mixed { vec4 mixed[]; };   // the readers' block: grids, free rows, then the light
+
+const int MAX_LAYERS = 16;   // PROBE3_MAX_LAYERS
+
+layout(set = 2, binding = 0) uniform Probe3Mix {
+    uvec4 counts;                 // x: rows (probes x 3), y: layers, z: groups along x (a row's width), w: the light's first row
+    vec4  weights[MAX_LAYERS];    // rgb each layer's weight
+};
+
+void main()
+{
+    uint row = (gl_WorkGroupID.x + gl_WorkGroupID.y * counts.z) * 64u + gl_LocalInvocationID.x;
+    if (row >= counts.x) return;
+    uint channel = row % 3u;
+    vec4 sum = vec4(0.0);
+    for (uint l = 0u; l < counts.y; l++) {
+        float w = weights[l][channel];
+        if (w != 0.0) sum += w * layers[l * counts.x + row];
+    }
+    mixed[counts.w + row] = sum;
+}

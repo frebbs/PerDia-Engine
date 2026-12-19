@@ -98,6 +98,7 @@
  * spare); vertices and numbers a mesh (16-bit numbers). */
 enum {
     SKIN3_MAX_BONES    = 32,
+    SKIN3_MAX_POSE_BONES = 255,   /* matrices a pose PUT may have: a skeleton read from a file has more than a figure's */
     SKIN3_WEIGHTS      = 4,
     SKIN3_PAINTS       = 8,
     SKIN3_MAX_DRAWS    = 16384,
@@ -278,7 +279,9 @@ Uint32 skin3_mesh_bake(const Skin3Mesh *m, const Skin3Matrix *matrices, const Sk
 /* Puts 'count' skinning matrices into this frame's rows (between
  * depth3_begin and depth3_end; COPIED). Returns the pose's HANDLE for
  * skin3_draw (any number of copies may share it), or 0 (counted in
- * dropped) outside a frame, with a count of 0 or above SKIN3_MAX_BONES, or
+ * dropped) outside a frame, with a count of 0 or above SKIN3_MAX_POSE_BONES
+ * (a figure's poses have at most SKIN3_MAX_BONES; a skeleton read from a
+ * file, render3d/depth3d_gltf.h, up to GLTF_MODEL_MAX_JOINTS), or
  * when the frame's rows are full. */
 Uint32 skin3_put_pose(Depth3 *d, const Skin3Matrix *matrices, int count);
 /* Puts a palette into this frame's rows (COPIED; eight rows). Its handle,

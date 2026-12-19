@@ -154,6 +154,13 @@ static void test_built_things(void)
     CHECK(SDL_fabsf(pf.o.y - 0.2f) < 1e-5f);
     props3_health(&pt_d, &pf, &health);
     props3_ammo(&pt_d, &pf, &ammo);
+    pt_begin();
+    const Props3Armour armour = props3_armour_default();
+    props3_armour(&pt_d, &pf, &armour);
+    CHECK(pt_d.count > 0 && pt_d.dropped == 0);
+    pt_bounds(&lo, &hi);
+    CHECK(hi.y - lo.y > 0.4f && hi.y - lo.y < 0.7f);   /* a plate about half a metre tall, standing on its frame */
+    pt_begin();
     props3_keycard(&pt_d, vec3(0, 0, 0), (Color){ 1, 0, 0, 1 }, 0.3f, &card);
     CHECK(pt_d.count > 0 && pt_d.dropped == 0);
 }
@@ -251,6 +258,24 @@ static void test_rig_limbs(void)
     props3_humanoid_limbs(NULL, &root, &human, &zero, &limbs);
     CHECK(pt_near(limbs.f[PROPS3_LIMB_HAND_R].o, vec3(0.5f, 1.8f, 0), 1e-4f) && limbs.f[PROPS3_LIMB_HAND_R].s == 2.0f);
     human.scale = 1.0f;
+    /* Proportions: zero and 1 are the standard figure, byte for byte; a longer
+     * thigh and shin put the hip higher (the feet stay on the ground) and
+     * the wrist lower in the legs' frame, and wider shoulders move the hand out. */
+    pt_begin();
+    props3_humanoid(&pt_d, &root, &human, &zero);
+    const Uint32 std_count = pt_d.count;
+    SDL_memcpy(pt_copy, pt_buffer, sizeof(Depth3Vertex) * std_count);
+    human.build = (Props3Proportions){ 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1 };
+    pt_begin();
+    props3_humanoid(&pt_d, &root, &human, &zero);
+    CHECK(pt_d.count == std_count && SDL_memcmp(pt_copy, pt_buffer, sizeof(Depth3Vertex) * std_count) == 0);
+    human.build = (Props3Proportions){ .thigh = 1.5f, .shin = 1.5f, .forearm = 2.0f, .upper_arm = 2.0f, .shoulders = 2.0f, .torso = 1.5f };
+    props3_humanoid_limbs(NULL, &root, &human, &zero, &limbs);
+    CHECK(pt_near(limbs.f[PROPS3_LIMB_PELVIS].o, vec3(0, 0.95f + 0.43f, 0), 1e-5f));
+    CHECK(pt_near(limbs.f[PROPS3_LIMB_FOOT_R].o, vec3(0.11f + 1.29f * SDL_sinf(0.04f), 0.95f + 0.43f - 0.03f - 1.29f * SDL_cosf(0.04f), 0), 1e-4f));
+    /* The shoulder: out 0.5 and up 0.95 + 0.1 + 0.26 * 1.5 + 0.2 * 1.5 + the leg's gain; the wrist 1.22 m below it. */
+    CHECK(pt_near(limbs.f[PROPS3_LIMB_HAND_R].o, vec3(0.5f, 0.95f + 0.43f + 0.1f + 0.39f + 0.3f - 1.22f, 0), 1e-4f));
+    human.build = (Props3Proportions){ 0 };
     /* Drawing through the _limbs form draws exactly what props3_humanoid
      * draws, and gives the same frames as working them out alone. */
     const Props3Pose walk = props3_pose_walk(0.9f, 1.0f);

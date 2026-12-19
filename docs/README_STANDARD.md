@@ -143,32 +143,24 @@ Check a clip with a decoder other than ImageMagick, which shows animated WebP fr
 
 ## 5. The engine's README
 
-Decided 2026-12-02 (it replaces the layout of 2026-11-30) and changed 2026-12-04: the engine's README is not a game's
-and does not follow the layout above. The two engines (PerDia Engine, lit 3D, and PerDia Arcade Engine, 2D and projected
-3D) have READMEs of one layout and one tone, each naming the other as its sibling and saying which kinds of game it is
-for. The layout is a showcase, in this order, under the same headings as a game's (`## ▸ Name`): the title block and
-the hero clip (one clip, 800 wide, cut from the engine's best footage) and the tech line; the pitch, with the
-sibling and the split; **See it** (a few clips and a table of three columns of stills); **What it can do** (one `###`
-part for each major capability, each with one clip or still, two to five sentences naming the real headers, and a
-"How to use it" line pointing at the guide chapter or the lab that teaches it; a part for a game built on the engine
-when there is one); **In the box** (the examples and hosts, the labs by group with a few as stills, the tools, the
-test tiers); **Make a game** (the shortest true path and a code taste copied from the repository, marked
-`<!-- from: path -->` so the docs check keeps it verbatim); **How it is organised** (the parts and their include rules,
-the frame and tick contract, determinism); **Build and run**; **Status and roadmap** (what is solid and what is not,
-read from HANDOVER.md and TECH_DEBT.md); **Licence and credits**. A section with nothing true to say is left out. No
-numbers about speed unless measured on the reference machine with the engine's own overlay or benchmark and given
-with their conditions. [DEVELOPERS.md](../DEVELOPERS.md) holds everything for builders.
+Decided 2026-12-19 (it replaces the showcase layout of 2026-12-02 and 2026-12-04): the engine's README is a kind of its
+own and does not follow the layout above. It shows two things: how the engine is made (the person's part, the agents'
+part, the dated decisions, the tools an agent sees its work through, a game built on it from a description) and what
+the engine can do. The tone is plain and exact, allowed to be playful, never boastful: numbers are counted from the
+repository and stated with what they mean, and the limits get as much room as the strengths. Every picture is shown
+full width and links to its own file; stills and clips are recorded at 1920 x 1080 (`still_width` and `clip_width` in
+each shots file). The headings keep the `## ▸ Name` form, the version is stamped as `engine X.Y</sub>` under the title
+and `**Version X.Y.**` in the status (the `engine.docs` test reads both), and any code copied from the repository is
+marked `<!-- from: path -->`.
 
 **Its media** are the files `docs/media/<name>-*` made by `tools/capture_media.py` from `docs/media/shots-<name>.cfg`,
-like a game's (section 4), with these departures, decided 2026-12-04: more than the game budget (about ten clips and
-thirty stills, `docs/media` under about 40 MB), because the README shows an engine and not one game; clips encoded
-at quality 40 to 50 where the standard says 75, to stay under about 6 MB; the hero is a `join` of parts from several
-programs (`exe:`), including programs of another repository (a game built on the engine, with its own build folder
-beside this one) and a host program (`args:`, recorded through its own `--rec`). The old intro tool
-(`make_intro.py`) is gone: one tool makes all the media. A shots file names the build folders it expects in its header.
+with these departures from a game's: more than the game budget, because the README shows an engine and not one game;
+clips at quality 40 to 50; the hero is a `join` of parts from several programs (`exe:`), including programs of another
+repository and a host program (`args:`, recorded through its own `--rec`). A shots file names the build folders it
+expects in its header. Pictures of programs in other repositories are made there and copied in.
 
-What still holds from the standard: HTML tables for stills, alt text on every picture, a caption that starts with a
-bold name, and every file in `docs/media/` shown by a page or deleted.
+What still holds from the standard: alt text on every picture, a caption that starts with a bold name, and every file
+in `docs/media/` shown by a page or deleted.
 
 The shots files are `docs/media/shots-<name>.cfg` (`halls`, `labs`, `view`, `showreel`, `new-game`);
 `engine.capture_media` reads them all.

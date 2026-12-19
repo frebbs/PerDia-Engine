@@ -218,7 +218,13 @@ void lab_emit(const LabTick *t, EventType type, int value, float x)
 {
     /* A compound literal: every field not named is zero. The queue copies
      * it, so it may go when this returns. */
-    const GameEvent e = { .type = type, .value = value, .x = x, .wave = 1, .lives = 1 };
+    const GameEvent e = { .type = type, .value = value, .place = EVENT_PLACE_SCREEN, .screen_x = x, .wave = 1, .lives = 1 };
+    events_push(t->events, &e);
+}
+
+void lab_emit_at(const LabTick *t, EventType type, int value, Vec3 at)
+{
+    const GameEvent e = { .type = type, .value = value, .place = EVENT_PLACE_WORLD, .at = at, .wave = 1, .lives = 1 };
     events_push(t->events, &e);
 }
 

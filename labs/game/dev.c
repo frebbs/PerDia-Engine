@@ -9,7 +9,9 @@
  *       PERDIA_SCENE=bot PERDIA_LAB=hello PERDIA_SNAP=/tmp/shot PERDIA_SNAP_AT=2,6 ./perdia_labs
  *   PERDIA_LAB=group:<g>  opens the group's first lab and keeps NEXT LAB,
  *                       PREVIOUS LAB (Tab, Page keys) and the demo inside that group
- *   PERDIA_LAB=list     opens the lab list over the first lab
+ *   PERDIA_LAB=list     opens the lab list over the first lab (in a window)
+ *   perdia_labs --labs  prints the labs and exits, headless: one line each,
+ *                       name TAB group TAB title: the names PERDIA_LAB takes
  *   PERDIA_LAB_GROUP=<g>  limits the attract demo to one group (labs_demo_group)
  * An unknown name prints the names there are. The engine calls the hook
  * only when PERDIA_SCENE is set, before (stage 0) and after (stage 1) its own
@@ -17,12 +19,24 @@
  * ============================================================================= */
 #include "game/world.h"
 
+#include <stdio.h>   /* printf */
 #include <SDL3/SDL.h>
 
 /* Says which groups there are (after a name that is none). */
 static void log_groups(void)
 {
     for (int g = 0; g < lab_group_count(); g++) SDL_Log("  %s", lab_group_name(g));
+}
+
+int labs_headless_main(int argc, char **argv)
+{
+    (void)argc;
+    (void)argv;   /* only the word that chose this tool: nothing after it */
+    for (int i = 0; i < lab_count(); i++) {
+        const LabDef *def = lab_def(i);
+        printf("%s\t%s\t%s\n", def->name, def->group, def->title);
+    }
+    return 0;
 }
 
 int labs_demo_group(void)

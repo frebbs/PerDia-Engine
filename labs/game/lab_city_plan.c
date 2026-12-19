@@ -277,8 +277,8 @@ static void lab_city_plan_draw(const LabCityPlan *s, Renderer *r, float alpha, f
     renderer_rect(r, vec2((float)GAME_WIDTH * 0.5f, HUD_Y + HUD_STEP * 0.5f), (float)GAME_WIDTH, HUD_STEP * 2.6f, (Color){ 0, 0, 0, 0.55f });
     snprintf(line, sizeof line, "SEED %llu  %s  RADIUS %d M   %d ROADS  %d BLOCKS  %d LOTS  %d BUILDINGS", (unsigned long long)s->seed, SIZES[s->size],
              (int)g_plan.radius, g_plan.road_count, g_plan.block_count, g_plan.lot_count, g_plan.building_count);
-    font_draw_text(r, line, vec2(HUD_X, HUD_Y - HUD_STEP * 0.5f), HUD_SIZE, FONT_ALIGN_LEFT, HUD_TEXT);
-    font_draw_text(r, "FIRE: NEXT SEED   ALT: SIZE   MOVE: PAN   WHEEL: ZOOM", vec2(HUD_X, HUD_Y + HUD_STEP * 0.6f), HUD_SIZE, FONT_ALIGN_LEFT, HUD_TEXT);
+    lab_text(r, line, vec2(HUD_X, HUD_Y - HUD_STEP * 0.5f), HUD_SIZE, FONT_ALIGN_LEFT, HUD_TEXT);
+    lab_text(r, "FIRE: NEXT SEED   ALT: SIZE   MOVE: PAN   WHEEL: ZOOM", vec2(HUD_X, HUD_Y + HUD_STEP * 0.6f), HUD_SIZE, FONT_ALIGN_LEFT, HUD_TEXT);
 }
 
 static void lab_city_plan_bot(const LabCityPlan *s, Input *in, Uint64 tick)

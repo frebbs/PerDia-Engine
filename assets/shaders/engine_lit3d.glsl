@@ -12,7 +12,11 @@
 //   - declares the inputs v_world, v_shadow and v_shadow_far (read here);
 //   - defines LIT3D_LAMPS and LIT3D_CLUSTERS, the bindings of the two
 //     storage buffers: SDL_GPU numbers a fragment shader's storage buffers
-//     after its samplers, and the two shaders have different samplers.
+//     after its samplers, and the two shaders have different samplers;
+//   - to read the LAMPS' SHADOWS (render3d/depth3d_lamp_shadow.h), also
+//     LIT3D_LAMP_SHADOWS, the atlas's sampler, and LIT3D_LAMP_FACES, the
+//     records' storage buffer after the two; without them every lamp lights
+//     unshadowed (the blended quads, water and height fields).
 // The shadow map is always sampler 0. Not compiled alone (no #version).
 
 // SDL_GPU's rule for SPIR-V: fragment-shader samplers live in set 2. A
@@ -20,13 +24,28 @@
 // (0..1), the GPU blending four texels' answers.
 layout(set = 2, binding = 0) uniform sampler2DShadow shadow_map;
 
+// THE LAMPS' SHADOWS (render3d/depth3d_lamp_shadow.h), where the including
+// shader asks: the atlas, read through the sun's compare sampler, and the
+// records: for each light shaded, one vec4 (the first face record, -1: none;
+// its faces, 1 or 6; its strength 0..1; metres a point is pushed out along
+// its normal for each metre from the lamp), then from LAMP_MAX on five vec4s
+// a face: the four rows of its matrix and its tile (u, v, size, tap step).
+#ifdef LIT3D_LAMP_SHADOWS
+layout(set = 2, binding = LIT3D_LAMP_SHADOWS) uniform sampler2DShadow lamp_atlas;
+layout(std430, set = 2, binding = LIT3D_LAMP_FACES) readonly buffer LampFaces { vec4 lamp_face[]; };
+#include "engine_lamp_shadow3d.glsl"
+#endif
+
 // THE LIGHTS (render3d/depth3d_lights.c), storage buffers numbered after the
 // samplers. 'lamp': three vec4s a light: xyz its place, w its radius; rgb
 // its colour (its fade by distance already in), a the cosine of its cone's
 // inner half-angle; xyz its axis, w the outer one's (a point light: -2, so
 // every direction is inside). 'cluster': for each box of the view, where its
 // list starts in this same array and how long it is; then the lists, each
-// a run of light numbers.
+// a run of light numbers. In a frame with DECALS
+// (render3d/depth3d_decals.h) both buffers carry theirs after the lights':
+// their rows in 'lamp' from sky_up.a, their own table and lists in
+// 'cluster' from sun_dir.w (engine_decals3d.glsl reads them).
 layout(std430, set = 2, binding = LIT3D_LAMPS) readonly buffer Lamps { vec4 lamp[]; };
 layout(std430, set = 2, binding = LIT3D_CLUSTERS) readonly buffer Clusters { uint cluster[]; };
 
@@ -40,10 +59,10 @@ const int CLUSTER_SLICES = 24;
 layout(set = 3, binding = 0) uniform Scene {
     vec4 eye_time;         // xyz: the camera, w: seconds (animation)
     vec4 fog;              // rgb: fog colour, a: density per metre
-    vec4 sun_dir;          // xyz: towards the sun (length 1), w: unused
+    vec4 sun_dir;          // xyz: towards the sun (length 1), w: the decals' table's first word in 'cluster'
     vec4 sun_color;        // rgb
-    vec4 ambient;          // rgb: light from everywhere, a: unused
-    vec4 sky_up;           // rgb: extra ambient on faces that look up, a: unused
+    vec4 ambient;          // rgb: light from everywhere, a: DECALS shown this frame (0: none; engine_decals3d.glsl)
+    vec4 sky_up;           // rgb: extra ambient on faces that look up, a: the decals' first row in 'lamp'
     vec4 planet;           // xyz: direction of the planet in the sky, w: its angular radius (radians)
     vec4 planet_color;     // rgb
     vec4 sky_kind;         // rgb: the zenith's colour (SKY_ATMOSPHERE), a: which sky (SKY_ constants)
@@ -103,6 +122,8 @@ layout(set = 3, binding = 0) uniform Scene {
     vec4 clouds_axis_x;    // xyz: the planet's own axes in the world
     vec4 clouds_axis_y;
     vec4 clouds_axis_z;
+    // IRRADIANCE PROBES (render3d/depth3d_probes.h; engine_probe3d_read.glsl), all zero with none bound:
+    vec4 probes;           // x: the block's grids (0: none bound), y: its bias_share, z: the light's first row, w: the strength
 };
 
 const float SKY_SPACE      = 0.0;   // Depth3Sky in render3d/depth3d.h
@@ -241,12 +262,12 @@ float bayer4(vec2 pixel)
 // looping or reading outside its buffers (a lost device).
 const uint LAMP_MAX = 1024u;   // DEPTH3_MAX_SHADED_LIGHTS (render3d/depth3d_lights.h)
 
-// This pixel's box of the view (its tile on the screen, its slice of
-// distance: the same arithmetic as depth3_light_slice): where its list of
-// lights starts in 'cluster' ('first') and how many it holds, capped.
-uint lamp_list(out uint first)
+// This pixel's box of the view: its tile on the screen and its slice of
+// distance (the same arithmetic as depth3_light_slice), as one number
+// (slice * CLUSTER_Y + row) * CLUSTER_X + column. Shared by the lamps'
+// lists and the decals' (engine_decals3d.glsl).
+uint cluster_box()
 {
-    first = 0u;
     float ahead = light_depth.x / max(gl_FragCoord.z, 1e-9);   // reversed depth: depth = near / distance
     float s = ahead < light_depth.y ? 0.0 : 1.0 + floor(log(ahead / light_depth.y) * light_grid.z);
     if (!(s >= 0.0)) s = 0.0;   // also a NaN
@@ -255,12 +276,57 @@ uint lamp_list(out uint first)
     t = clamp(t, vec2(0.0), vec2(float(CLUSTER_X - 1), float(CLUSTER_Y - 1)));
     if (!(t.x >= 0.0) || !(t.y >= 0.0)) t = vec2(0.0);
     ivec2 tile = ivec2(t);
-    uint box = uint((slice * CLUSTER_Y + tile.y) * CLUSTER_X + tile.x);
+    return uint((slice * CLUSTER_Y + tile.y) * CLUSTER_X + tile.x);
+}
+
+// Where this pixel's box's list of lights starts in 'cluster' ('first')
+// and how many it holds, capped.
+uint lamp_list(out uint first)
+{
+    first = 0u;
+    uint box = cluster_box();
     uint total = uint(cluster.length());
     if (box * 2u + 1u >= total) return 0u;
     first = cluster[box * 2u];
     if (first >= total) return 0u;
     return min(min(cluster[box * 2u + 1u], LAMP_MAX), total - first);
+}
+
+// How much of light 'j's light (at 'lamp_pos', 'len' metres away) reaches this
+// point past what stands in its way, 0..1: its face's depth compared with
+// the point's, pushed out along 'n' first, nine filtered taps kept inside the
+// tile (render3d/depth3d_lamp_shadow.h). 1 where the shader reads no shadows,
+// no lamp casts this frame or this one does not. Every number read from the
+// records is bounded before use, as the lists' are.
+float lamp_lit(uint j, vec3 lamp_pos, float len, vec3 n)
+{
+#ifdef LIT3D_LAMP_SHADOWS
+    uint total = uint(lamp_face.length());
+    if (light_depth.z < 0.5 || j >= LAMP_MAX || j >= total) return 1.0;
+    vec4 info = lamp_face[j];
+    if (!(info.x >= 0.0) || !(info.z > 0.0)) return 1.0;   // no faces (also a NaN), or no strength
+    vec3 p = v_world + n * (info.w * len);
+    vec3 v = p - lamp_pos;
+    uint face = uint(min(info.x, 63.0)) + (info.y > 1.5 ? uint(ls3_cube_face(v.x, v.y, v.z)) : 0u);
+    uint at = LAMP_MAX + min(face, 63u) * 5u;
+    if (at + 4u >= total) return 1.0;
+    vec4 p1 = vec4(p, 1.0);
+    vec4 c = vec4(dot(lamp_face[at], p1), dot(lamp_face[at + 1u], p1), dot(lamp_face[at + 2u], p1), dot(lamp_face[at + 3u], p1));
+    if (c.w <= 1e-4) return 1.0;   // behind a spot's face: outside its cone, where it sheds nothing anyway
+    vec3 s = c.xyz / c.w;
+    vec4 tile = lamp_face[at + 4u];
+    vec2 uv = tile.xy + vec2(s.x * 0.5 + 0.5, 0.5 - s.y * 0.5) * tile.z;   // the map's v runs down
+    vec2 lo = tile.xy + vec2(light_depth.w), hi = tile.xy + vec2(tile.z - light_depth.w);
+    float lit = 0.0;
+    for (int y = -1; y <= 1; y++) {
+        for (int x = -1; x <= 1; x++) {
+            lit += textureLod(lamp_atlas, vec3(clamp(uv + vec2(x, y) * tile.w, lo, hi), s.z), 0.0);
+        }
+    }
+    return mix(1.0, lit / 9.0, info.z);
+#else
+    return 1.0;
+#endif
 }
 
 // The point and spot lights reaching this pixel: those listed for its box
@@ -274,14 +340,16 @@ vec3 lamps_light(vec3 n)
     uint first;
     uint count = lamp_list(first);   // capped: see LAMP_MAX
     for (uint k = 0u; k < count; k++) {
-        uint i = min(cluster[first + k], LAMP_MAX - 1u) * 3u;
+        uint j = min(cluster[first + k], LAMP_MAX - 1u);
+        uint i = j * 3u;
         vec4 place = lamp[i], color = lamp[i + 1u], cone = lamp[i + 2u];
         vec3 d = place.xyz - v_world;
         float len = length(d);
         vec3 to_light = d / max(len, 1e-4);
         float fall = clamp(1.0 - len / place.w, 0.0, 1.0);
         float spot = smoothstep(cone.w, color.a, dot(-to_light, cone.xyz));
-        sum += color.rgb * (fall * fall * spot * max(dot(n, to_light), 0.0));
+        float reach = fall * fall * spot * max(dot(n, to_light), 0.0);
+        if (reach > 0.0) sum += color.rgb * (reach * lamp_lit(j, place.xyz, len, n));
     }
     return sum;
 }
@@ -361,7 +429,8 @@ void lamps_shine(vec3 n, vec3 view, float gloss, out vec3 diffuse, out vec3 spec
     uint first;
     uint count = lamp_list(first);   // capped: see LAMP_MAX
     for (uint k = 0u; k < count; k++) {
-        uint i = min(cluster[first + k], LAMP_MAX - 1u) * 3u;
+        uint j = min(cluster[first + k], LAMP_MAX - 1u);
+        uint i = j * 3u;
         vec4 place = lamp[i], color = lamp[i + 1u], cone = lamp[i + 2u];
         vec3 d = place.xyz - v_world;
         float len = length(d);
@@ -369,7 +438,9 @@ void lamps_shine(vec3 n, vec3 view, float gloss, out vec3 diffuse, out vec3 spec
         float fall = clamp(1.0 - len / place.w, 0.0, 1.0);
         float spot = smoothstep(cone.w, color.a, dot(-to_light, cone.xyz));
         float facing = max(dot(n, to_light), 0.0);
-        vec3 reach = color.rgb * (fall * fall * spot);
+        float strength = fall * fall * spot;
+        if (strength > 0.0 && facing > 0.0) strength *= lamp_lit(j, place.xyz, len, n);
+        vec3 reach = color.rgb * strength;
         diffuse += reach * facing;
         if (facing > 0.0) spec += reach * highlight(n, to_light, view, gloss);
     }

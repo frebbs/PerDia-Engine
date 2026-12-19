@@ -1,9 +1,8 @@
 /* =============================================================================
  * tests/test_mech3d.c: the machine rigs (render3d/mech3d.h), with no window
  *
- * The pure parts: two-bone IK keeps both bones' lengths, reaches a target
- * it can and stops short of one it cannot, and bends to the side asked;
- * the gait plants a foot for its duty and moves it back at an even rate,
+ * The pure parts (the legs' two-bone IK is systems/ik2.h's, checked by
+ * tests/test_gltf_ik.c): the gait plants a foot for its duty and moves it back at an even rate,
  * so a walking rig's planted feet STAY PUT in the world while its root
  * moves on by its cycle; poses mix field by field and the short way round;
  * aiming turns each rig's guns onto a point (its muzzles' aim passes
@@ -43,28 +42,6 @@ static void mt_begin(void)
 static bool mt_near(Vec3 a, Vec3 b, float eps)
 {
     return vec3_length(vec3_sub(a, b)) <= eps;
-}
-
-static void test_ik(void)
-{
-    const Vec3 hip = vec3(1, 2, 3);
-    /* In reach: the foot is on the target, both bones keep their lengths, the knee is on the side asked. */
-    Mech3Leg leg = mech3_ik2(hip, vec3(1.2f, 1.1f, 3.1f), 0.6f, 0.7f, vec3(0, 0, 1));
-    CHECK(leg.reached && mt_near(leg.foot, vec3(1.2f, 1.1f, 3.1f), 1e-5f));
-    CHECK(SDL_fabsf(vec3_length(vec3_sub(leg.knee, hip)) - 0.6f) < 1e-4f && SDL_fabsf(vec3_length(vec3_sub(leg.foot, leg.knee)) - 0.7f) < 1e-4f);
-    const Vec3 mid = vec3_lerp(hip, leg.foot, 0.5f);
-    CHECK(leg.knee.z > mid.z + 0.2f);
-    leg = mech3_ik2(hip, vec3(1.2f, 1.1f, 3.1f), 0.6f, 0.7f, vec3(0, 0, -1));
-    CHECK(leg.reached && leg.knee.z < mid.z - 0.2f);   /* the other side: the same triangle, mirrored */
-    /* Too far: the leg points at the target, straight, and stops short; too near: it stops at its shortest. */
-    leg = mech3_ik2(hip, vec3(1, 2, 13), 0.6f, 0.7f, vec3(0, 1, 0));
-    CHECK(!leg.reached && SDL_fabsf(vec3_length(vec3_sub(leg.foot, hip)) - 1.3f) < 1e-3f && leg.foot.z > 4.2f);
-    CHECK(SDL_fabsf(vec3_length(vec3_sub(leg.knee, hip)) - 0.6f) < 1e-4f && SDL_fabsf(vec3_length(vec3_sub(leg.foot, leg.knee)) - 0.7f) < 1e-3f);
-    leg = mech3_ik2(hip, vec3(1, 2, 3.01f), 0.6f, 0.9f, vec3(0, 1, 0));
-    CHECK(!leg.reached && SDL_fabsf(vec3_length(vec3_sub(leg.foot, hip)) - 0.3f) < 1e-3f);
-    /* A target on the hip, a bend along the leg: still a leg of the right lengths, no NaN. */
-    leg = mech3_ik2(hip, hip, 0.5f, 0.5f, vec3(0, -1, 0));
-    CHECK(leg.knee.x == leg.knee.x && SDL_fabsf(vec3_length(vec3_sub(leg.knee, hip)) - 0.5f) < 1e-4f);
 }
 
 static void test_gait(void)
@@ -555,7 +532,6 @@ static void test_wear_and_unloaded(void)
 int main(void)
 {
     printf("test_mech3d\n");
-    test_ik();
     test_gait();
     test_feet_plant();
     test_poses();

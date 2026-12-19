@@ -54,3 +54,24 @@ bool world_score_run(const struct World *w, struct ScoreEntry *entry);
 void world_score_best(struct World *w, int best);
 #define GAME_SCORE_RUN  world_score_run
 #define GAME_SCORE_BEST world_score_best
+
+/* The world is heard from the player's eyes: walls muffle, the stone rooms
+ * ring and the courtyard is open (game/world.c; audio/audio3d.h). */
+struct AudioScene;
+bool halls_audio_scene(const struct World *w, struct AudioScene *out);
+#define GAME_AUDIO_SCENE halls_audio_scene
+
+/* Playtests by agents (core/playtest.h): the halls' levels, goals and
+ * seeker, and what a report reads of a World (game/playtest.c).
+ * ./perdia_halls --playtest --list names them. */
+struct PlaytestGame;
+const struct PlaytestGame *halls_playtest(void);
+#define GAME_PLAYTEST halls_playtest
+
+/* The World described field by field (game/world_desc.c; core/describe.h):
+ * its dumps at any tick, the "why" of its decisions (--dump, --why,
+ * PERDIA_DUMP: core/world_open.h), and a run's fingerprint made from every
+ * field of it (core/players.h). */
+struct DescType;
+extern const struct DescType halls_world_desc;
+#define GAME_WORLD_DESC (&halls_world_desc)

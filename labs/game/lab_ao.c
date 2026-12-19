@@ -168,7 +168,7 @@ static void draw_hud(const LabAo *s, Renderer *r, bool drawn)
     renderer_rect(r, vec2((float)GAME_WIDTH * 0.5f, HUD_Y + HUD_STEP * 0.8f), (float)GAME_WIDTH, HUD_STEP * 3.6f,
                   (Color){ 0, 0, 0, 0.55f });
     if (!drawn) {
-        font_draw_text(r, "NO LIT PASS HERE (NO GPU): NOTHING 3D IS DRAWN", vec2(HUD_X, HUD_Y), HUD_SIZE, FONT_ALIGN_LEFT, HUD_TEXT);
+        lab_text(r, "NO LIT PASS HERE (NO GPU): NOTHING 3D IS DRAWN", vec2(HUD_X, HUD_Y), HUD_SIZE, FONT_ALIGN_LEFT, HUD_TEXT);
         return;
     }
     if (STRENGTHS[s->strength] > 0.0f) {
@@ -176,10 +176,10 @@ static void draw_hud(const LabAo *s, Renderer *r, bool drawn)
     } else {
         snprintf(line, sizeof line, "AMBIENT OCCLUSION: OFF (THE AMBIENT LIGHT IS THE SAME EVERYWHERE)");
     }
-    font_draw_text(r, line, vec2(HUD_X, HUD_Y), HUD_SIZE, FONT_ALIGN_LEFT, HUD_TEXT);
-    font_draw_text(r, "LOOK AT: THE ROOM'S CORNER, UNDER THE SLAB, BETWEEN THE POSTS, WHERE THE BOXES MEET THE FLOOR",
+    lab_text(r, line, vec2(HUD_X, HUD_Y), HUD_SIZE, FONT_ALIGN_LEFT, HUD_TEXT);
+    lab_text(r, "LOOK AT: THE ROOM'S CORNER, UNDER THE SLAB, BETWEEN THE POSTS, WHERE THE BOXES MEET THE FLOOR",
                    vec2(HUD_X, HUD_Y + HUD_STEP), HUD_SIZE, FONT_ALIGN_LEFT, HUD_DIM);
-    font_draw_text(r, "FIRE: STRENGTH OFF / 1 / 2   ALT: RADIUS 0.15 / 0.4 / 1 M   MOVE: TURN THE VIEW",
+    lab_text(r, "FIRE: STRENGTH OFF / 1 / 2   ALT: RADIUS 0.15 / 0.4 / 1 M   MOVE: TURN THE VIEW",
                    vec2(HUD_X, HUD_Y + HUD_STEP * 2.0f), HUD_SIZE, FONT_ALIGN_LEFT, HUD_DIM);
 }
 

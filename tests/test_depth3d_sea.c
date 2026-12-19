@@ -17,6 +17,10 @@
  *     never overrun the water's queue;
  *   - the SHORELINE blend is pure and continuous (no seam where land meets
  *     sea), and the hand-over from the mesh to the shading is a smooth step;
+ *   - RAISED WATER (a lake, Depth3Vertex.water): its surface is always the
+ *     shading's, coming in smoothly above the sea's level, and its waves sit
+ *     where the line of sight meets the flat water (dry ground, an eye under
+ *     the water and no sea leave the point as it is);
  *   - BOUNDS AND CAPS: the altitude and the near mesh finite and bounded on
  *     planets of 1500 km and 6400 km for eyes 0.5 m .. 50 km up; a mesh
  *     from bad numbers refused, never drawn; the lit pass's pixel shader
@@ -233,16 +237,71 @@ static void test_shore(void)
     CHECK(deep.water == 1.0f && deep.foam == 0.0f && deep.wet == 1.0f);
     CHECK(dry.water == 0.0f && dry.foam == 0.0f && dry.wet == 0.0f);
     CHECK(edge.water == 1.0f && edge.foam > 0.3f && line.water == 0.0f && line.wet == 1.0f);
-    CHECK(depth3_sea_handover(100.0f, 200.0f, 50.0f) == 0.0f && depth3_sea_handover(100.0f, 200.0f, 250.0f) == 1.0f);
-    CHECK(close_to(depth3_sea_handover(100.0f, 200.0f, 150.0f), 0.5f, 1e-6f) && depth3_sea_handover(0.0f, 0.0f, 1.0f) == 1.0f);
+    CHECK(depth3_sea_handover(100.0f, 200.0f, 50.0f, 0.0f) == 0.0f && depth3_sea_handover(100.0f, 200.0f, 250.0f, 0.0f) == 1.0f);
+    CHECK(close_to(depth3_sea_handover(100.0f, 200.0f, 150.0f, 0.0f), 0.5f, 1e-6f) &&
+          depth3_sea_handover(0.0f, 0.0f, 1.0f, 0.0f) == 1.0f);
     float last = 0.0f;
     bool rising = true;
     for (int i = 0; i <= 300; i++) {
-        const float h = depth3_sea_handover(100.0f, 200.0f, (float)i);
+        const float h = depth3_sea_handover(100.0f, 200.0f, (float)i, 0.0f);
         rising = rising && h >= last;
         last = h;
     }
     CHECK(rising);
+}
+
+/* Raised water (a lake): the surface is the shading's wherever the near mesh
+ * is, rising smoothly from the sea's level; the waves sit where the line of
+ * sight meets the lake's flat surface, not on its bed. */
+static void test_raised(void)
+{
+    CHECK(depth3_sea_handover(100.0f, 200.0f, 50.0f, 368.0f) == 1.0f);    /* a lake in the mesh's reach */
+    CHECK(depth3_sea_handover(100.0f, 200.0f, 50.0f, -12.0f) == 1.0f);    /* a level below the sea's: no mesh there either */
+    CHECK(close_to(depth3_sea_handover(100.0f, 200.0f, 50.0f, 0.25f), 0.5f, 1e-6f));
+    float last = 0.0f;
+    bool rising = true;
+    for (int i = 0; i <= 100; i++) {
+        const float h = depth3_sea_handover(100.0f, 200.0f, 50.0f, 0.01f * (float)i);
+        rising = rising && h >= last;
+        last = h;
+    }
+    CHECK(rising && last == 1.0f);
+
+    Depth3Sea sea;
+    depth3_sea_default(&sea, vec3(0.0f, -(float)RADIUS, 0.0f), (float)RADIUS);
+    const float level = 368.0f;
+    const Vec3 eye = vec3(0.0f, level + 10.0f, 0.0f);   /* 10 m above the lake, 368 m above the sea */
+    /* A bed point 5 m under the lake, 30 m ahead: the sight line crosses the
+     * surface 10 / 15 of the way there (the sphere's curve is millimetres). */
+    const Vec3 bed = vec3(30.0f, level - 5.0f, 0.0f);
+    const Vec3 top = depth3_sea_surface_point(&sea, eye, bed, level);
+    CHECK(close_to(top.x, 20.0f, 0.01f) && close_to(top.z, 0.0f, 1e-4f));
+    CHECK(close_to(depth3_sea_altitude(&sea, eye, top) - level, 0.0f, 0.01f));   /* on the surface */
+    /* Dry ground, an eye under the water, no sea: the point itself. */
+    const Vec3 shore = vec3(30.0f, level + 2.0f, 0.0f);
+    CHECK(vec3_length(vec3_sub(depth3_sea_surface_point(&sea, eye, shore, level), shore)) == 0.0f);
+    const Vec3 under = vec3(0.0f, level - 1.0f, 0.0f);
+    CHECK(vec3_length(vec3_sub(depth3_sea_surface_point(&sea, under, bed, level), bed)) == 0.0f);
+    Depth3Sea none;
+    SDL_memset(&none, 0, sizeof none);
+    CHECK(vec3_length(vec3_sub(depth3_sea_surface_point(&none, eye, bed, level), bed)) == 0.0f);
+    /* The sea's own level (water 0) behaves as before: a seabed point 4 m deep seen from 4 m up, half-way. */
+    const Vec3 sea_top = depth3_sea_surface_point(&sea, vec3(0.0f, 4.0f, 0.0f), vec3(10.0f, -4.0f, 0.0f), 0.0f);
+    CHECK(close_to(sea_top.x, 5.0f, 0.01f));
+    /* Calm raised water: the sea keeps its waves and foam, a lake its ripples and none. */
+    const Depth3SeaRaised at_sea = depth3_sea_raised(&sea, 0.0f), lake = depth3_sea_raised(&sea, level);
+    CHECK(at_sea.waves == 1.0f && at_sea.foam == 1.0f);
+    CHECK(close_to(lake.waves, sea.raised_waves, 1e-6f) && lake.foam == 0.0f && sea.raised_waves > 0.0f && sea.raised_waves < 0.5f);
+    const Depth3SeaRaised half = depth3_sea_raised(&sea, -0.25f);
+    CHECK(close_to(half.foam, 0.5f, 1e-6f) && half.waves < 1.0f && half.waves > sea.raised_waves);
+    /* The colours: the sea's at its level, the lake's own over raised water (greener, murkier), half-way between. */
+    CHECK(at_sea.shallow.g == sea.shallow.g && at_sea.deep.b == sea.deep.b && at_sea.clarity == sea.clarity
+          && at_sea.colour_depth == sea.colour_depth);
+    CHECK(close_to(lake.shallow.r, sea.lake_shallow.r, 1e-6f) && close_to(lake.deep.g, sea.lake_deep.g, 1e-6f)
+          && close_to(lake.clarity, sea.lake_clarity, 1e-5f) && close_to(lake.colour_depth, sea.lake_colour_depth, 1e-5f));
+    CHECK(sea.lake_clarity < sea.clarity && sea.lake_shallow.b < sea.shallow.b);
+    CHECK(close_to(half.shallow.g, 0.5f * (sea.shallow.g + sea.lake_shallow.g), 1e-6f)
+          && close_to(half.clarity, 0.5f * (sea.clarity + sea.lake_clarity), 1e-5f));
 }
 
 /* ---- Bounds and caps (the GPU must never be handed a draw that can hang it) ---------- */
@@ -440,6 +499,7 @@ int main(void)
     test_near_mesh();
     test_near_off_top();
     test_shore();
+    test_raised();
     test_near_bounded();
     test_near_refused();
     test_lit_fragment_layout();

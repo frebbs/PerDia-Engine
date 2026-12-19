@@ -51,7 +51,7 @@ void run_ticks(World *w, Input *in, int ticks)
 {
     for (int t = 0; t < ticks; t++) {
         fake_input(in, false, 0.0f);
-        world_update(w, in, GAME_TICK_DT);
+        world_update(w, in, 1, GAME_TICK_DT);
     }
 }
 

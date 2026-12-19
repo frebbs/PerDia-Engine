@@ -93,8 +93,12 @@ typedef struct World {
 void world_start(World *w, const GameSetup *setup);
 
 /* One fixed tick (dt is always GAME_TICK_DT). The events queue is cleared
- * at the start of every update, so it holds only this tick's events. */
-void world_update(World *w, const Input *in, float dt);
+ * at the start of every update, so it holds only this tick's events. 'in'
+ * points at 'players' Inputs, one for each player (in[0] is player 0's;
+ * core/players.h): the same kind of value whoever played, a person, a
+ * replay or the bot. The starter has one player (GAME_PLAYERS is not set),
+ * so 'players' is 1 and only in[0] is read. */
+void world_update(World *w, const Input *in, int players, float dt);
 
 /* Draws the lit room and the HUD (world_draw.c). 'alpha' (0..1) interpolates
  * between the last two ticks. 'art' may be NULL (vector shapes only). */

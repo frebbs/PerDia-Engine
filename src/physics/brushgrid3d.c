@@ -9,6 +9,9 @@
 
 #include <SDL3/SDL.h>
 
+/* A listing holds a brush number in 16 bits; 'first' holds an offset into refs in 32. */
+_Static_assert(BRUSHGRID3_MAX_BRUSHES <= 65536, "brush numbers must fit Uint16");
+
 enum {
     WIDE_SQUARES = 48,     /* a brush over more squares than this is WIDE (in every set) */
     GATHER_SQUARES = 256,  /* a box over more squares than this: test every brush instead */
@@ -38,7 +41,7 @@ static int by_value(const void *a, const void *b)
  * move it, as it would move an average. */
 static float median_middle(const Brush3 *brushes, int count, int axis)
 {
-    static float middles[BRUSHGRID3_MAX_BRUSHES];   /* static: 4 KB, off the stack */
+    static float middles[BRUSHGRID3_MAX_BRUSHES];   /* static: 32 KB, off the stack */
     for (int i = 0; i < count; i++) {
         const Brush3 *b = &brushes[i];
         middles[i] = axis == 0 ? (b->mins.x + b->maxs.x) * 0.5f : (b->mins.z + b->maxs.z) * 0.5f;
@@ -118,7 +121,7 @@ void brushgrid3_build(BrushGrid3 *g, const Brush3 *brushes, int count)
     grid_pass(g, brushes, count, false, counts, NULL);
     int total = 0;
     for (int s = 0; s < squares; s++) {
-        g->first[s] = (Uint16)SDL_min(total, BRUSHGRID3_REFS);
+        g->first[s] = (Uint32)SDL_min(total, BRUSHGRID3_REFS);
         cursor[s] = total;
         total += counts[s];
     }
@@ -126,7 +129,7 @@ void brushgrid3_build(BrushGrid3 *g, const Brush3 *brushes, int count)
         SDL_memset(g, 0, sizeof *g);
         return;
     }
-    g->first[squares] = (Uint16)total;
+    g->first[squares] = (Uint32)total;
     grid_pass(g, brushes, count, true, counts, cursor);
     g->brush_count = count;
     g->built = true;
@@ -138,33 +141,34 @@ bool brushgrid3_gather(const BrushGrid3 *g, int count, Vec3 lo, Vec3 hi, Uint64 
     int r[4];
     square_range(g, lo.x, lo.z, hi.x, hi.z, r);
     if ((r[2] - r[0] + 1) * (r[3] - r[1] + 1) > GATHER_SQUARES) return false;
-    SDL_memcpy(set, g->wide, sizeof g->wide);
+    const int last = SDL_clamp(count, 0, BRUSHGRID3_MAX_BRUSHES);
+    SDL_memcpy(set, g->wide, (size_t)((last + 63) / 64) * sizeof set[0]);   /* only the words 'count' brushes need */
     for (int z = r[1]; z <= r[3]; z++) {
         for (int x = r[0]; x <= r[2]; x++) {
             /* unsigned: the square's number is never negative (square_range clamps). */
             const unsigned s = (unsigned)(z * g->side_x + x);
             if (s >= (unsigned)(BRUSHGRID3_SIDE * BRUSHGRID3_SIDE)) continue;
-            for (int k = g->first[s]; k < g->first[s + 1]; k++) set[g->refs[k] / 64] |= (Uint64)1 << (g->refs[k] % 64);
+            for (Uint32 k = g->first[s]; k < g->first[s + 1]; k++) set[g->refs[k] / 64] |= (Uint64)1 << (g->refs[k] % 64);
         }
     }
     /* Brushes added after the build: in no list, so every one of them. */
-    const int last = SDL_min(count, BRUSHGRID3_MAX_BRUSHES);
     for (int i = g->brush_count; i < last; i++) set[i / 64] |= (Uint64)1 << (i % 64);
     return true;
 }
 
 void brushset3_near(const BrushGrid3 *g, int count, Vec3 lo, Vec3 hi, BrushSet3 *s)
 {
+    const int last = SDL_clamp(count, 0, BRUSHGRID3_MAX_BRUSHES);
+    s->words = (last + 63) / 64;
     if (brushgrid3_gather(g, count, lo, hi, s->bits)) return;
-    SDL_memset(s->bits, 0, sizeof s->bits);
-    const int last = SDL_min(count, BRUSHGRID3_MAX_BRUSHES);
+    SDL_memset(s->bits, 0, (size_t)s->words * sizeof s->bits[0]);
     for (int i = 0; i < last; i++) s->bits[i / 64] |= (Uint64)1 << (i % 64);
 }
 
 int brushset3_next(const BrushSet3 *s, int from)
 {
     if (from < 0) from = 0;
-    for (int w = from / 64; w < BRUSHGRID3_MAX_BRUSHES / 64; w++) {
+    for (int w = from / 64; w < s->words; w++) {
         Uint64 bits = s->bits[w];
         if (w == from / 64) bits &= ~(Uint64)0 << (from % 64);   /* drop the ones before 'from' */
         /* __builtin_ctzll is not standard C: a built-in of GCC and Clang (the compilers this engine is built with). */

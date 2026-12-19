@@ -4,8 +4,8 @@
  * C has one space of type names for a whole translation unit: if a game's
  * header says 'typedef struct Body ...' and an engine header it includes
  * says the same, the file does not compile. So the engine names its types
- * after their module (GroundBody in physics/ground.h, AudioVoice in
- * audio/audio.h), and leaves the short words to games.
+ * after their module (GroundBody in physics/ground.h, MixerVoice in
+ * audio/mixer.h), and leaves the short words to games.
  *
  * This file plays a game: it defines the short names a game is likely to
  * use (Body, BodyMove, Sound, Voice) and a 'body_step' of its own, THEN
@@ -87,9 +87,9 @@ int main(void)
     /* The mixer's types are the engine's too, whatever the game calls its own. */
     const Sound click = { .name = "click" };
     const Voice low = { .pitch = -2 };
-    AudioVoice slot;
+    MixerVoice slot;
     SDL_memset(&slot, 0, sizeof slot);
-    NAMES_CHECK(click.name[0] == 'c' && low.pitch == -2 && !slot.active && slot.sound == NULL);
+    NAMES_CHECK(click.name[0] == 'c' && low.pitch == -2 && !slot.active && slot.samples == NULL);
 
     if (failures == 0) printf("All tests passed.\n");
     else               printf("%d check(s) failed.\n", failures);

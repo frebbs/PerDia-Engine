@@ -53,8 +53,8 @@
 
 /* The pool's fixed sizes (they size the arrays in a Hazards3). */
 enum {
-    HAZARDS3_MAX = 64,       /* barrels a Hazards3 holds */
-    HAZARDS3_EVENTS = 64,    /* events kept a tick (more are counted in 'dropped') */
+    HAZARDS3_MAX = 256,      /* barrels a Hazards3 holds (was 64 before 0.141) */
+    HAZARDS3_EVENTS = 256,   /* events kept a tick (more are counted in 'dropped') */
 };
 
 /* One barrel of the pool (Hazards3.barrels): the game reads it to draw it. */
